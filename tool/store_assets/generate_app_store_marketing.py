@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds App Store marketing images from the captured screenshots.
 
-Outputs, under assets/store/app-store/marketing/:
+Outputs, under store/app-store/marketing/:
   header-5244x2950.png         promotional header artwork, both sizes
   header-3840x1646.png         App Store Connect accepts
   search-result-5244x2950.png  landscape search-result artwork, in each
@@ -26,7 +26,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-STORE = ROOT / "assets" / "store"
+STORE = ROOT / "store"
 SHOTS = STORE / "app-store" / "screenshots"
 OUT = STORE / "app-store" / "marketing"
 ICON = STORE / "docscanly-app-icon-1024.png"

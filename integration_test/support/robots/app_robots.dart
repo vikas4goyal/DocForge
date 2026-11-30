@@ -17,10 +17,10 @@ import 'package:flutter_test/flutter_test.dart';
 import '../pump.dart';
 import 'robot.dart';
 
-/// Drives the three-screen onboarding introduction.
+/// Drives the two-screen onboarding introduction.
 ///
-/// The screens are a fixed sequence — welcome, privacy, camera permission — so
-/// [complete] walks all three. A flow that only wants to *get past* onboarding
+/// The screens are a fixed sequence — welcome, then privacy — so [complete]
+/// walks both. A flow that only wants to *get past* onboarding
 /// does not use this at all: it boots with the flag already set, which is what
 /// the boot helper defaults to.
 class OnboardingRobot extends Robot {
@@ -30,20 +30,16 @@ class OnboardingRobot extends Robot {
   @override
   Key get screenKey => OnboardingKeys.welcomeScreen;
 
-  /// Walks welcome → privacy → permission, skipping the camera request.
+  /// Walks welcome → privacy, which completes onboarding.
   ///
-  /// Skips rather than allows, because allowing would put a real system
-  /// permission dialogue on screen that nothing in the suite could dismiss.
-  /// Skipping is a path the spec supports and a real user takes.
+  /// Camera permission is not part of onboarding; it is asked just in time on
+  /// the scan screen.
   Future<void> complete() => step('completing onboarding', () async {
     await waitUntilVisible();
     await tap(OnboardingKeys.welcomeContinueButton);
 
     await waitFor(OnboardingKeys.privacyScreen);
     await tap(OnboardingKeys.privacyContinueButton);
-
-    await waitFor(OnboardingKeys.permissionScreen);
-    await tap(OnboardingKeys.permissionSkipButton);
   });
 
   /// Advances only as far as the privacy introduction.

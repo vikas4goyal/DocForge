@@ -172,7 +172,7 @@ void main() {
       await expectLater(
         find.byType(DashboardScreen),
         matchesGoldenFile(
-          '../../assets/store/google-play/screenshots/${device.name}/01-dashboard.png',
+          '../../store/google-play/screenshots/${device.name}/01-dashboard.png',
         ),
       );
     });
@@ -182,7 +182,7 @@ void main() {
       await expectLater(
         find.byType(PageReviewScreen),
         matchesGoldenFile(
-          '../../assets/store/google-play/screenshots/${device.name}/02-scan-review.png',
+          '../../store/google-play/screenshots/${device.name}/02-scan-review.png',
         ),
       );
     });

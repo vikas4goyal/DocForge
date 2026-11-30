@@ -47,6 +47,10 @@ class ScanCaptureCubit extends Cubit<ScanCaptureState> {
   /// when the user finishes.
   final List<CapturedPage> pages = [];
 
+  /// Whether to explain camera access before [start] raises the system prompt.
+  Future<bool> shouldExplainCameraAccess() =>
+      _scanner.shouldExplainCameraAccess();
+
   /// Opens the camera.
   ///
   /// Also serves retry: both want the camera reopened from scratch, and a

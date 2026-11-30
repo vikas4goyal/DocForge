@@ -1,17 +1,15 @@
 /// Widget previews for the onboarding flow.
 ///
 /// Every screen must preview default, loading, empty, error and long content,
-/// plus phone, tablet, light and dark. Onboarding is a fixed three-step flow
-/// with no data to load, so its "loading" variant is the in-flight permission
-/// request and its "long content" variant is the maximum text scale — the two
-/// states that actually vary here.
+/// plus phone, tablet, light and dark. Onboarding is a fixed two-step flow
+/// with no data to load or fail, so its "long content" variant — the maximum
+/// text scale — is the state that actually varies here.
 ///
 /// Each preview seeds a fake Cubit rather than constructing the real one, so no
-/// repository, preference store or permission plugin is touched.
+/// repository or preference store is touched.
 library;
 
 import 'package:doc_scanly/core/failures/result.dart';
-import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/core/previews/fakes/fake_cubit.dart';
 import 'package:doc_scanly/core/previews/preview_scaffold.dart';
 import 'package:doc_scanly/features/onboarding/application/usecases/onboarding_usecases.dart';
@@ -41,10 +39,7 @@ class _InertRepository implements OnboardingRepository {
 class _PreviewOnboardingCubit extends OnboardingCubit
     with SeededCubit<OnboardingState> {
   _PreviewOnboardingCubit(OnboardingState state)
-    : super(
-        const CompleteOnboarding(_InertRepository()),
-        RequestOnboardingCameraPermission(FakePermissionService()),
-      ) {
+    : super(const CompleteOnboarding(_InertRepository())) {
     seed(state);
   }
 }
@@ -152,64 +147,3 @@ Widget onboardingPrivacyTablet() =>
 )
 Widget onboardingPrivacyLargeText() =>
     _onboardingAt(const OnboardingState(step: OnboardingStep.privacy));
-
-/// Permission request.
-@Preview(
-  name: 'Onboarding — permission',
-  group: 'Onboarding',
-  theme: appPreviewTheme,
-)
-Widget onboardingPermission() =>
-    _onboardingAt(const OnboardingState(step: OnboardingStep.permission));
-
-/// Permission request while the system prompt is in flight.
-///
-/// The loading case: the allow control is disabled so a double tap cannot raise
-/// two prompts.
-@Preview(
-  name: 'Onboarding — permission, requesting',
-  group: 'Onboarding',
-  theme: appPreviewTheme,
-)
-Widget onboardingPermissionRequesting() => _onboardingAt(
-  const OnboardingState(
-    step: OnboardingStep.permission,
-    isRequestingPermission: true,
-  ),
-);
-
-/// Permission request after a refusal.
-///
-/// The error case: the flow explains the consequence and still lets the user
-/// continue, as the spec requires.
-@Preview(
-  name: 'Onboarding — permission, denied',
-  group: 'Onboarding',
-  theme: appPreviewTheme,
-)
-Widget onboardingPermissionDenied() => _onboardingAt(
-  const OnboardingState(
-    step: OnboardingStep.permission,
-    permission: PermissionState.denied,
-  ),
-);
-
-/// Permission request in dark mode.
-@Preview(
-  name: 'Onboarding — permission, dark',
-  group: 'Onboarding',
-  theme: appPreviewTheme,
-  brightness: Brightness.dark,
-)
-Widget onboardingPermissionDark() =>
-    _onboardingAt(const OnboardingState(step: OnboardingStep.permission));
-
-/// Permission request on a tablet.
-@Preview(
-  name: 'Onboarding — permission, tablet',
-  group: 'Onboarding',
-  theme: appPreviewTheme,
-  size: PreviewSize.tablet,
-)
-Widget onboardingPermissionTablet() =>
-    _onboardingAt(const OnboardingState(step: OnboardingStep.permission));

@@ -266,6 +266,56 @@ void main() {
       expect(find.byIcon(Icons.flash_on), findsOneWidget);
     });
 
+    testWidgets('asks with Continue and Not now before the system prompt', (
+      tester,
+    ) async {
+      scanner.explainCameraAccess = true;
+
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(ScanKeys.cameraAccessDialog), findsOneWidget);
+      expect(find.byKey(ScanKeys.cameraAccessContinueButton), findsOneWidget);
+      expect(find.byKey(ScanKeys.cameraAccessNotNowButton), findsOneWidget);
+      // Nothing is opened, so no system prompt, until the user decides.
+      expect(scanner.requestedResolutions, isEmpty);
+    });
+
+    testWidgets('Continue goes on to open the camera', (tester) async {
+      scanner.explainCameraAccess = true;
+
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.cameraAccessContinueButton));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(ScanKeys.cameraAccessDialog), findsNothing);
+      expect(scanner.requestedResolutions, hasLength(1));
+      expect(find.byKey(const Key('fake_preview')), findsOneWidget);
+    });
+
+    testWidgets('Not now closes the scan without asking', (tester) async {
+      scanner.explainCameraAccess = true;
+
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.cameraAccessNotNowButton));
+      await tester.pumpAndSettle();
+
+      expect(scanner.requestedResolutions, isEmpty);
+      expect(recorder.cancelled, 1);
+    });
+
+    testWidgets('skips the explanation once it is no longer needed', (
+      tester,
+    ) async {
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(ScanKeys.cameraAccessDialog), findsNothing);
+      expect(scanner.requestedResolutions, hasLength(1));
+    });
+
     testWidgets('a refused permission shows the permission view', (
       tester,
     ) async {
@@ -301,18 +351,21 @@ void main() {
       expect(recorder.settings, 1);
     });
 
-    testWidgets('the permission view explains what the camera is used for', (
+    testWidgets('the permission view says access was not granted', (
       tester,
     ) async {
       scanner.initialiseFailure = const Failure.permission(
         kind: PermissionKind.camera,
+        permanentlyDenied: true,
       );
 
       await tester.pumpWidget(captureScreen());
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('capture the pages'), findsOneWidget);
-      expect(find.textContaining('stay on this device'), findsOneWidget);
+      // Not "the camera is unavailable": the camera works, the user said no.
+      expect(find.text('Camera permission not granted'), findsOneWidget);
+      expect(find.textContaining('turn on Camera'), findsOneWidget);
+      expect(find.text('Open settings'), findsOneWidget);
     });
 
     testWidgets('an unavailable camera offers a retry and the gallery', (

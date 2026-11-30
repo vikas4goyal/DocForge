@@ -40,12 +40,14 @@ class ScanPermissionDeniedView extends StatelessWidget {
     return _ScanBlockingView(
       viewKey: ScanKeys.permissionDeniedView,
       icon: Icons.no_photography_outlined,
-      title: 'Camera access is needed to scan',
-      // States what the permission is for, not merely that it is missing. A
-      // user deciding whether to grant it needs the reason.
-      message:
-          'DocScanly uses the camera only to capture the pages you scan. '
-          'Nothing is uploaded, and images stay on this device.',
+      title: 'Camera permission not granted',
+      // States what the permission is for and where to change it, not merely
+      // that it is missing.
+      message: permanentlyDenied
+          ? 'DocScanly needs camera access to scan documents. Open Settings '
+                'and turn on Camera for DocScanly.'
+          : 'DocScanly needs camera access to scan documents. Try again, or '
+                'turn on Camera for DocScanly in Settings.',
       colour: theme.colorScheme.primary,
       actions: [
         if (permanentlyDenied)
@@ -58,7 +60,7 @@ class ScanPermissionDeniedView extends StatelessWidget {
           FilledButton(
             key: ScanKeys.permissionRetryButton,
             onPressed: onRetry,
-            child: const Text('Allow camera access'),
+            child: const Text('Try again'),
           ),
           const SizedBox(height: 8),
           TextButton(
@@ -67,6 +69,41 @@ class ScanPermissionDeniedView extends StatelessWidget {
             child: const Text('Open settings'),
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// Explains why DocScanly needs the camera, before the system prompt.
+///
+/// Pops `true` for "Continue", which goes on to the system permission prompt,
+/// and `false` for "Not now", which leaves the camera closed.
+class CameraAccessDialog extends StatelessWidget {
+  /// Creates the camera-access explanation.
+  const CameraAccessDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: ScanKeys.cameraAccessDialog,
+      icon: const ExcludeSemantics(child: Icon(Icons.photo_camera_outlined)),
+      title: const Text('Camera access'),
+      content: const Text(
+        'DocScanly needs your camera to scan documents. It is used only to '
+        'capture the pages you scan, and images stay on this device.\n\n'
+        'Next, your device will ask whether to allow camera access.',
+      ),
+      actions: [
+        TextButton(
+          key: ScanKeys.cameraAccessNotNowButton,
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Not now'),
+        ),
+        FilledButton(
+          key: ScanKeys.cameraAccessContinueButton,
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Continue'),
+        ),
       ],
     );
   }

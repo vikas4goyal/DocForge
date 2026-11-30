@@ -7,7 +7,6 @@
 /// the user back at the welcome screen forever.
 library;
 
-import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/features/onboarding/application/usecases/onboarding_usecases.dart';
@@ -22,12 +21,10 @@ import '../../../support/component_harness.dart';
 
 void main() {
   late InMemoryPreferenceStore preferences;
-  late FakePermissionService permissions;
   late int finishedCount;
 
   setUp(() {
     preferences = InMemoryPreferenceStore();
-    permissions = FakePermissionService();
     finishedCount = 0;
   });
 
@@ -42,7 +39,6 @@ void main() {
             // store substituted — so "the flag was written" is a claim about
             // the production write path.
             CompleteOnboarding(OnboardingRepositoryImpl(preferences)),
-            RequestOnboardingCameraPermission(permissions),
           ),
         ),
       ],
@@ -51,7 +47,9 @@ void main() {
   }
 
   group('OnboardingScreen over its real state machine', () {
-    testWidgets('walks welcome, privacy, permission in order', (tester) async {
+    testWidgets('walks welcome then privacy, and completes onboarding', (
+      tester,
+    ) async {
       await pumpOnboarding(tester);
 
       expectVisible(OnboardingKeys.welcomeScreen);
@@ -60,20 +58,6 @@ void main() {
 
       expectVisible(OnboardingKeys.privacyScreen);
       await tester.tap(find.byKey(OnboardingKeys.privacyContinueButton));
-      await settleComponent(tester);
-
-      expectVisible(OnboardingKeys.permissionScreen);
-    });
-
-    testWidgets('skipping the permission still completes onboarding', (
-      tester,
-    ) async {
-      await pumpOnboarding(tester);
-      await tester.tap(find.byKey(OnboardingKeys.welcomeContinueButton));
-      await settleComponent(tester);
-      await tester.tap(find.byKey(OnboardingKeys.privacyContinueButton));
-      await settleComponent(tester);
-      await tester.tap(find.byKey(OnboardingKeys.permissionSkipButton));
       await settleComponent(tester);
 
       // The flag, not the callback, is what the router reads on the next
@@ -95,9 +79,8 @@ void main() {
       await tester.tap(find.byKey(OnboardingKeys.welcomeContinueButton));
       await settleComponent(tester);
 
-      // Named in the spec, and the reason a user grants camera access at the
-      // next step: a build that dropped one would be asking for permission it
-      // had not earned.
+      // Named in the spec: a build that dropped one would be making a weaker
+      // privacy promise than the one users were given.
       expectVisible(OnboardingKeys.privacyLocalStorageStatement);
       expectVisible(OnboardingKeys.privacyNoUploadStatement);
       expectVisible(OnboardingKeys.privacyOfflineStatement);

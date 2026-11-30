@@ -105,6 +105,11 @@ class CameraScannerRepository implements ScannerRepository {
   }
 
   @override
+  Future<bool> shouldExplainCameraAccess() async =>
+      await _permissions.status(PermissionKind.camera) ==
+      PermissionState.denied;
+
+  @override
   Future<Result<void>> initialise({
     SupportedCameraResolution? resolution,
   }) async {
@@ -116,10 +121,12 @@ class CameraScannerRepository implements ScannerRepository {
     if (permission != PermissionState.granted) {
       // The permanently-denied distinction survives to the UI, because it is
       // what decides between offering a retry and offering system settings.
+      // Restricted (for example by Screen Time) cannot be re-asked either, so
+      // it gets the settings path too rather than a retry that does nothing.
       return Result<void>.failure(
         Failure.permission(
           kind: PermissionKind.camera,
-          permanentlyDenied: permission == PermissionState.permanentlyDenied,
+          permanentlyDenied: permission != PermissionState.denied,
         ),
       );
     }
@@ -347,6 +354,15 @@ class FakeScannerRepository implements ScannerRepository {
 
   /// Fails [initialise] with this failure when set.
   Failure? initialiseFailure;
+
+  /// What [shouldExplainCameraAccess] answers.
+  ///
+  /// False by default, so tests and flows that are not about the permission
+  /// explanation go straight to the camera.
+  bool explainCameraAccess = false;
+
+  @override
+  Future<bool> shouldExplainCameraAccess() async => explainCameraAccess;
 
   /// Fails [capture] with this failure when set.
   Failure? captureFailure;

@@ -4,8 +4,8 @@
 # Drives integration_test/store_assets/app_store_screenshots_test.dart and
 # takes a native simulator screenshot each time the test reports a screen as
 # ready. Output (sizes Apple accepts as the required base sizes):
-#   assets/store/app-store/screenshots/iphone-6.9/  1320x2868 (iPhone 17 Pro Max)
-#   assets/store/app-store/screenshots/ipad-13/     2064x2752 (iPad Pro 13-inch M5)
+#   store/app-store/screenshots/iphone-6.9/  1320x2868 (iPhone 17 Pro Max)
+#   store/app-store/screenshots/ipad-13/     2064x2752 (iPad Pro 13-inch M5)
 # Dark-mode variants go to the same names with a `-dark` suffix.
 #
 # Usage: tool/store_assets/capture_app_store_screenshots.sh \
@@ -17,7 +17,7 @@ cd "$(dirname "$0")/../.."
 ROOT="$PWD"
 BUNDLE_ID="com.bruxkey.docscanly"
 TEST="integration_test/store_assets/app_store_screenshots_test.dart"
-OUT="$ROOT/assets/store/app-store/screenshots"
+OUT="$ROOT/store/app-store/screenshots"
 
 device_udid() {
   xcrun simctl list devices available -j | python3 -c '

@@ -66,9 +66,31 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => context.read<ScanCaptureCubit>().start(),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_open()));
+  }
+
+  /// Opens the camera, first explaining why access is needed when the system
+  /// has not been asked yet.
+  ///
+  /// "Not now" closes the scan without raising the system prompt, so the
+  /// question is asked again the next time the user chooses to take a photo.
+  Future<void> _open() async {
+    final cubit = context.read<ScanCaptureCubit>();
+    if (await cubit.shouldExplainCameraAccess()) {
+      if (!mounted) return;
+      final proceed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => const CameraAccessDialog(),
+      );
+      if (!mounted) return;
+      if (proceed != true) {
+        await cubit.abandon();
+        widget.onCancelled();
+        return;
+      }
+    }
+    await cubit.start();
   }
 
   @override
@@ -119,7 +141,10 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
             onRetry: () => context.read<ScanCaptureCubit>().start(),
             onImportInstead: widget.onImportInstead,
           ),
-          ScanCaptureStatus.idle || ScanCaptureStatus.preparing => const Center(
+          // Idle while the camera-access popup is waiting for the user: a
+          // spinner behind it would suggest something is already loading.
+          ScanCaptureStatus.idle => const SizedBox.shrink(),
+          ScanCaptureStatus.preparing => const Center(
             child: CircularProgressIndicator.adaptive(),
           ),
           ScanCaptureStatus.ready || ScanCaptureStatus.capturing => Stack(

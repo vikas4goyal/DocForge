@@ -34,8 +34,7 @@ class SecurityScreens {
 
 /// Builds onboarding and the lock screen over the gates the router consults.
 ///
-/// [permissions] backs onboarding's camera request and the unlock screen's
-/// "open settings" escape hatch. [onboardingRepository] persists the completion
+/// [permissions] backs the unlock screen's "open settings" escape hatch. [onboardingRepository] persists the completion
 /// flag and [onboardingGate] is the in-memory answer the router's synchronous
 /// redirect reads — it is marked complete here rather than re-read from disk,
 /// because a stale gate would bounce the user straight back into onboarding.
@@ -63,10 +62,7 @@ SecurityScreens buildSecurityScreens({
 }) {
   return SecurityScreens(
     onboarding: (context) => BlocProvider(
-      create: (_) => OnboardingCubit(
-        CompleteOnboarding(onboardingRepository),
-        RequestOnboardingCameraPermission(permissions),
-      ),
+      create: (_) => OnboardingCubit(CompleteOnboarding(onboardingRepository)),
       child: OnboardingScreen(
         usesICloudLibrary: usesICloudLibrary,
         onFinished: () {

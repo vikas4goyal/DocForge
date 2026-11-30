@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Define the first-launch experience: a one-time flow that welcomes the user, states the local-only and offline guarantees, asks for camera permission with a rationale, and then hands the user to the dashboard — never shown again once completed.
+Define the first-launch experience: a one-time flow that welcomes the user, states the local-only and offline guarantees, and then hands the user to the dashboard — never shown again once completed.
 
 ## Requirements
 
 ### Requirement: First-launch onboarding flow
-The application SHALL present the onboarding flow exactly once, on the first launch after installation, in the order Welcome → Privacy & Offline Introduction → Camera Permission Request → dashboard.
+The application SHALL present the onboarding flow exactly once, on the first launch after installation, in the order Welcome → Privacy & Offline Introduction → dashboard. Onboarding SHALL NOT request camera permission; it is requested just in time when the user first chooses to take a photo (see document-scanning).
 
 #### Scenario: First launch shows welcome
 - **WHEN** the application is launched and no onboarding-completed flag exists in preferences
@@ -19,7 +19,7 @@ The application SHALL present the onboarding flow exactly once, on the first lau
 - **THEN** the Privacy & Offline Introduction screen with key `onboarding_privacy_screen` is displayed
 
 #### Scenario: Onboarding completion is persisted
-- **WHEN** the user completes the permission step
+- **WHEN** the user continues from the Privacy & Offline Introduction
 - **THEN** the onboarding-completed flag is written to preferences before navigation to the dashboard occurs
 
 ### Requirement: Returning users skip onboarding
@@ -50,24 +50,6 @@ The Privacy & Offline Introduction screen SHALL state truthfully where documents
 - **WHEN** the screen is displayed on iOS
 - **THEN** the storage statement reads “Your documents are kept in your own iCloud Drive when iCloud is on, otherwise only on this device.” and the upload statement reads “Nothing is sent to DocScanly servers — we don’t have any.”
 - **AND** neither device-only promise is shown
-
-### Requirement: Just-in-time camera permission request
-The application SHALL request camera permission during onboarding with a rationale shown before the system dialog, and SHALL allow the user to proceed to the dashboard whether or not permission is granted.
-
-#### Scenario: Permission granted
-- **WHEN** the user activates the control with key `onboarding_permission_allow_button` and grants camera permission
-- **THEN** the user is navigated to the dashboard
-- **AND** the camera source in the creation flow is enabled
-
-#### Scenario: Permission denied
-- **WHEN** the user denies camera permission
-- **THEN** the user is still navigated to the dashboard
-- **AND** the camera source remains visible and, when activated, presents the permission-recovery path
-
-#### Scenario: Permission request can be skipped
-- **WHEN** the user activates the control with key `onboarding_permission_skip_button`
-- **THEN** no system permission dialog is shown
-- **AND** the user is navigated to the dashboard
 
 ### Requirement: Onboarding accessibility, theming and responsiveness
 Every onboarding screen SHALL support screen readers, large text, high contrast, dark mode and both phone and tablet layouts.

@@ -26,17 +26,6 @@ abstract final class OnboardingKeys {
     'onboarding_privacy_continue_button',
   );
 
-  /// Root of the camera permission screen.
-  static const permissionScreen = Key('onboarding_permission_screen');
-
-  /// Control that triggers the camera permission request.
-  static const permissionAllowButton = Key(
-    'onboarding_permission_allow_button',
-  );
-
-  /// Control that skips the permission request entirely.
-  static const permissionSkipButton = Key('onboarding_permission_skip_button');
-
   /// Statement that documents are stored only on the device.
   static const privacyLocalStorageStatement = Key(
     'onboarding_privacy_local_storage',

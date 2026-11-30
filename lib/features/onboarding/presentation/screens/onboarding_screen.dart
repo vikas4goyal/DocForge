@@ -1,6 +1,9 @@
-/// The first-launch onboarding flow.
+/// The first-launch onboarding flow: welcome, then the privacy introduction.
 ///
-/// One widget owns the flow and swaps its body per step, rather than three
+/// Camera permission is deliberately not requested here. It is asked just in
+/// time, when the user first chooses to take a photo (see the scan screen).
+///
+/// One widget owns the flow and swaps its body per step, rather than separate
 /// routes. The steps share a layout, must be traversed in order, and cannot be
 /// deep-linked into individually — modelling them as separate routes would
 /// invite exactly that.
@@ -10,7 +13,6 @@
 /// scale, in dark mode, on both phone and tablet.
 library;
 
-import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_cubit.dart';
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_state.dart';
@@ -48,7 +50,6 @@ class OnboardingScreen extends StatelessWidget {
         OnboardingStep.privacy => _PrivacyStep(
           usesICloudLibrary: usesICloudLibrary,
         ),
-        OnboardingStep.permission => _PermissionStep(state: state),
         // Briefly visible between finishing and the router redirecting.
         OnboardingStep.finished => const SizedBox.shrink(),
       },
@@ -248,64 +249,6 @@ class _PrivacyPoint extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Step three: the just-in-time camera permission request.
-class _PermissionStep extends StatelessWidget {
-  const _PermissionStep({required this.state});
-
-  final OnboardingState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<OnboardingCubit>();
-    final busy = state.isRequestingPermission;
-
-    return _OnboardingScaffold(
-      screenKey: OnboardingKeys.permissionScreen,
-      icon: Icons.photo_camera_outlined,
-      title: 'Allow camera access',
-      content: [
-        Text(
-          'DocScanly needs your camera to scan documents. You can change this '
-          'later in Settings.',
-          style: Theme.of(context).textTheme.bodyLarge,
-          textAlign: TextAlign.center,
-        ),
-        if (state.permission == PermissionState.denied ||
-            state.permission == PermissionState.permanentlyDenied) ...[
-          const SizedBox(height: 16),
-          Text(
-            'Camera access was not granted. You can still use DocScanly and '
-            'grant it later.',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ],
-      actions: [
-        FilledButton(
-          key: OnboardingKeys.permissionAllowButton,
-          // Disabled while in flight so a double tap cannot raise two prompts.
-          onPressed: busy ? null : cubit.requestCameraPermission,
-          child: busy
-              ? const SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Allow camera access'),
-        ),
-        const SizedBox(height: 8),
-        TextButton(
-          key: OnboardingKeys.permissionSkipButton,
-          onPressed: busy ? null : cubit.skipPermission,
-          child: const Text('Not now'),
-        ),
-      ],
     );
   }
 }

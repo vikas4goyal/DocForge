@@ -6,10 +6,12 @@
 /// `tool/store_assets/record_app_review_video.sh`, which boots the simulator,
 /// records the screen and stops when this test says it has finished.
 ///
-/// Handshake: the test prints `STORE_VIDEO_READY` and waits for the host to
-/// drop `video.started` into the app's temporary directory before it composes
-/// the app, so the recording opens on launch. It prints `STORE_VIDEO_DONE`
-/// once the last screen has been held.
+/// Handshake, through marker files in the app's temporary directory (which the
+/// host reaches via `simctl get_app_container`): the test writes `video.ready`
+/// and waits for the host to drop `video.started` before it composes the app,
+/// so the recording opens on launch. It writes `video.done` once the last
+/// screen has been held. Files rather than log lines, because `flutter drive`
+/// does not reliably forward the app's `print` output to the host.
 ///
 /// The simulator has no camera, so "camera" captures come from a rendered
 /// paper photo, the same way the App Store screenshots are produced.
@@ -218,8 +220,7 @@ void main() {
       await settings.closeDetails();
       await _hold(tester, 2);
 
-      // ignore: avoid_print
-      print('STORE_VIDEO_DONE');
+      _marker('video.done').writeAsStringSync('');
       await _hold(tester, 2);
     },
   );
@@ -249,9 +250,6 @@ Future<void> _onboarding(WidgetTester tester) async {
   await _waitForKey(tester, OnboardingKeys.privacyScreen);
   await _hold(tester, 4);
   await tester.tap(find.byKey(OnboardingKeys.privacyContinueButton));
-  await _waitForKey(tester, OnboardingKeys.permissionScreen);
-  await _hold(tester, 3);
-  await tester.tap(find.byKey(OnboardingKeys.permissionSkipButton));
   await _hold(tester, 1);
 }
 
@@ -339,10 +337,12 @@ Future<void> _pumpReal(WidgetTester tester, int milliseconds) async {
 
 /// Announces that the test is ready and waits for the host to start recording.
 Future<void> _waitForRecording(WidgetTester tester) async {
-  final started = File('${Directory.systemTemp.path}/video.started');
-  if (started.existsSync()) started.deleteSync();
-  // ignore: avoid_print
-  print('STORE_VIDEO_READY');
+  final started = _marker('video.started');
+  for (final name in ['video.started', 'video.done']) {
+    final stale = _marker(name);
+    if (stale.existsSync()) stale.deleteSync();
+  }
+  _marker('video.ready').writeAsStringSync('');
   final deadline = DateTime.now().add(const Duration(seconds: 60));
   while (!started.existsSync()) {
     if (DateTime.now().isAfter(deadline)) {
@@ -356,3 +356,6 @@ Future<void> _waitForRecording(WidgetTester tester) async {
     );
   }
 }
+
+/// A handshake file in the app's temporary directory.
+File _marker(String name) => File('${Directory.systemTemp.path}/$name');

@@ -5,9 +5,7 @@
 /// the Cubit, which only coordinates UI state.
 library;
 
-import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
-import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/features/onboarding/domain/repositories/onboarding_repository.dart';
 
 /// Reports whether the first-launch flow still needs to run.
@@ -43,22 +41,4 @@ class CompleteOnboarding {
   /// user in onboarding because of a storage error would be worse than showing
   /// it again next launch.
   Future<Result<void>> call() => _repository.markComplete();
-}
-
-/// Requests camera access during onboarding.
-///
-/// Wraps the permission service so the Cubit does not talk to it directly, and
-/// so the "the user may proceed whether or not permission is granted" rule
-/// lives in the application layer where it can be unit-tested.
-class RequestOnboardingCameraPermission {
-  /// Creates the use case over [_permissions].
-  const RequestOnboardingCameraPermission(this._permissions);
-
-  final PermissionService _permissions;
-
-  /// Requests camera access and returns the resulting state.
-  ///
-  /// Never fails: a refusal is an outcome the flow continues past, not an
-  /// error, so the caller gets the state rather than a [Result].
-  Future<PermissionState> call() => _permissions.request(PermissionKind.camera);
 }

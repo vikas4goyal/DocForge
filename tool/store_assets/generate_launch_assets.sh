@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Renders the app icon and launch-screen bitmaps from the SVG sources in
-# assets/store/source/ with headless Chrome, then scales them with sips.
+# store/source/ with headless Chrome, then scales them with sips.
 #
 #   bash tool/store_assets/generate_launch_assets.sh
 #
 # Outputs:
-#   assets/store/docscanly-app-icon-{1024,512}.png   store icon
+#   store/docscanly-app-icon-{1024,512}.png   store icon
 #   ios/.../AppIcon.appiconset/*.png                  every iOS icon size
 #   ios/.../LaunchLogo.imageset/*.png                 launch glyph, 180pt
 #   ios/.../LaunchGradient.imageset/*.png             launch background
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SRC="$ROOT/assets/store/source"
+SRC="$ROOT/store/source"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -32,8 +32,8 @@ render() {
 
 # --- App icon -----------------------------------------------------------------
 render "$SRC/docscanly-app-icon.svg" 1024 1024 "$TMP/icon.png"
-cp "$TMP/icon.png" "$ROOT/assets/store/docscanly-app-icon-1024.png"
-sips -Z 512 "$TMP/icon.png" --out "$ROOT/assets/store/docscanly-app-icon-512.png" >/dev/null
+cp "$TMP/icon.png" "$ROOT/store/docscanly-app-icon-1024.png"
+sips -Z 512 "$TMP/icon.png" --out "$ROOT/store/docscanly-app-icon-512.png" >/dev/null
 for f in "$ROOT"/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-*.png; do
   spec="$(basename "$f" .png)"; spec="${spec#Icon-App-}"
   pt="${spec%%x*}"; scale="${spec##*@}"; scale="${scale%x}"

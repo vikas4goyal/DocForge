@@ -28,6 +28,20 @@ abstract final class ScanKeys {
   /// Control that finishes capturing and moves to review.
   static const doneButton = Key('scan_done_button');
 
+  /// Popup explaining why the camera is needed, shown before the system
+  /// permission prompt.
+  static const cameraAccessDialog = Key('scan_camera_access_dialog');
+
+  /// Popup control that continues to the system permission prompt.
+  static const cameraAccessContinueButton = Key(
+    'scan_camera_access_continue_button',
+  );
+
+  /// Popup control that closes the camera without asking for permission.
+  static const cameraAccessNotNowButton = Key(
+    'scan_camera_access_not_now_button',
+  );
+
   /// View shown when camera permission has been refused.
   static const permissionDeniedView = Key('scan_permission_denied_view');
 

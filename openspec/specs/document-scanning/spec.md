@@ -212,9 +212,15 @@ The application SHALL automatically detect the document edges in each captured p
 ### Requirement: Scanning error handling
 The application SHALL present a clear message and a recovery action for every scanning failure.
 
+#### Scenario: Camera access explained before the system prompt
+- **WHEN** the user chooses the camera source and camera permission has not been granted but can still be requested
+- **THEN** a popup with key `scan_camera_access_dialog` explains why the camera is needed before any system permission dialog is shown
+- **AND** it offers a "Continue" control with key `scan_camera_access_continue_button` that proceeds to the system permission dialog, and a "Not now" control with key `scan_camera_access_not_now_button` that closes the camera without requesting permission
+
 #### Scenario: Camera permission denied
 - **WHEN** the user chooses the camera source and camera permission has been denied
-- **THEN** a permission-denied view with key `scan_permission_denied_view` explains why the permission is needed and offers a control that opens the system settings
+- **THEN** a permission-denied view with key `scan_permission_denied_view` titled "Camera permission not granted" explains why the permission is needed and offers a control that opens the application's page in the system settings
+- **AND** it is never presented as the camera being unavailable
 
 #### Scenario: Camera unavailable
 - **WHEN** the camera cannot be initialised or is in use by another application
