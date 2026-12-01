@@ -68,6 +68,17 @@ class CapturePage {
   Future<Result<SupportedCameraResolution?>> initialise(
     DesiredCameraResolution desired,
   ) async {
+    // Permission first, before the resolution probe opens any controller: a
+    // controller opened without access raises the system prompt itself and
+    // reports "Don't Allow" as a camera fault, which would show "the camera is
+    // unavailable" instead of the permission recovery with its Settings link.
+    if (!_scanner.isReady) {
+      final access = await _scanner.requestCameraAccess();
+      if (access case Failed(:final failure)) {
+        return Result<SupportedCameraResolution?>.failure(failure);
+      }
+    }
+
     final resolver = resolveCaptureResolution;
     if (resolver == null) {
       final opened = await _scanner.initialise();

@@ -113,6 +113,18 @@ class CameraPluginCapabilityRepository implements CameraCapabilityRepository {
         ..sort((left, right) => left.tier.compareTo(right.tier));
       return Result<List<SupportedCameraResolution>>.success(resolutions);
     } on CameraException catch (error) {
+      // A refused permission reaches the probe as a camera exception too. It
+      // must surface as a permission failure so the UI offers Settings rather
+      // than claiming the camera itself is unavailable.
+      final code = error.code.toLowerCase();
+      if (code.contains('accessdenied') || code.contains('accessrestricted')) {
+        return const Result<List<SupportedCameraResolution>>.failure(
+          Failure.permission(
+            kind: PermissionKind.camera,
+            permanentlyDenied: true,
+          ),
+        );
+      }
       return Result<List<SupportedCameraResolution>>.failure(
         Failure.camera(debugDetail: '${error.code}: ${error.description}'),
       );

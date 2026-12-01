@@ -110,25 +110,34 @@ class CameraScannerRepository implements ScannerRepository {
       PermissionState.denied;
 
   @override
+  Future<Result<void>> requestCameraAccess() async {
+    final permission = await _permissions.request(PermissionKind.camera);
+    if (permission == PermissionState.granted) {
+      return const Result<void>.success(null);
+    }
+
+    // The permanently-denied distinction survives to the UI, because it is
+    // what decides between offering a retry and offering system settings.
+    // Restricted (for example by Screen Time) cannot be re-asked either, so
+    // it gets the settings path too rather than a retry that does nothing.
+    return Result<void>.failure(
+      Failure.permission(
+        kind: PermissionKind.camera,
+        permanentlyDenied: permission != PermissionState.denied,
+      ),
+    );
+  }
+
+  @override
   Future<Result<void>> initialise({
     SupportedCameraResolution? resolution,
   }) async {
     if (isReady && _requestedResolution == resolution) {
       return const Result<void>.success(null);
     }
-    final permission = await _permissions.request(PermissionKind.camera);
-
-    if (permission != PermissionState.granted) {
-      // The permanently-denied distinction survives to the UI, because it is
-      // what decides between offering a retry and offering system settings.
-      // Restricted (for example by Screen Time) cannot be re-asked either, so
-      // it gets the settings path too rather than a retry that does nothing.
-      return Result<void>.failure(
-        Failure.permission(
-          kind: PermissionKind.camera,
-          permanentlyDenied: permission != PermissionState.denied,
-        ),
-      );
+    final access = await requestCameraAccess();
+    if (access case Failed(:final failure)) {
+      return Result<void>.failure(failure);
     }
 
     try {
@@ -312,8 +321,15 @@ Failure _cameraFailureFor(CameraException error) {
 
   // The platform reports a refused permission through the camera channel as
   // well as through the permission channel, and the two must not disagree.
-  if (code.contains('permission') || code.contains('denied')) {
-    return const Failure.permission(kind: PermissionKind.camera);
+  if (code.contains('permission') ||
+      code.contains('denied') ||
+      code.contains('restricted')) {
+    // The plugin reports these only after the system has already answered, so
+    // an in-app retry cannot show the prompt again: offer Settings.
+    return const Failure.permission(
+      kind: PermissionKind.camera,
+      permanentlyDenied: true,
+    );
   }
 
   return Failure.camera(
@@ -363,6 +379,21 @@ class FakeScannerRepository implements ScannerRepository {
 
   @override
   Future<bool> shouldExplainCameraAccess() async => explainCameraAccess;
+
+  /// Fails [requestCameraAccess] with this failure when set.
+  Failure? cameraAccessFailure;
+
+  /// How many times [requestCameraAccess] was called.
+  int cameraAccessRequestCount = 0;
+
+  @override
+  Future<Result<void>> requestCameraAccess() async {
+    cameraAccessRequestCount++;
+    final failure = cameraAccessFailure;
+    return failure == null
+        ? const Result<void>.success(null)
+        : Result<void>.failure(failure);
+  }
 
   /// Fails [capture] with this failure when set.
   Failure? captureFailure;

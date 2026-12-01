@@ -68,6 +68,17 @@ abstract interface class ScannerRepository {
   /// to the permission-denied recovery instead.
   Future<bool> shouldExplainCameraAccess();
 
+  /// Asks for camera access, raising the system prompt when it can still be
+  /// asked, without opening the camera.
+  ///
+  /// Must run before anything else touches the camera — the resolution probe
+  /// opens controllers too, and a controller opened first raises the prompt
+  /// itself and reports a refusal as an opaque camera error, which hides the
+  /// "open Settings" recovery behind a misleading "camera unavailable".
+  ///
+  /// Fails with a permission failure when access is refused.
+  Future<Result<void>> requestCameraAccess();
+
   /// Prepares the camera for capture.
   ///
   /// Fails with a permission failure when access was refused and a camera

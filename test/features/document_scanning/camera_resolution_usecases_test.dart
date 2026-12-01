@@ -385,6 +385,51 @@ void main() {
       },
     );
 
+    test('asks for camera access before probing, so a refusal is a permission '
+        'failure rather than "camera unavailable"', () async {
+      final scanner = FakeScannerRepository()
+        ..cameraAccessFailure = const Failure.permission(
+          kind: PermissionKind.camera,
+          permanentlyDenied: true,
+        );
+      final probe = _PresetProbe(const []);
+      final capture = CapturePage(
+        scanner,
+        resolveCaptureResolution: ResolveCaptureResolution(
+          LoadCameraResolutions(CameraPluginCapabilityRepository(probe)),
+        ),
+      );
+
+      final opened = await capture.initialise(
+        const DesiredCameraResolution.fullResolution(),
+      );
+
+      expect(
+        opened.failureOrNull,
+        isA<PermissionFailure>().having(
+          (f) => f.permanentlyDenied,
+          'permanentlyDenied',
+          isTrue,
+        ),
+      );
+      expect(probe.probes, 0, reason: 'the probe would open the camera');
+      expect(scanner.requestedResolutions, isEmpty);
+    });
+
+    test(
+      'a probe refused camera access reports a permission failure',
+      () async {
+        final probe = _PresetProbe(const [])
+          ..failNext = CameraException('CameraAccessDenied', 'denied');
+
+        final loaded = await CameraPluginCapabilityRepository(
+          probe,
+        ).loadActiveResolutions();
+
+        expect(loaded.failureOrNull, isA<PermissionFailure>());
+      },
+    );
+
     test('a failed re-resolve is surfaced and nothing is captured', () async {
       final scanner = FakeScannerRepository();
       final capture = CapturePage(
