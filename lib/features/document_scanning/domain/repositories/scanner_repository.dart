@@ -59,15 +59,6 @@ class CaptureResult {
 /// depend on this rather than on `camera`, and every one of them can be tested
 /// against a fake that never opens a device.
 abstract interface class ScannerRepository {
-  /// Whether the user should be told why the camera is needed before
-  /// [initialise] raises the system permission prompt.
-  ///
-  /// True only while access can still be asked for and has not been granted.
-  /// False once it is granted, and false once only system settings can grant
-  /// it — then there is no prompt to explain, and [initialise] fails straight
-  /// to the permission-denied recovery instead.
-  Future<bool> shouldExplainCameraAccess();
-
   /// Asks for camera access, raising the system prompt when it can still be
   /// asked, without opening the camera.
   ///

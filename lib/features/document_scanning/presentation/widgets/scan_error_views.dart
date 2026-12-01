@@ -74,41 +74,6 @@ class ScanPermissionDeniedView extends StatelessWidget {
   }
 }
 
-/// Explains why DocScanly needs the camera, before the system prompt.
-///
-/// Pops `true` for "Continue", which goes on to the system permission prompt,
-/// and `false` for "Not now", which leaves the camera closed.
-class CameraAccessDialog extends StatelessWidget {
-  /// Creates the camera-access explanation.
-  const CameraAccessDialog({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      key: ScanKeys.cameraAccessDialog,
-      icon: const ExcludeSemantics(child: Icon(Icons.photo_camera_outlined)),
-      title: const Text('Camera access'),
-      content: const Text(
-        'DocScanly needs your camera to scan documents. It is used only to '
-        'capture the pages you scan, and images stay on this device.\n\n'
-        'Next, your device will ask whether to allow camera access.',
-      ),
-      actions: [
-        TextButton(
-          key: ScanKeys.cameraAccessNotNowButton,
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Not now'),
-        ),
-        FilledButton(
-          key: ScanKeys.cameraAccessContinueButton,
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Continue'),
-        ),
-      ],
-    );
-  }
-}
-
 /// Shown when the camera could not be started.
 class ScanCameraErrorView extends StatelessWidget {
   /// Creates the camera-error view.

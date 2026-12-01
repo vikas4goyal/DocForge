@@ -105,11 +105,6 @@ class CameraScannerRepository implements ScannerRepository {
   }
 
   @override
-  Future<bool> shouldExplainCameraAccess() async =>
-      await _permissions.status(PermissionKind.camera) ==
-      PermissionState.denied;
-
-  @override
   Future<Result<void>> requestCameraAccess() async {
     final permission = await _permissions.request(PermissionKind.camera);
     if (permission == PermissionState.granted) {
@@ -370,15 +365,6 @@ class FakeScannerRepository implements ScannerRepository {
 
   /// Fails [initialise] with this failure when set.
   Failure? initialiseFailure;
-
-  /// What [shouldExplainCameraAccess] answers.
-  ///
-  /// False by default, so tests and flows that are not about the permission
-  /// explanation go straight to the camera.
-  bool explainCameraAccess = false;
-
-  @override
-  Future<bool> shouldExplainCameraAccess() async => explainCameraAccess;
 
   /// Fails [requestCameraAccess] with this failure when set.
   Failure? cameraAccessFailure;

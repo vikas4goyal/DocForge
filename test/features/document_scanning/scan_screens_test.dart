@@ -266,54 +266,17 @@ void main() {
       expect(find.byIcon(Icons.flash_on), findsOneWidget);
     });
 
-    testWidgets('asks with Continue and Not now before the system prompt', (
+    testWidgets('opens the camera straight away, with no custom popup', (
       tester,
     ) async {
-      scanner.explainCameraAccess = true;
-
       await tester.pumpWidget(captureScreen());
       await tester.pumpAndSettle();
 
-      expect(find.byKey(ScanKeys.cameraAccessDialog), findsOneWidget);
-      expect(find.byKey(ScanKeys.cameraAccessContinueButton), findsOneWidget);
-      expect(find.byKey(ScanKeys.cameraAccessNotNowButton), findsOneWidget);
-      // Nothing is opened, so no system prompt, until the user decides.
-      expect(scanner.requestedResolutions, isEmpty);
-    });
-
-    testWidgets('Continue goes on to open the camera', (tester) async {
-      scanner.explainCameraAccess = true;
-
-      await tester.pumpWidget(captureScreen());
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ScanKeys.cameraAccessContinueButton));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(ScanKeys.cameraAccessDialog), findsNothing);
+      // Guideline 5.1.1(iv): nothing of ours stands between the user and the
+      // system permission prompt.
+      expect(find.byType(AlertDialog), findsNothing);
       expect(scanner.requestedResolutions, hasLength(1));
       expect(find.byKey(const Key('fake_preview')), findsOneWidget);
-    });
-
-    testWidgets('Not now closes the scan without asking', (tester) async {
-      scanner.explainCameraAccess = true;
-
-      await tester.pumpWidget(captureScreen());
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ScanKeys.cameraAccessNotNowButton));
-      await tester.pumpAndSettle();
-
-      expect(scanner.requestedResolutions, isEmpty);
-      expect(recorder.cancelled, 1);
-    });
-
-    testWidgets('skips the explanation once it is no longer needed', (
-      tester,
-    ) async {
-      await tester.pumpWidget(captureScreen());
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(ScanKeys.cameraAccessDialog), findsNothing);
-      expect(scanner.requestedResolutions, hasLength(1));
     });
 
     testWidgets('a refused permission shows the permission view', (
