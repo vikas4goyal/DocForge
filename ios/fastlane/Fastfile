@@ -183,7 +183,11 @@ platform :ios do
       # whenever `groups` is set, even with distribute_external: false. Internal
       # groups need no review, so turn it off explicitly.
       submit_beta_review: false,
-      groups: ["QA"],
+      # The internal "QA" group has "Automatically distribute builds" on, so it already
+      # gets every processed build. Apple rejects an explicit assignment to such a group
+      # ("Builds cannot be assigned to this internal group"). Re-enable only if automatic
+      # distribution is turned off for QA.
+      # groups: ["QA"],
       changelog: "improvement and bug fixes"
     )
   end
