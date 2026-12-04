@@ -51,11 +51,17 @@ class TokenViolation {
   String toString() => '$file:$line  $rule  $source';
 }
 
+// Whitespace, including line breaks, is allowed wherever a formatter may put
+// it, so a call split across lines (`Color(\n  0xFF112233,\n)`) still matches.
 final _rules = <String, RegExp>{
-  'colour literal': RegExp(r'\bColor(\(0x|\.fromARGB\(|\.fromRGBO\()'),
-  'Colors constant': RegExp(r'\bColors\.(?!transparent\b)[a-zA-Z]'),
+  'colour literal': RegExp(
+    r'\bColor\s*(\(\s*0x|\.\s*fromARGB\s*\(|\.\s*fromRGBO\s*\()',
+  ),
+  'Colors constant': RegExp(r'\bColors\s*\.\s*(?!transparent\b)[a-zA-Z]'),
   'font size': RegExp(r'\bfontSize\s*:'),
-  'numeric radius': RegExp(r'BorderRadius\.circular\(\s*[0-9.]+\s*\)'),
+  'numeric radius': RegExp(
+    r'BorderRadius\s*\.\s*circular\s*\(\s*[0-9.]+\s*,?\s*\)',
+  ),
 };
 
 /// Whether [path] (relative, `/`-separated) is exempt from the check.
@@ -68,29 +74,93 @@ bool isExempt(String path) =>
 
 /// Returns every violation in [content], reported against [path].
 ///
-/// Comment lines are skipped, so documentation may name a literal.
+/// Comments (line, doc and block) are blanked out first, so documentation may
+/// name a literal. Blanking keeps every other character, line break included,
+/// in place, so a match is reported at the line where it starts.
 List<TokenViolation> checkSource(String path, String content) {
   if (isExempt(path)) return const [];
-  final violations = <TokenViolation>[];
+  final code = stripComments(content);
   final lines = content.split('\n');
-  for (var index = 0; index < lines.length; index++) {
-    final line = lines[index];
-    final trimmed = line.trimLeft();
-    if (trimmed.startsWith('//')) continue;
-    for (final MapEntry(key: rule, value: pattern) in _rules.entries) {
-      if (pattern.hasMatch(line)) {
-        violations.add(
-          TokenViolation(
-            file: path,
-            line: index + 1,
-            rule: rule,
-            source: trimmed,
-          ),
-        );
-      }
+  final violations = <TokenViolation>[];
+  final seen = <String>{};
+  for (final MapEntry(key: rule, value: pattern) in _rules.entries) {
+    for (final match in pattern.allMatches(code)) {
+      final line = '\n'.allMatches(code.substring(0, match.start)).length + 1;
+      if (!seen.add('$line|$rule')) continue;
+      violations.add(
+        TokenViolation(
+          file: path,
+          line: line,
+          rule: rule,
+          source: lines[line - 1].trim(),
+        ),
+      );
     }
   }
+  violations.sort((a, b) => a.line.compareTo(b.line));
   return violations;
+}
+
+/// [source] with every comment replaced by spaces, line breaks kept.
+///
+/// String literals are skipped over (plain, raw and triple-quoted), so a `//`
+/// or `/*` inside a string is not mistaken for a comment. Block comments nest,
+/// as they do in Dart.
+String stripComments(String source) {
+  final out = StringBuffer();
+  var index = 0;
+  void blank(int end) {
+    for (; index < end && index < source.length; index++) {
+      out.write(source[index] == '\n' ? '\n' : ' ');
+    }
+  }
+
+  while (index < source.length) {
+    final rest = source.substring(
+      index,
+      index + 2 > source.length ? source.length : index + 2,
+    );
+    if (rest == '//') {
+      final end = source.indexOf('\n', index);
+      blank(end == -1 ? source.length : end);
+    } else if (rest == '/*') {
+      var depth = 0;
+      var end = index;
+      while (end < source.length) {
+        if (source.startsWith('/*', end)) {
+          depth++;
+          end += 2;
+        } else if (source.startsWith('*/', end)) {
+          depth--;
+          end += 2;
+          if (depth == 0) break;
+        } else {
+          end++;
+        }
+      }
+      blank(end);
+    } else if (source[index] == "'" || source[index] == '"') {
+      final raw = index > 0 && source[index - 1] == 'r';
+      final quote = source.startsWith(source[index] * 3, index)
+          ? source[index] * 3
+          : source[index];
+      var end = index + quote.length;
+      while (end < source.length && !source.startsWith(quote, end)) {
+        // A single-quoted string ends at the line; never run past it.
+        if (quote.length == 1 && source[end] == '\n') break;
+        end += !raw && source[end] == r'\' ? 2 : 1;
+      }
+      end = end + quote.length > source.length
+          ? source.length
+          : end + quote.length;
+      out.write(source.substring(index, end));
+      index = end;
+    } else {
+      out.write(source[index]);
+      index++;
+    }
+  }
+  return out.toString();
 }
 
 /// Checks every Dart file under [root]`/lib`.

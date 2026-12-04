@@ -22,6 +22,7 @@ void main() {
     Size size = _phone,
     Brightness brightness = Brightness.light,
     double textScale = 1,
+    Key? shows,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -43,6 +44,8 @@ void main() {
     );
     await tester.pump();
 
+    // Proves the image is of the intended state, not a leftover one.
+    if (shows != null) expect(find.byKey(shows), findsOneWidget);
     await expectLater(
       find.byKey(ImportKeys.sheet),
       matchesGoldenFile('goldens/$fileName'),
@@ -109,12 +112,18 @@ void main() {
     );
   });
 
-  testWidgets('failure and permission denied', (tester) async {
+  // Separate tests: the frozen fixture Cubit is created once per provider,
+  // so re-pumping the same tree would keep showing the first state.
+  testWidgets('failure', (tester) async {
     await match(tester, importError(), 'import_error.png');
+  });
+
+  testWidgets('permission denied', (tester) async {
     await match(
       tester,
       importPermissionDenied(),
       'import_permission_denied.png',
+      shows: ImportKeys.permissionDeniedView,
     );
   });
 }

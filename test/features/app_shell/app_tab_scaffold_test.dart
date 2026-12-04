@@ -218,6 +218,23 @@ void main() {
       );
     });
 
+    testWidgets('iOS tab labels stop growing at 1.5x text scale', (
+      tester,
+    ) async {
+      await pumpScaffold(
+        tester,
+        platform: TargetPlatform.iOS,
+        textScale: 2,
+        bottomViewPadding: 34,
+      );
+
+      final label = find.descendant(
+        of: find.byType(CupertinoTabBar),
+        matching: find.text('Dashboard'),
+      );
+      expect(MediaQuery.textScalerOf(tester.element(label)).scale(10), 15);
+    });
+
     testWidgets('passes the contrast guideline in light mode', (tester) async {
       final handle = tester.ensureSemantics();
       await pumpScaffold(tester);

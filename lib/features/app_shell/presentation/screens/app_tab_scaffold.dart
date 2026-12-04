@@ -98,17 +98,20 @@ class _CupertinoAppTabBar extends StatelessWidget {
     // that height, keeping them optically centred with clearance below.
     // Like the native UITabBar, the labels grow only a little with the text
     // scale; the full-size name is still announced by each item's semantics.
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: _maxLabelScale,
-      child: MediaQuery(
-        data: mediaQuery.copyWith(
-          viewPadding: EdgeInsets.fromLTRB(
-            mediaQuery.viewPadding.left,
-            mediaQuery.viewPadding.top,
-            mediaQuery.viewPadding.right,
-            0,
-          ),
+    // The inset override is the outer widget: `copyWith` keeps the scaler it
+    // was given, so placed inside the clamp it would restore the unclamped
+    // text scale and the labels would no longer stop at the maximum.
+    return MediaQuery(
+      data: mediaQuery.copyWith(
+        viewPadding: EdgeInsets.fromLTRB(
+          mediaQuery.viewPadding.left,
+          mediaQuery.viewPadding.top,
+          mediaQuery.viewPadding.right,
+          0,
         ),
+      ),
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: _maxLabelScale,
         child: CupertinoTabBar(
           height: 50 + bottomInset,
           // Create is an action, not navigation state. Keeping the selected index

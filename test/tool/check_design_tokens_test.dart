@@ -69,4 +69,55 @@ void main() {
 
     expect(found.single.file, 'lib/a/b.dart');
   });
+
+  group('multiline calls', () {
+    test('a colour split across lines is reported where it starts', () {
+      const source = 'const a = 1;\nfinal color = Color(\n  0xFF112233,\n);\n';
+
+      final found = checkSource(screen, source);
+
+      expect(found.map((v) => (v.line, v.rule)), [(2, 'colour literal')]);
+    });
+
+    test('a radius split across lines with a trailing comma', () {
+      const source = 'final r = BorderRadius.circular(\n  8,\n);\n';
+
+      expect(checkSource(screen, source).map((v) => (v.line, v.rule)), [
+        (1, 'numeric radius'),
+      ]);
+    });
+
+    test('a token radius split across lines is allowed', () {
+      const source =
+          'final r = BorderRadius.circular(\n  tokens.radii.page,\n);\n';
+
+      expect(checkSource(screen, source), isEmpty);
+    });
+  });
+
+  group('comments', () {
+    test('a block comment naming a colour on its own line is ignored', () {
+      const source = '/*\n Colors.red\n Color(0xFF000000)\n*/\nconst a = 1;\n';
+
+      expect(checkSource(screen, source), isEmpty);
+    });
+
+    test('a trailing comment is ignored but code before it is not', () {
+      const source = 'final c = Colors.red; // was Colors.blue\n';
+
+      expect(checkSource(screen, source).single.line, 1);
+    });
+
+    test('a violation after a block comment keeps its line', () {
+      const source = '/* one\n two */\nfinal c = Colors.red;\n';
+
+      expect(checkSource(screen, source).single.line, 3);
+    });
+
+    test('comment markers inside strings do not hide code', () {
+      const source = "final u = 'https://x'; final c = Colors.red;\n";
+
+      expect(checkSource(screen, source).single.rule, 'Colors constant');
+    });
+  });
 }
