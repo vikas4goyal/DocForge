@@ -80,7 +80,14 @@ abstract final class AppTheme {
           onError: palette.onDanger,
         );
     final base = ThemeData(brightness: brightness, useMaterial3: true);
-    final textTheme = AppTypography.textTheme(base.textTheme, palette);
+    // Built on the full 2021 size table rather than `base.textTheme` alone:
+    // ThemeData only merges the sizes in when it is resolved in the tree, so
+    // a style handed straight to a component theme (the app bar title, a list
+    // row's title) would otherwise carry no size and fall back to 14.
+    final textTheme = AppTypography.textTheme(
+      Typography.englishLike2021.merge(base.textTheme),
+      palette,
+    );
     const touch = Size(minimumTouchTarget, minimumTouchTarget);
     final containerShape = RoundedRectangleBorder(
       borderRadius: radii.containerRadius,
