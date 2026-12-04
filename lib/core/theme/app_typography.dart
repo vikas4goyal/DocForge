@@ -11,18 +11,21 @@ import 'package:material_ui/material_ui.dart';
 
 /// Builds the text theme and names the product roles within it.
 abstract final class AppTypography {
-  /// The Material 3 text theme re-weighted onto the product roles.
+  /// The Material 3 text theme with the product roles one step up the scale.
   ///
   /// | Role           | Material style  | Size | Weight |
   /// | -------------- | --------------- | ---- | ------ |
-  /// | screen title   | headlineSmall   | 24   | 600    |
-  /// | section title  | titleMedium     | 16   | 600    |
-  /// | item title     | titleSmall      | 14   | 500    |
-  /// | body           | bodyMedium      | 14   | 400    |
-  /// | supporting     | bodySmall       | 12   | 400    |
+  /// | screen title   | headlineSmall   | 28   | 600    |
+  /// | section title  | titleMedium     | 18   | 600    |
+  /// | item title     | titleSmall      | 16   | 500    |
+  /// | body           | bodyMedium      | 16   | 400    |
+  /// | supporting     | bodySmall       | 14   | 400    |
   ///
-  /// Sizes are left to the Material 2021 scale; only weight, line height and
-  /// colour change, so the platform's own type metrics are kept.
+  /// One step above the Material 2021 defaults: the app is read on a phone at
+  /// arm's length over large page thumbnails, and at the default 14/12 the
+  /// names and metadata read small. 16 is what both platforms use for primary
+  /// list text, and supporting text never drops below 14 because it is also
+  /// the lower-contrast slate. The platform family's own metrics are kept.
   static TextTheme textTheme(TextTheme base, AppPalette palette) {
     final themed = base.apply(
       bodyColor: palette.ink,
@@ -30,14 +33,34 @@ abstract final class AppTypography {
     );
     return themed.copyWith(
       headlineSmall: themed.headlineSmall?.copyWith(
+        fontSize: 28,
+        height: 1.25,
         fontWeight: FontWeight.w600,
       ),
       titleLarge: themed.titleLarge?.copyWith(fontWeight: FontWeight.w600),
-      titleMedium: themed.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-      titleSmall: themed.titleSmall?.copyWith(fontWeight: FontWeight.w500),
-      bodyMedium: themed.bodyMedium?.copyWith(height: 1.45),
-      bodySmall: themed.bodySmall?.copyWith(color: palette.slate),
-      labelSmall: themed.labelSmall?.copyWith(color: palette.slate),
+      titleMedium: themed.titleMedium?.copyWith(
+        fontSize: 18,
+        height: 1.35,
+        fontWeight: FontWeight.w600,
+      ),
+      titleSmall: themed.titleSmall?.copyWith(
+        fontSize: 16,
+        height: 1.35,
+        fontWeight: FontWeight.w500,
+      ),
+      bodyLarge: themed.bodyLarge?.copyWith(height: 1.45),
+      bodyMedium: themed.bodyMedium?.copyWith(fontSize: 16, height: 1.45),
+      bodySmall: themed.bodySmall?.copyWith(
+        fontSize: 14,
+        height: 1.4,
+        color: palette.slate,
+      ),
+      labelLarge: themed.labelLarge?.copyWith(fontSize: 15),
+      labelMedium: themed.labelMedium?.copyWith(fontSize: 13),
+      labelSmall: themed.labelSmall?.copyWith(
+        fontSize: 12,
+        color: palette.slate,
+      ),
     );
   }
 

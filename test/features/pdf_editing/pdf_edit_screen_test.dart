@@ -460,8 +460,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final handle = find.byKey(PdfEditKeys.pageDragHandle(0));
+      // Two rows down, measured rather than fixed, so a row height change in
+      // the theme does not silently turn this into a one-row move.
+      final rowPitch =
+          tester.getCenter(find.byKey(PdfEditKeys.pageDragHandle(1))).dy -
+          tester.getCenter(handle).dy;
       final gesture = await tester.startGesture(tester.getCenter(handle));
-      await gesture.moveBy(const Offset(0, 180));
+      await gesture.moveBy(Offset(0, rowPitch * 1.6));
+      await tester.pumpAndSettle();
+      await gesture.moveBy(Offset(0, rowPitch * 0.4));
       await tester.pumpAndSettle();
       await gesture.up();
       await tester.pumpAndSettle();

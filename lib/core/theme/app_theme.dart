@@ -80,6 +80,7 @@ abstract final class AppTheme {
           onError: palette.onDanger,
         );
     final base = ThemeData(brightness: brightness, useMaterial3: true);
+    final textTheme = AppTypography.textTheme(base.textTheme, palette);
     const touch = Size(minimumTouchTarget, minimumTouchTarget);
     final containerShape = RoundedRectangleBorder(
       borderRadius: radii.containerRadius,
@@ -94,7 +95,7 @@ abstract final class AppTheme {
       // Enforces the 48dp floor for every Material tap target rather than
       // relying on each widget to remember.
       materialTapTargetSize: MaterialTapTargetSize.padded,
-      textTheme: AppTypography.textTheme(base.textTheme, palette),
+      textTheme: textTheme,
       extensions: [tokens],
 
       appBarTheme: AppBarTheme(
@@ -104,10 +105,7 @@ abstract final class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: AppTypography.textTheme(
-          base.textTheme,
-          palette,
-        ).titleLarge,
+        titleTextStyle: textTheme.titleLarge,
       ),
 
       // The one accent per screen: only a filled button carries it. The
@@ -213,6 +211,10 @@ abstract final class AppTheme {
       ),
 
       listTileTheme: ListTileThemeData(
+        // A row's subtitle is supporting text: without this it would take
+        // bodyMedium, which is now the same size as the title.
+        titleTextStyle: textTheme.bodyLarge,
+        subtitleTextStyle: textTheme.bodySmall,
         minVerticalPadding: 12,
         // Keeps a row tappable at the required size even when its text is
         // short enough to render smaller.
