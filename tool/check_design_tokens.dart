@@ -74,12 +74,13 @@ bool isExempt(String path) =>
 
 /// Returns every violation in [content], reported against [path].
 ///
-/// Comments (line, doc and block) are blanked out first, so documentation may
-/// name a literal. Blanking keeps every other character, line break included,
-/// in place, so a match is reported at the line where it starts.
+/// Comments and string text are blanked out first ([maskNonCode]), so
+/// documentation and user-facing text may name a literal. Blanking keeps
+/// every line break in place, so a match is reported at the line where it
+/// starts.
 List<TokenViolation> checkSource(String path, String content) {
   if (isExempt(path)) return const [];
-  final code = stripComments(content);
+  final code = maskNonCode(content);
   final lines = content.split('\n');
   final violations = <TokenViolation>[];
   final seen = <String>{};
@@ -101,66 +102,111 @@ List<TokenViolation> checkSource(String path, String content) {
   return violations;
 }
 
-/// [source] with every comment replaced by spaces, line breaks kept.
+/// [source] with comments and string text replaced by spaces.
 ///
-/// String literals are skipped over (plain, raw and triple-quoted), so a `//`
-/// or `/*` inside a string is not mistaken for a comment. Block comments nest,
+/// Only code is left to match: a comment may name a literal, and a string such
+/// as `Text('Colors.red')` holds text, not a colour. Interpolations
+/// (`${...}`) are code and stay visible, including any strings nested inside
+/// them. Every line break and every other character's offset is kept, so a
+/// match is still reported at the line where it starts. Block comments nest,
 /// as they do in Dart.
-String stripComments(String source) {
-  final out = StringBuffer();
-  var index = 0;
-  void blank(int end) {
-    for (; index < end && index < source.length; index++) {
-      out.write(source[index] == '\n' ? '\n' : ' ');
+String maskNonCode(String source) => _Masker(source).run();
+
+class _Masker {
+  _Masker(this.source);
+
+  final String source;
+  final StringBuffer out = StringBuffer();
+  int index = 0;
+
+  String run() {
+    _code(untilBrace: false);
+    return out.toString();
+  }
+
+  bool _at(String token) => source.startsWith(token, index);
+
+  void _keep([int count = 1]) {
+    for (var i = 0; i < count && index < source.length; i++) {
+      out.write(source[index++]);
     }
   }
 
-  while (index < source.length) {
-    final rest = source.substring(
-      index,
-      index + 2 > source.length ? source.length : index + 2,
-    );
-    if (rest == '//') {
-      final end = source.indexOf('\n', index);
-      blank(end == -1 ? source.length : end);
-    } else if (rest == '/*') {
-      var depth = 0;
-      var end = index;
-      while (end < source.length) {
-        if (source.startsWith('/*', end)) {
-          depth++;
-          end += 2;
-        } else if (source.startsWith('*/', end)) {
-          depth--;
-          end += 2;
-          if (depth == 0) break;
-        } else {
-          end++;
-        }
-      }
-      blank(end);
-    } else if (source[index] == "'" || source[index] == '"') {
-      final raw = index > 0 && source[index - 1] == 'r';
-      final quote = source.startsWith(source[index] * 3, index)
-          ? source[index] * 3
-          : source[index];
-      var end = index + quote.length;
-      while (end < source.length && !source.startsWith(quote, end)) {
-        // A single-quoted string ends at the line; never run past it.
-        if (quote.length == 1 && source[end] == '\n') break;
-        end += !raw && source[end] == r'\' ? 2 : 1;
-      }
-      end = end + quote.length > source.length
-          ? source.length
-          : end + quote.length;
-      out.write(source.substring(index, end));
-      index = end;
-    } else {
-      out.write(source[index]);
-      index++;
+  void _blank([int count = 1]) {
+    for (var i = 0; i < count && index < source.length; i++) {
+      out.write(source[index++] == '\n' ? '\n' : ' ');
     }
   }
-  return out.toString();
+
+  /// Code, up to the end of the file or (inside `${`) its closing brace.
+  void _code({required bool untilBrace}) {
+    var depth = 0;
+    while (index < source.length) {
+      if (_at('//')) {
+        while (index < source.length && source[index] != '\n') {
+          _blank();
+        }
+      } else if (_at('/*')) {
+        _blockComment();
+      } else if (source[index] == "'" || source[index] == '"') {
+        _string();
+      } else if (untilBrace && source[index] == '{') {
+        depth++;
+        _keep();
+      } else if (untilBrace && source[index] == '}') {
+        if (depth == 0) {
+          _keep();
+          return;
+        }
+        depth--;
+        _keep();
+      } else {
+        _keep();
+      }
+    }
+  }
+
+  void _blockComment() {
+    var depth = 0;
+    while (index < source.length) {
+      if (_at('/*')) {
+        depth++;
+        _blank(2);
+      } else if (_at('*/')) {
+        depth--;
+        _blank(2);
+        if (depth == 0) return;
+      } else {
+        _blank();
+      }
+    }
+  }
+
+  void _string() {
+    final raw =
+        index > 0 &&
+        source[index - 1] == 'r' &&
+        (index < 2 || !RegExp('[A-Za-z0-9_]').hasMatch(source[index - 2]));
+    final mark = source[index];
+    final quote = _at(mark * 3) ? mark * 3 : mark;
+    _keep(quote.length);
+    while (index < source.length) {
+      if (_at(quote)) {
+        _keep(quote.length);
+        return;
+      }
+      // A single-line string never runs past its line, even unterminated.
+      if (quote.length == 1 && source[index] == '\n') return;
+      if (!raw && source[index] == r'\') {
+        _blank(2);
+      } else if (!raw && _at(r'${')) {
+        _keep(2);
+        _code(untilBrace: true);
+      } else {
+        _blank();
+      }
+    }
+  }
 }
 
 /// Checks every Dart file under [root]`/lib`.

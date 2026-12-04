@@ -85,11 +85,35 @@ class _CupertinoAppTabBar extends StatelessWidget {
   /// The largest text scale the bar's labels follow.
   static const _maxLabelScale = 1.5;
 
+  /// The native bar's content height at the default text size.
+  static const _baseHeight = 50.0;
+
+  /// How much taller a real label line is than its font size.
+  ///
+  /// SF Pro's line is about 1.19 times its size; a little headroom above that
+  /// keeps the icon, pill and label inside the item on any device.
+  static const _lineHeightFactor = 1.25;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final mediaQuery = MediaQuery.of(context);
     final bottomInset = mediaQuery.viewPadding.bottom;
+    // A scaled label line is taller than the 50pt row was laid out for; on a
+    // device with no bottom inset there is no spare room below to absorb it,
+    // so the bar grows by the label's extra line height (up to the clamp).
+    final labelSize =
+        CupertinoTheme.of(context).textTheme.tabLabelTextStyle.fontSize ??
+        tokens.spacing.m;
+    final labelGrowth =
+        mediaQuery.textScaler
+            .clamp(maxScaleFactor: _maxLabelScale)
+            .scale(labelSize) -
+        labelSize;
+    final barHeight =
+        _baseHeight +
+        bottomInset +
+        (labelGrowth * _lineHeightFactor).clamp(0, double.infinity).ceil();
 
     // CupertinoTabBar normally reserves the home-indicator inset below its
     // 50pt content row. On taller iPhone insets that makes the controls appear
@@ -113,7 +137,7 @@ class _CupertinoAppTabBar extends StatelessWidget {
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: _maxLabelScale,
         child: CupertinoTabBar(
-          height: 50 + bottomInset,
+          height: barHeight,
           // Create is an action, not navigation state. Keeping the selected index
           // on 0 or 2 prevents it from looking selected after a cancelled scan.
           currentIndex: tab == AppTab.dashboard ? 0 : 2,
@@ -318,6 +342,12 @@ class _MaterialAppTabBar extends StatelessWidget {
   /// Material 3's own navigation-bar height, used when the theme sets none.
   static const _defaultBarHeight = 80.0;
 
+  /// The text scale `NavigationBar` caps its destination labels at.
+  ///
+  /// Matches `material_ui`'s own limit, so the bar grows only as far as its
+  /// labels actually do.
+  static const _maxLabelScale = 1.3;
+
   @override
   Widget build(BuildContext context) {
     // The bar's height is fixed by default, so a label that wraps at a large
@@ -327,7 +357,10 @@ class _MaterialAppTabBar extends StatelessWidget {
         Theme.of(context).textTheme.labelMedium?.fontSize ??
         context.tokens.spacing.m;
     final growth =
-        MediaQuery.textScalerOf(context).scale(labelSize) - labelSize;
+        MediaQuery.textScalerOf(
+          context,
+        ).clamp(maxScaleFactor: _maxLabelScale).scale(labelSize) -
+        labelSize;
     final baseHeight =
         NavigationBarTheme.of(context).height ?? _defaultBarHeight;
 

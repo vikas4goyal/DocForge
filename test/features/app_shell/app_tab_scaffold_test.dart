@@ -235,6 +235,43 @@ void main() {
       expect(MediaQuery.textScalerOf(tester.element(label)).scale(10), 15);
     });
 
+    for (final scale in [1.3, 1.5, 3.0]) {
+      testWidgets('iOS items fit with no bottom inset at ${scale}x text', (
+        tester,
+      ) async {
+        await pumpScaffold(
+          tester,
+          platform: TargetPlatform.iOS,
+          textScale: scale,
+        );
+
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('the iOS bar grows with its label at zero inset', (
+      tester,
+    ) async {
+      double barHeight() => tester.getSize(find.byType(CupertinoTabBar)).height;
+      await pumpScaffold(tester, platform: TargetPlatform.iOS);
+      final base = barHeight();
+      await pumpScaffold(tester, platform: TargetPlatform.iOS, textScale: 1.5);
+
+      // Room for a real (≈1.2× line height) label at the 1.5× clamp.
+      expect(barHeight() - base, greaterThanOrEqualTo(10 * 0.5 * 1.2));
+    });
+
+    testWidgets('the Material bar grows only as far as its capped labels', (
+      tester,
+    ) async {
+      await pumpScaffold(tester, textScale: 1.3);
+      final atCap = tester.getSize(find.byType(NavigationBar)).height;
+      await pumpScaffold(tester, textScale: 3);
+      final beyondCap = tester.getSize(find.byType(NavigationBar)).height;
+
+      expect(beyondCap, atCap);
+    });
+
     testWidgets('passes the contrast guideline in light mode', (tester) async {
       final handle = tester.ensureSemantics();
       await pumpScaffold(tester);

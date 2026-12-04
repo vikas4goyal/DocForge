@@ -120,4 +120,33 @@ void main() {
       expect(checkSource(screen, source).single.rule, 'Colors constant');
     });
   });
+
+  group('strings', () {
+    test('text that names a colour is not a colour', () {
+      const source =
+          "final t = Text('Colors.red');\nfinal u = \"Color(0xFF000000)\";\n";
+
+      expect(checkSource(screen, source), isEmpty);
+    });
+
+    test('a comment marker in a string nested in an interpolation', () {
+      const source =
+          'final label = "\${enabled ? "/*" : ""}";\nfinal color = Colors.red;\n';
+
+      expect(checkSource(screen, source).map((v) => v.line), [2]);
+    });
+
+    test('code inside an interpolation is still checked', () {
+      const source = "final s = 'tint \${Colors.red}';\n";
+
+      expect(checkSource(screen, source).single.rule, 'Colors constant');
+    });
+
+    test('raw and triple-quoted strings are masked', () {
+      const source =
+          "final a = r'Colors.red \${x}';\nfinal b = '''\nColors.red\n''';\nfinal c = Colors.blue;\n";
+
+      expect(checkSource(screen, source).map((v) => v.line), [5]);
+    });
+  });
 }
