@@ -10,18 +10,18 @@
 
 ## 2. Design tokens and theme (foundation)
 
-- [ ] 2.1 Add `app_palette.dart`: the light, dark and high-contrast hex values from design D1, plus `pageWhite`, `cameraScrim` and `cameraOnScrim`. Verify with a unit test that every text/surface pair meets ≥ 4.5:1 (body), every icon or large-text pair meets ≥ 3:1, and the high-contrast pairs meet ≥ 7:1.
-- [ ] 2.2 Add `app_tokens.dart` (`ThemeExtension<AppTokens>` with colour roles, spacing, radii and motion, plus `copyWith`/`lerp`) and the `context.tokens` extension. Verify with a unit test that `lerp` is correct and that tokens resolve from `Theme`.
-- [ ] 2.3 Add `app_typography.dart` (the five product roles on the platform family) and rebuild `AppTheme` with `fromSeed(fidelity)` and the surface overrides, the component themes from design D2, and the high-contrast light and dark themes. Wire `highContrastTheme` and `highContrastDarkTheme` in `doc_scanly.dart`. Verify with unit tests that `ThemeData` is deterministic (two builds are equal), `surface == paper`, `primary == accent`, and that motion durations are zero under `disableAnimations`.
-- [ ] 2.4 Add the `DesignTokensGallery` `@Preview()` (light and dark, phone and tablet). Verify that it renders in `flutter widget-preview start`.
-- [ ] 2.5 Add `tool/check_design_tokens.dart` and its stage in `tool/verify.dart`. Verify with a unit test over fixture files (detects `Color(0x`, `Colors.`, `fontSize:` and numeric `BorderRadius.circular`; ignores the theme directory and previews) and that the stage currently lists the existing violations.
-- [ ] 2.6 Add dartdoc to `AppTokens`, `AppPalette`, `AppTypography` and the checker, plus inline comments on the fidelity overrides and the high-contrast derivation. Verify with `flutter analyze`.
+- [x] 2.1 Add `app_palette.dart`: the light, dark and high-contrast hex values from design D1, plus `pageWhite`, `cameraScrim` and `cameraOnScrim`. Verify with a unit test that every text/surface pair meets ≥ 4.5:1 (body), every icon or large-text pair meets ≥ 3:1, and the high-contrast pairs meet ≥ 7:1.
+- [x] 2.2 Add `app_tokens.dart` (`ThemeExtension<AppTokens>` with colour roles, spacing, radii and motion, plus `copyWith`/`lerp`) and the `context.tokens` extension. Verify with a unit test that `lerp` is correct and that tokens resolve from `Theme`.
+- [x] 2.3 Add `app_typography.dart` (the five product roles on the platform family) and rebuild `AppTheme` with `fromSeed(fidelity)` and the surface overrides, the component themes from design D2, and the high-contrast light and dark themes. Wire `highContrastTheme` and `highContrastDarkTheme` in `doc_scanly.dart`. Verify with unit tests that `ThemeData` is deterministic (two builds are equal), `surface == paper`, `primary == accent`, and that motion durations are zero under `disableAnimations`.
+- [x] 2.4 Add the `DesignTokensGallery` `@Preview()` (light and dark, phone and tablet). Verify that it renders in `flutter widget-preview start`.
+- [x] 2.5 Add `tool/check_design_tokens.dart` and its stage in `tool/verify.dart`. Verify with a unit test over fixture files (detects `Color(0x`, `Colors.`, `fontSize:` and numeric `BorderRadius.circular`; ignores the theme directory and previews) and that the stage currently lists the existing violations.
+- [x] 2.6 Add dartdoc to `AppTokens`, `AppPalette`, `AppTypography` and the checker, plus inline comments on the fidelity overrides and the high-contrast derivation. Verify with `flutter analyze`.
 
 ## 3. Shared widgets
 
-- [ ] 3.1 Add `PaperSheet` and `AppSectionHeader` in `lib/core/widgets/`, with keys from the caller. Verify with widget tests for the radius hierarchy, hairline, 48dp targets and dark mode.
-- [ ] 3.2 Add `@Preview()` entries for `PaperSheet` (default, loading, protected, error, long title) and `AppSectionHeader`. Verify that the previews render.
-- [ ] 3.3 Restyle `app_state_views.dart` and rewrite its copy to be action-led (one accent action in empty states; the problem plus the fix in errors), keeping every key and semantics label. Verify that the existing widget tests pass with updated copy assertions, and update the previews.
+- [x] 3.1 Add `PaperSheet` and `AppSectionHeader` in `lib/core/widgets/`, with keys from the caller. Verify with widget tests for the radius hierarchy, hairline, 48dp targets and dark mode.
+- [x] 3.2 Add `@Preview()` entries for `PaperSheet` (default, loading, protected, error, long title) and `AppSectionHeader`. Verify that the previews render.
+- [x] 3.3 Restyle `app_state_views.dart` and rewrite its copy to be action-led (one accent action in empty states; the problem plus the fix in errors), keeping every key and semantics label. Verify that the existing widget tests pass with updated copy assertions, and update the previews.
 
 ## 4. App shell
 

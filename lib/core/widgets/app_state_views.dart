@@ -13,6 +13,8 @@ library;
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/core_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -83,21 +85,29 @@ class AppProgressIndicator extends StatelessWidget {
     final progressText = total > 0 ? '$completed of $total' : 'Working';
     final description = label == null ? progressText : '$label — $progressText';
 
+    final tokens = context.tokens;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(tokens.spacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Semantics(
               label: description,
               liveRegion: true,
-              child: LinearProgressIndicator(value: _fraction),
+              child: ClipRRect(
+                borderRadius: tokens.radii.pillRadius,
+                child: LinearProgressIndicator(value: _fraction, minHeight: 6),
+              ),
             ),
-            const SizedBox(height: 12),
-            Text(description, textAlign: TextAlign.center),
+            SizedBox(height: tokens.spacing.m),
+            Text(
+              description,
+              textAlign: TextAlign.center,
+              style: AppTypography.body(context),
+            ),
             if (onCancel != null) ...[
-              const SizedBox(height: 16),
+              SizedBox(height: tokens.spacing.l),
               TextButton(
                 key: cancelKey ?? CoreKeys.progressCancelButton,
                 onPressed: onCancel,
@@ -151,48 +161,52 @@ class AppEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
 
     return Center(
       child: SingleChildScrollView(
         // Scrollable so the content stays reachable at the maximum system text
         // scale instead of overflowing.
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              // Decorative: excluded from the semantics tree so a screen reader
-              // does not announce a meaningless icon name.
-              ExcludeSemantics(
-                child: Icon(icon, size: 48, color: theme.colorScheme.outline),
-              ),
-              const SizedBox(height: 16),
-            ],
-            Text(
-              title,
-              style: theme.textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            if (message != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                message!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+        padding: EdgeInsets.all(tokens.spacing.xl),
+        child: ConstrainedBox(
+          // Keeps the message a readable measure on a tablet.
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                // Decorative: excluded from the semantics tree so a screen
+                // reader does not announce a meaningless icon name.
+                ExcludeSemantics(
+                  child: _StateBadge(icon: icon!, color: tokens.slate),
                 ),
+                SizedBox(height: tokens.spacing.l),
+              ],
+              Text(
+                title,
+                style: AppTypography.sectionTitle(context),
                 textAlign: TextAlign.center,
               ),
+              if (message != null) ...[
+                SizedBox(height: tokens.spacing.s),
+                Text(
+                  message!,
+                  style: AppTypography.body(
+                    context,
+                  )?.copyWith(color: tokens.slate),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              if (onAction != null) ...[
+                SizedBox(height: tokens.spacing.xl),
+                FilledButton(
+                  key: actionKey ?? CoreKeys.emptyStateActionButton,
+                  onPressed: onAction,
+                  child: Text(actionLabel!),
+                ),
+              ],
             ],
-            if (onAction != null) ...[
-              const SizedBox(height: 24),
-              FilledButton(
-                key: actionKey ?? CoreKeys.emptyStateActionButton,
-                onPressed: onAction,
-                child: Text(actionLabel!),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -232,30 +246,34 @@ class AppErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
     final presentation = failure.presentation;
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ExcludeSemantics(
-              child: Icon(
-                Icons.error_outline,
-                size: 48,
-                color: theme.colorScheme.error,
+        padding: EdgeInsets.all(tokens.spacing.xl),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExcludeSemantics(
+                child: _StateBadge(
+                  icon: Icons.error_outline,
+                  color: tokens.danger,
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              presentation.message,
-              style: theme.textTheme.bodyLarge,
-              textAlign: TextAlign.center,
-            ),
-            ...?_recoveryAction(presentation.action),
-          ],
+              SizedBox(height: tokens.spacing.l),
+              // The message names what failed and what to do about it; the
+              // button below is that fix.
+              Text(
+                presentation.message,
+                style: AppTypography.body(context),
+                textAlign: TextAlign.center,
+              ),
+              ...?_recoveryAction(context, presentation.action),
+            ],
+          ),
         ),
       ),
     );
@@ -266,7 +284,7 @@ class AppErrorView extends StatelessWidget {
   /// Returning null rather than an empty widget keeps a bare message on screen
   /// when the caller has supplied no handler, instead of an inert button that
   /// does nothing when tapped.
-  List<Widget>? _recoveryAction(RecoveryAction action) {
+  List<Widget>? _recoveryAction(BuildContext context, RecoveryAction action) {
     final (callback, label) = switch (action) {
       RecoveryAction.retry => (onRetry, 'Try again'),
       RecoveryAction.openSettings => (onOpenSettings, 'Open settings'),
@@ -279,13 +297,34 @@ class AppErrorView extends StatelessWidget {
     if (callback == null) return null;
 
     return [
-      const SizedBox(height: 24),
+      SizedBox(height: context.tokens.spacing.xl),
       FilledButton(
         key: retryKey ?? CoreKeys.errorViewActionButton,
         onPressed: callback,
         child: Text(label),
       ),
     ];
+  }
+}
+
+/// A state view's icon on a mist disc, so the empty and error states share
+/// one quiet shape rather than a bare icon floating on the page.
+class _StateBadge extends StatelessWidget {
+  const _StateBadge({required this.icon, required this.color});
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return DecoratedBox(
+      decoration: BoxDecoration(color: tokens.mist, shape: BoxShape.circle),
+      child: Padding(
+        padding: EdgeInsets.all(tokens.spacing.l),
+        child: Icon(icon, size: 40, color: color),
+      ),
+    );
   }
 }
 

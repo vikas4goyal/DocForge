@@ -62,6 +62,19 @@ void main() {
       );
     });
 
+    test('checks design tokens after layering and before any test', () {
+      final names = hostStages.map((stage) => stage.name).toList();
+
+      expect(
+        names.indexOf('design tokens'),
+        greaterThan(names.indexOf('layering')),
+      );
+      expect(
+        names.indexOf('design tokens'),
+        lessThan(names.indexOf('tier 1 + tier 2')),
+      );
+    });
+
     test('every stage names a command that can actually be run', () {
       for (final stage in hostStages) {
         expect(

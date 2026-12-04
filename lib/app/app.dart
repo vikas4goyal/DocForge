@@ -51,6 +51,8 @@ class DocScanlyApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
+          highContrastTheme: AppTheme.highContrastLight,
+          highContrastDarkTheme: AppTheme.highContrastDark,
           // Supplying both themes plus a mode is what makes a *system* dark-mode
           // change re-render without a restart; rebuilding on the notifier is
           // what makes an *explicit* selection do the same.

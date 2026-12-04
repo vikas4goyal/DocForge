@@ -13,6 +13,8 @@ library;
 
 import 'package:doc_scanly/core/previews/preview_scaffold.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/design_tokens_previews.dart';
+import 'package:doc_scanly/core/widgets/paper_sheet_previews.dart';
 import 'package:doc_scanly/features/app_settings/presentation/settings_previews.dart';
 import 'package:doc_scanly/features/app_shell/presentation/shell_previews.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cloud_migration_gate_previews.dart';
@@ -258,6 +260,23 @@ void main() {
       'shellSettings': shellSettings,
       'shellDark': shellDark,
       'shellTablet': shellTablet,
+    }.entries) {
+      testWidgets(entry.key, (tester) => rendersCleanly(tester, entry.value));
+    }
+  });
+
+  group('core design previews render', () {
+    for (final entry in <String, Widget Function()>{
+      'designTokensPhoneLight': designTokensPhoneLight,
+      'designTokensPhoneDark': designTokensPhoneDark,
+      'designTokensTabletLight': designTokensTabletLight,
+      'designTokensTabletDark': designTokensTabletDark,
+      'paperSheetDefault': paperSheetDefault,
+      'paperSheetLoading': paperSheetLoading,
+      'paperSheetProtected': paperSheetProtected,
+      'paperSheetError': paperSheetError,
+      'sectionHeaderLongTitle': sectionHeaderLongTitle,
+      'sectionHeaderDark': sectionHeaderDark,
     }.entries) {
       testWidgets(entry.key, (tester) => rendersCleanly(tester, entry.value));
     }

@@ -240,6 +240,8 @@ class _CloudMigrationGateAppState extends State<CloudMigrationGateApp> {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
+        highContrastTheme: AppTheme.highContrastLight,
+        highContrastDarkTheme: AppTheme.highContrastDark,
         home: BlocProvider.value(
           value: _cubit,
           child: CloudMigrationGateScreen(
@@ -342,6 +344,8 @@ class _CloudLibraryUnavailableAppState
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
+        highContrastTheme: AppTheme.highContrastLight,
+        highContrastDarkTheme: AppTheme.highContrastDark,
         home: Builder(
           builder: (context) => Scaffold(
             appBar: AppBar(title: const Text('DocScanly')),
