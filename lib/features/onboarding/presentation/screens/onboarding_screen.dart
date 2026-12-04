@@ -14,11 +14,13 @@
 library;
 
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_cubit.dart';
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_state.dart';
 import 'package:doc_scanly/features/onboarding/presentation/onboarding_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Hosts the onboarding flow and routes onward when it finishes.
 class OnboardingScreen extends StatelessWidget {
@@ -78,7 +80,8 @@ class _OnboardingScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
 
     return Scaffold(
       key: screenKey,
@@ -87,8 +90,9 @@ class _OnboardingScaffold extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: Breakpoints.compact),
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(spacing.xl),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
                     child: SingleChildScrollView(
@@ -97,25 +101,36 @@ class _OnboardingScaffold extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const SizedBox(height: 24),
+                          SizedBox(height: spacing.xl),
                           // Decorative: a screen reader gains nothing from the
                           // icon's name, and the title already says this.
                           ExcludeSemantics(
-                            child: Icon(
-                              icon,
-                              size: 64,
-                              color: theme.colorScheme.primary,
+                            child: Center(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: tokens.mist,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.all(spacing.xl),
+                                  child: Icon(
+                                    icon,
+                                    size: 48,
+                                    color: tokens.ink,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 24),
+                          SizedBox(height: spacing.xl),
                           Text(
                             title,
-                            style: theme.textTheme.headlineSmall,
+                            style: AppTypography.screenTitle(context),
                             textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: 16),
+                          SizedBox(height: spacing.l),
                           ...content,
-                          const SizedBox(height: 24),
+                          SizedBox(height: spacing.xl),
                         ],
                       ),
                     ),
@@ -145,7 +160,9 @@ class _WelcomeStep extends StatelessWidget {
         Text(
           'Scan, organise, search and share your documents — quickly and '
           'privately.',
-          style: Theme.of(context).textTheme.bodyLarge,
+          style: AppTypography.body(
+            context,
+          )?.copyWith(color: context.tokens.slate),
           textAlign: TextAlign.center,
         ),
       ],
@@ -174,34 +191,36 @@ class _PrivacyStep extends StatelessWidget {
       icon: Icons.lock_outline,
       title: 'Private by design',
       content: [
-        // On iOS the library lives in the user's own iCloud Drive whenever
-        // iCloud is on, so "only on this device" and "nothing is uploaded"
-        // would be untrue there; the promise that holds on both platforms is
-        // that DocScanly itself receives nothing.
-        _PrivacyPoint(
-          statementKey: OnboardingKeys.privacyLocalStorageStatement,
-          icon: usesICloudLibrary
-              ? Icons.cloud_outlined
-              : Icons.smartphone_outlined,
-          text: usesICloudLibrary
-              ? OnboardingCopy.storageStatementICloud
-              : OnboardingCopy.storageStatementDevice,
-        ),
-        const SizedBox(height: 12),
-        _PrivacyPoint(
-          statementKey: OnboardingKeys.privacyNoUploadStatement,
-          icon: Icons.cloud_off_outlined,
-          text: usesICloudLibrary
-              ? OnboardingCopy.noServerStatement
-              : OnboardingCopy.noUploadStatement,
-        ),
-        const SizedBox(height: 12),
-        const _PrivacyPoint(
-          statementKey: OnboardingKeys.privacyOfflineStatement,
-          icon: Icons.wifi_off_outlined,
-          text:
-              'Scanning and creating PDFs work without an internet '
-              'connection.',
+        _PrivacyPoints(
+          children: [
+            // On iOS the library lives in the user's own iCloud Drive whenever
+            // iCloud is on, so "only on this device" and "nothing is uploaded"
+            // would be untrue there; the promise that holds on both platforms is
+            // that DocScanly itself receives nothing.
+            _PrivacyPoint(
+              statementKey: OnboardingKeys.privacyLocalStorageStatement,
+              icon: usesICloudLibrary
+                  ? Icons.cloud_outlined
+                  : Icons.smartphone_outlined,
+              text: usesICloudLibrary
+                  ? OnboardingCopy.storageStatementICloud
+                  : OnboardingCopy.storageStatementDevice,
+            ),
+            _PrivacyPoint(
+              statementKey: OnboardingKeys.privacyNoUploadStatement,
+              icon: Icons.cloud_off_outlined,
+              text: usesICloudLibrary
+                  ? OnboardingCopy.noServerStatement
+                  : OnboardingCopy.noUploadStatement,
+            ),
+            const _PrivacyPoint(
+              statementKey: OnboardingKeys.privacyOfflineStatement,
+              icon: Icons.wifi_off_outlined,
+              text:
+                  'Scanning and creating PDFs work without an internet '
+                  'connection.',
+            ),
+          ],
         ),
       ],
       actions: [
@@ -212,6 +231,40 @@ class _PrivacyStep extends StatelessWidget {
           child: const Text('Continue'),
         ),
       ],
+    );
+  }
+}
+
+/// The privacy guarantees, grouped on one mist container.
+///
+/// Left-aligned inside a centred layout: three statements read as a list, and
+/// centred multi-line rows would be hard to scan.
+class _PrivacyPoints extends StatelessWidget {
+  const _PrivacyPoints({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.mist,
+        borderRadius: tokens.radii.containerRadius,
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(spacing.l),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) SizedBox(height: spacing.l),
+              children[i],
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -234,7 +287,7 @@ class _PrivacyPoint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
 
     return Semantics(
       key: statementKey,
@@ -243,9 +296,9 @@ class _PrivacyPoint extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: theme.colorScheme.primary),
-            const SizedBox(width: 12),
-            Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
+            Icon(icon, color: tokens.slate),
+            SizedBox(width: tokens.spacing.m),
+            Expanded(child: Text(text, style: AppTypography.body(context))),
           ],
         ),
       ),

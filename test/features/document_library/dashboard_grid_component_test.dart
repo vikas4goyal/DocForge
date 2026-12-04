@@ -4,6 +4,7 @@ import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_store.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/bulk_document_lifecycle.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/library_display_density_usecases.dart';
 import 'package:doc_scanly/features/document_library/domain/library_display_density.dart';
@@ -11,9 +12,9 @@ import 'package:doc_scanly/features/document_library/infrastructure/preference_l
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_dashboard_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/dashboard_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'fakes.dart';
 
@@ -134,7 +135,8 @@ void main() {
       find.byKey(DashboardKeys.searchField),
     );
     final border = field.decoration!.border! as OutlineInputBorder;
-    expect(border.borderRadius, BorderRadius.circular(13));
+    // The search input is a mist container, so it takes the container radius.
+    expect(border.borderRadius, const AppRadii().containerRadius);
 
     await tester.enterText(find.byKey(DashboardKeys.searchField), 'policy');
     await tester.pumpAndSettle();

@@ -1,13 +1,15 @@
 /// The document viewer screen.
 library;
 
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_viewer/domain/repositories/pdf_renderer.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/cubit/viewer_cubit.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/cubit/viewer_state.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/viewer_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Builds the surface that renders the document's pages.
 ///
@@ -138,7 +140,7 @@ class ViewerScreen extends StatelessWidget {
                 state.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium,
+                style: AppTypography.sectionTitle(context),
               ),
             ),
             leading: BackButton(onPressed: onBack),
@@ -413,34 +415,31 @@ class _PasswordPromptState extends State<_PasswordPrompt> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(spacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ExcludeSemantics(
-              child: Icon(
-                Icons.lock_outline,
-                size: 48,
-                color: theme.colorScheme.primary,
-              ),
+              child: Icon(Icons.lock_outline, size: 48, color: tokens.slate),
             ),
-            const SizedBox(height: 16),
+            SizedBox(height: spacing.l),
             Text(
               'This document is protected',
-              style: theme.textTheme.titleMedium,
+              style: AppTypography.sectionTitle(context),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: spacing.s),
             Text(
               'Enter its password to open it.',
-              style: theme.textTheme.bodyMedium,
+              style: AppTypography.body(context),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: spacing.xl),
             TextField(
               key: ViewerKeys.passwordField,
               controller: _controller,
@@ -449,7 +448,6 @@ class _PasswordPromptState extends State<_PasswordPrompt> {
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 labelText: 'Password',
-                border: const OutlineInputBorder(),
                 errorText: widget.state.passwordRejected
                     ? 'That password did not work'
                     : null,
@@ -466,7 +464,7 @@ class _PasswordPromptState extends State<_PasswordPrompt> {
               ),
               onChanged: (value) => setState(() => _remember = value ?? false),
             ),
-            const SizedBox(height: 16),
+            SizedBox(height: spacing.l),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
@@ -509,9 +507,14 @@ class _Document extends StatelessWidget {
       onPageChanged: cubit.pageChanged,
     );
 
-    return ResponsiveLayout(
-      compact: (context) => surface,
-      expanded: (context) => surface,
+    // The pages sit on the paper canvas; the surface paints each page on
+    // its own white face, so only the chrome around it follows the theme.
+    return ColoredBox(
+      color: context.tokens.paper,
+      child: ResponsiveLayout(
+        compact: (context) => surface,
+        expanded: (context) => surface,
+      ),
     );
   }
 }
@@ -525,24 +528,46 @@ class _PageBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BottomAppBar(
-      child: Center(
-        child: Semantics(
-          button: true,
-          liveRegion: true,
-          label: 'Page ${state.page} of ${state.pageCount}, jump to page',
-          child: ExcludeSemantics(
-            child: TextButton.icon(
-              key: ViewerKeys.pageJumpButton,
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => _PageJumpDialog(state: state, cubit: cubit),
-              ),
-              icon: const Icon(Icons.find_in_page_outlined),
-              label: Text(
-                state.pageLabel,
-                key: ViewerKeys.pageIndicator,
-                maxLines: 1,
+    final tokens = context.tokens;
+
+    // A paper bar under a hairline: the page count is information, not an
+    // action, so it sits in a quiet mist pill rather than on the accent.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: tokens.hairline)),
+      ),
+      child: BottomAppBar(
+        color: tokens.paper,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        padding: EdgeInsets.symmetric(
+          horizontal: tokens.spacing.l,
+          vertical: tokens.spacing.s,
+        ),
+        child: Center(
+          child: Semantics(
+            button: true,
+            liveRegion: true,
+            label: 'Page ${state.page} of ${state.pageCount}, jump to page',
+            child: ExcludeSemantics(
+              child: TextButton.icon(
+                key: ViewerKeys.pageJumpButton,
+                style: TextButton.styleFrom(
+                  backgroundColor: tokens.mist,
+                  foregroundColor: tokens.ink,
+                  iconColor: tokens.slate,
+                  padding: EdgeInsets.symmetric(horizontal: tokens.spacing.l),
+                ),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => _PageJumpDialog(state: state, cubit: cubit),
+                ),
+                icon: const Icon(Icons.find_in_page_outlined),
+                label: Text(
+                  state.pageLabel,
+                  key: ViewerKeys.pageIndicator,
+                  maxLines: 1,
+                ),
               ),
             ),
           ),
@@ -600,7 +625,6 @@ class _PageJumpDialogState extends State<_PageJumpDialog> {
         decoration: InputDecoration(
           labelText: 'Page number',
           errorText: errorText,
-          border: const OutlineInputBorder(),
         ),
       ),
       actions: [

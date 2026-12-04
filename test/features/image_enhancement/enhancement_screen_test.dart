@@ -17,9 +17,9 @@ import 'package:doc_scanly/features/image_enhancement/presentation/cubit/enhance
 import 'package:doc_scanly/features/image_enhancement/presentation/enhance_keys.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/screens/enhancement_screen.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/widgets/enhancement_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'enhancement_test_support.dart';
 

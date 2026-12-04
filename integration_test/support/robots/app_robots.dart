@@ -11,8 +11,8 @@ import 'package:doc_scanly/features/document_library/presentation/library_dashbo
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/trash_keys.dart';
 import 'package:doc_scanly/features/onboarding/presentation/onboarding_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../pump.dart';
 import 'robot.dart';

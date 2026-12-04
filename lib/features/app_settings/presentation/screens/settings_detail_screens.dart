@@ -5,11 +5,14 @@ import 'dart:async';
 
 import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/app_settings/domain/app_settings.dart';
 import 'package:doc_scanly/features/app_settings/presentation/cubit/settings_cubit.dart';
 import 'package:doc_scanly/features/app_settings/presentation/settings_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:doc_scanly/features/app_settings/presentation/widgets/settings_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Selects a directory through the current platform's document picker.
 ///
@@ -74,45 +77,54 @@ class DefaultSaveLocationScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final asksEachTime = currentPath == null;
+    final tokens = context.tokens;
+    final selectedMark = Icon(Icons.check, color: tokens.accent);
 
     return Scaffold(
       key: SettingsKeys.saveLocationScreen,
       appBar: AppBar(title: const Text('Default save location')),
       body: _SettingsDetailWidth(
         child: ListView(
+          padding: EdgeInsets.only(bottom: tokens.spacing.xl),
           children: [
-            Semantics(
-              label: SettingsSemantics.askEachTime(selected: asksEachTime),
-              button: true,
-              selected: asksEachTime,
-              excludeSemantics: true,
-              child: ListTile(
-                key: SettingsKeys.saveLocationAskEachTime,
-                title: const Text(SettingsCopy.systemSaveLocation),
-                subtitle: const Text(
-                  'Choose a destination whenever you export',
+            SettingsGroup(
+              children: [
+                Semantics(
+                  label: SettingsSemantics.askEachTime(selected: asksEachTime),
+                  button: true,
+                  selected: asksEachTime,
+                  excludeSemantics: true,
+                  child: ListTile(
+                    key: SettingsKeys.saveLocationAskEachTime,
+                    title: const Text(SettingsCopy.systemSaveLocation),
+                    subtitle: const Text(
+                      'Choose a destination whenever you export',
+                    ),
+                    trailing: asksEachTime ? selectedMark : null,
+                    onTap: () => unawaited(_askEachTime(context)),
+                  ),
                 ),
-                trailing: asksEachTime ? const Icon(Icons.check) : null,
-                onTap: () => unawaited(_askEachTime(context)),
-              ),
-            ),
-            Semantics(
-              label: SettingsSemantics.chooseFolder,
-              button: true,
-              excludeSemantics: true,
-              child: ListTile(
-                key: SettingsKeys.saveLocationChooseFolder,
-                title: const Text('Choose a folder…'),
-                // The full path here, where the user is deciding, so two
-                // folders with the same name can be told apart.
-                subtitle: currentPath == null
-                    ? null
-                    : Text('${SettingsCopy.exportsStartHere}:\n$currentPath'),
-                trailing: currentPath == null
-                    ? const Icon(Icons.chevron_right)
-                    : const Icon(Icons.check),
-                onTap: () => unawaited(_chooseFolder(context)),
-              ),
+                Semantics(
+                  label: SettingsSemantics.chooseFolder,
+                  button: true,
+                  excludeSemantics: true,
+                  child: ListTile(
+                    key: SettingsKeys.saveLocationChooseFolder,
+                    title: const Text('Choose a folder…'),
+                    // The full path here, where the user is deciding, so two
+                    // folders with the same name can be told apart.
+                    subtitle: currentPath == null
+                        ? null
+                        : Text(
+                            '${SettingsCopy.exportsStartHere}:\n$currentPath',
+                          ),
+                    trailing: currentPath == null
+                        ? const Icon(Icons.chevron_right)
+                        : selectedMark,
+                    onTap: () => unawaited(_chooseFolder(context)),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -181,44 +193,57 @@ class _StorageDetailsScreenState extends State<StorageDetailsScreen> {
       body: BlocBuilder<SettingsCubit, SettingsState>(
         builder: (context, state) {
           final storage = state.storage;
+          final tokens = context.tokens;
+          final spacing = tokens.spacing;
+          final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
           return _SettingsDetailWidth(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                spacing.xl,
+                gutter,
+                spacing.xxl,
+              ),
               children: [
                 if (state.isRefreshingStorage) const LinearProgressIndicator(),
                 if (state.storageFailure != null) ...[
-                  const SizedBox(height: 16),
+                  SizedBox(height: spacing.l),
                   Text(
                     state.storageFailure!.presentation.message,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                    style: AppTypography.body(
+                      context,
+                    )?.copyWith(color: tokens.danger),
                   ),
                 ],
-                const SizedBox(height: 24),
+                SizedBox(height: spacing.xl),
                 Text(
                   storage == null
                       ? '—'
                       : DisplayFormatting.fileSize(storage.totalBytes),
-                  style: Theme.of(context).textTheme.displaySmall,
+                  style: AppTypography.screenTitle(context),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: spacing.s),
                 Text(
                   storage == null
                       ? 'Storage usage is not available yet'
                       : '${storage.documentCount} '
                             '${storage.documentCount == 1 ? 'document' : 'documents'}',
-                  style: Theme.of(context).textTheme.bodyLarge,
+                  style: AppTypography.body(
+                    context,
+                  )?.copyWith(color: tokens.slate),
                 ),
                 if (widget.onManageLocation != null) ...[
-                  const SizedBox(height: 32),
-                  ListTile(
-                    key: SettingsKeys.storageManageLocation,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.cloud_outlined),
-                    title: const Text('Manage storage location'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: widget.onManageLocation,
+                  SizedBox(height: spacing.xxl),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      key: SettingsKeys.storageManageLocation,
+                      leading: const Icon(Icons.cloud_outlined),
+                      title: const Text('Manage storage location'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: widget.onManageLocation,
+                    ),
                   ),
                 ],
               ],

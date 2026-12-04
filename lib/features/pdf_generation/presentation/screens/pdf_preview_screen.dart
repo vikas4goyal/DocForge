@@ -5,13 +5,16 @@ import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/page.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
+import 'package:doc_scanly/core/widgets/paper_sheet.dart';
 import 'package:doc_scanly/features/pdf_generation/domain/pdf_composition.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/pdf_generation_cubit.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/pdf_generation_state.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/pdf_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows the finished document and saves it.
 ///
@@ -98,11 +101,15 @@ class _Preview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final spacing = context.tokens.spacing;
+    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(gutter),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextFormField(
                 key: PdfKeys.documentNameField,
@@ -112,12 +119,10 @@ class _Preview extends StatelessWidget {
                 initialValue: state.title,
                 onChanged: cubit.setTitle,
                 textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: 'Document name',
-                  border: OutlineInputBorder(),
-                ),
+                // The theme's filled mist input (r16), not an outline.
+                decoration: const InputDecoration(labelText: 'Document name'),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: spacing.l),
               _QualitySelector(state: state, cubit: cubit),
             ],
           ),
@@ -126,7 +131,7 @@ class _Preview extends StatelessWidget {
         SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(gutter),
             child: SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -184,17 +189,21 @@ class _PageList extends StatelessWidget {
       );
     }
 
+    final spacing = context.tokens.spacing;
+
     return GridView.builder(
       key: PdfKeys.pageList,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(
+        horizontal: spacing.gutterFor(MediaQuery.sizeOf(context).width),
+      ),
       // Wider viewports get more columns rather than larger thumbnails: on a
       // tablet the point of the extra width is seeing more of the document at
       // once.
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 160,
         childAspectRatio: 0.72,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
+        crossAxisSpacing: spacing.m,
+        mainAxisSpacing: spacing.m,
       ),
       itemCount: pages.length,
       itemBuilder: (context, index) =>
@@ -212,7 +221,7 @@ class _PagePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
 
     return Semantics(
       image: true,
@@ -222,32 +231,35 @@ class _PagePreview extends StatelessWidget {
           key: PdfKeys.pageItem(page.id.value),
           children: [
             Expanded(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.colorScheme.outlineVariant),
-                  color: theme.colorScheme.surfaceContainerHighest,
-                ),
-                child: ClipRect(
-                  child: Transform.rotate(
-                    // Shown as it will be composed, so the preview is a promise
-                    // rather than an approximation.
-                    angle: page.rotation.degrees * 3.1415926535 / 180,
-                    child: Image.file(
-                      File(page.imagePath),
-                      fit: BoxFit.contain,
-                      // A page image that cannot be read must not take the
-                      // screen down; the page still exists and still composes.
-                      errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.image_outlined,
-                        color: theme.colorScheme.outline,
+              // A paper sheet with a white face in every theme: the PDF page
+              // is white, and the preview promises what will be composed.
+              child: PaperSheet(
+                // The full cell width, also while the image is still loading
+                // and has no size of its own to offer.
+                width: double.infinity,
+                child: Transform.rotate(
+                  // Shown as it will be composed, so the preview is a promise
+                  // rather than an approximation.
+                  angle: page.rotation.degrees * 3.1415926535 / 180,
+                  child: Image.file(
+                    File(page.imagePath),
+                    fit: BoxFit.contain,
+                    // A page image that cannot be read must not take the
+                    // screen down; the page still exists and still composes.
+                    // Drawn on mist, so the icon stays visible in dark mode
+                    // rather than slate on the white page face.
+                    errorBuilder: (context, error, stackTrace) => ColoredBox(
+                      color: tokens.mist,
+                      child: Center(
+                        child: Icon(Icons.image_outlined, color: tokens.slate),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 4),
-            Text('$number', style: theme.textTheme.labelSmall),
+            SizedBox(height: tokens.spacing.xs),
+            Text('$number', style: AppTypography.supporting(context)),
           ],
         ),
       ),

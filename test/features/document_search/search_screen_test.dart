@@ -11,9 +11,9 @@ import 'package:doc_scanly/features/document_search/infrastructure/repositories/
 import 'package:doc_scanly/features/document_search/presentation/bloc/search_bloc.dart';
 import 'package:doc_scanly/features/document_search/presentation/screens/search_screen.dart';
 import 'package:doc_scanly/features/document_search/presentation/search_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 Document doc(String id, {String title = 'Untitled'}) => Document(
   id: DocumentId(id),

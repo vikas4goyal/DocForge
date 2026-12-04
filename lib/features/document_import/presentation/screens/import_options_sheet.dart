@@ -2,14 +2,16 @@
 library;
 
 import 'package:doc_scanly/core/contracts/models/scanned_page_bundle.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
 import 'package:doc_scanly/features/document_import/presentation/cubit/import_cubit.dart';
 import 'package:doc_scanly/features/document_import/presentation/cubit/import_state.dart';
 import 'package:doc_scanly/features/document_import/presentation/import_keys.dart';
 import 'package:doc_scanly/features/document_import/presentation/widgets/import_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The import sources and everything that can happen after one is chosen.
 ///
@@ -86,16 +88,18 @@ class _Sources extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<ImportCubit>();
+    final spacing = context.tokens.spacing;
+    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          padding: EdgeInsets.fromLTRB(gutter, spacing.l, gutter, spacing.s),
           child: Text(
             'Add a document',
-            style: Theme.of(context).textTheme.titleMedium,
+            style: AppTypography.sectionTitle(context),
           ),
         ),
         ImportSourceTile(
@@ -116,7 +120,7 @@ class _Sources extends StatelessWidget {
           source: ImportSource.files,
           onTap: cubit.fromFiles,
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: spacing.s),
       ],
     );
   }
@@ -134,7 +138,7 @@ class _Importing extends StatelessWidget {
 
     return Padding(
       key: ImportKeys.progressIndicator,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.symmetric(vertical: context.tokens.spacing.s),
       child: AppProgressIndicator(
         completed: progress?.completed ?? 0,
         total: progress?.total ?? 0,
@@ -182,7 +186,7 @@ class _PermissionDenied extends StatelessWidget {
 
     return Padding(
       key: ImportKeys.permissionDeniedView,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.symmetric(vertical: context.tokens.spacing.s),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -217,7 +221,7 @@ class _Failure extends StatelessWidget {
 
     return Padding(
       key: ImportKeys.errorView,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.symmetric(vertical: context.tokens.spacing.s),
       child: AppErrorView(
         failure: state.failure!,
         // Every recovery returns to the sources, whichever one the failure

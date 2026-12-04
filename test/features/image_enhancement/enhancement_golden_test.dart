@@ -20,9 +20,9 @@ import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/cubit/enhancement_cubit.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/cubit/enhancement_state.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/screens/enhancement_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A phone viewport, in logical pixels at a device pixel ratio of one.
 const _phone = Size(390, 844);

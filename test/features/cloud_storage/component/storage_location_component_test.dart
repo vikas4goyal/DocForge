@@ -12,9 +12,9 @@ import 'package:doc_scanly/features/cloud_storage/infrastructure/repositories/pl
 import 'package:doc_scanly/features/cloud_storage/presentation/cloud_storage_keys.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/storage_location_cubit.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/screens/storage_location_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   late ScriptedICloudPlatform platform;

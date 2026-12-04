@@ -2,7 +2,7 @@
 library;
 
 import 'package:doc_scanly/features/document_creation/presentation/creation_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Where a new page comes from.
 enum PageSourceChoice {

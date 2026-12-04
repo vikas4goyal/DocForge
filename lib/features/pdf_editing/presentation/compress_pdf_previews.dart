@@ -22,8 +22,8 @@ import 'package:doc_scanly/features/pdf_editing/domain/repositories/pdf_editor_r
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/compress_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/compress_pdf_state.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/screens/compress_pdf_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
+import 'package:material_ui/material_ui.dart';
 
 CompressPdfState _state({
   int quality = 80,
@@ -162,6 +162,26 @@ Widget compressPdfLongContent() => _screen(
     title: 'A very long multilingual quarterly archive document title 2026',
   ),
 );
+
+/// Default 80% state on a dark phone.
+@Preview(
+  name: 'Compress PDF — phone, dark',
+  group: 'PDF editing',
+  theme: appPreviewTheme,
+  size: PreviewSize.phone,
+  brightness: Brightness.dark,
+)
+Widget compressPdfPhoneDark() => _screen(_state());
+
+/// Default 80% state on a light tablet.
+@Preview(
+  name: 'Compress PDF — tablet, light',
+  group: 'PDF editing',
+  theme: appPreviewTheme,
+  size: PreviewSize.tablet,
+  brightness: Brightness.light,
+)
+Widget compressPdfTabletLight() => _screen(_state());
 
 /// Page-quality override dialog.
 @Preview(

@@ -1,10 +1,15 @@
 /// The dashboard: the library folder, as the user's own folder.
 library;
 
+import 'dart:math' as math;
+
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
+import 'package:doc_scanly/core/widgets/app_section_header.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_library/domain/library_display_density.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_cubit.dart';
@@ -15,8 +20,8 @@ import 'package:doc_scanly/features/document_library/presentation/library_keys.d
 import 'package:doc_scanly/features/document_library/presentation/widgets/dashboard_grid_tile.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/library_move_destination_sheet.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// What the dashboard can start.
 @immutable
@@ -238,14 +243,17 @@ class _Collections extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final spacing = context.tokens.spacing;
+    // Grows with the text scale so the chips are never clipped vertically.
+    final height = MediaQuery.textScalerOf(context).scale(56);
     return Semantics(
       label: 'Collections',
       child: SizedBox(
         key: DashboardKeys.collections,
-        height: 56,
+        height: height,
         child: ListView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: EdgeInsets.symmetric(horizontal: spacing.l - spacing.xs),
           children: [
             _CollectionChip(
               key: DashboardKeys.favouritesCollection,
@@ -291,10 +299,11 @@ class _CollectionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      padding: EdgeInsets.all(tokens.spacing.xs),
       child: ActionChip(
-        avatar: Icon(icon, size: 18),
+        avatar: Icon(icon, size: 18, color: tokens.slate),
         label: Text('$label ($count)'),
         onPressed: onTap,
       ),
@@ -337,9 +346,19 @@ class _SearchFieldState extends State<_SearchField> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
+    final gutter = tokens.spacing.gutterFor(MediaQuery.sizeOf(context).width);
+    final shape = OutlineInputBorder(
+      borderRadius: tokens.radii.containerRadius,
+      borderSide: BorderSide.none,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: EdgeInsets.fromLTRB(
+        gutter,
+        tokens.spacing.s,
+        gutter,
+        tokens.spacing.s,
+      ),
       child: Semantics(
         textField: true,
         label: 'Search documents and folders',
@@ -358,22 +377,13 @@ class _SearchFieldState extends State<_SearchField> {
                     icon: const Icon(Icons.cancel_rounded),
                   )
                 : null,
+            // The mist search input (r16); focus takes the accent edge.
             filled: true,
-            fillColor: theme.colorScheme.surfaceContainerHighest,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(13),
-              borderSide: BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(13),
-              borderSide: BorderSide.none,
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(13),
-              borderSide: BorderSide(
-                color: theme.colorScheme.primary,
-                width: 1.5,
-              ),
+            fillColor: tokens.mist,
+            border: shape,
+            enabledBorder: shape,
+            focusedBorder: shape.copyWith(
+              borderSide: BorderSide(color: tokens.accent, width: 2),
             ),
             isDense: true,
           ),
@@ -405,90 +415,107 @@ class _SelectionToolbar extends StatelessWidget {
     final reason = failed == 0
         ? null
         : outcome!.failed.first.failure.presentation.message;
-    return Material(
-      key: DashboardKeys.selectionToolbar,
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (failed > 0)
-              Semantics(
-                liveRegion: true,
-                label:
-                    '$failed selected documents could not be $verb. '
-                    'Retry available.',
-                child: Text(
-                  key: DashboardKeys.bulkPartialFailure,
-                  '$failed could not be $verb and remain selected. $reason',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 4,
-              runSpacing: 2,
-              children: [
-                TextButton(
-                  key: DashboardKeys.selectAll,
-                  onPressed: state.isBulkWorking ? null : cubit.selectAll,
-                  child: Semantics(
-                    label: 'Select all documents',
-                    child: const Text('Select all'),
-                  ),
-                ),
-                TextButton.icon(
-                  key: DashboardKeys.bulkArchive,
-                  onPressed: state.isBulkWorking || state.selectedCount == 0
-                      ? null
-                      : cubit.archiveSelected,
-                  icon: const Icon(Icons.archive_outlined),
-                  label: Semantics(
-                    label: 'Archive selected documents',
-                    child: const Text('Archive'),
-                  ),
-                ),
-                TextButton.icon(
-                  key: DashboardKeys.bulkMove,
-                  onPressed: state.isBulkWorking || state.selectedCount == 0
-                      ? null
-                      : () => _chooseMoveDestination(context),
-                  icon: const Icon(Icons.drive_file_move_outline),
-                  label: Semantics(
-                    label: LibrarySemantics.moveSelectedDocuments,
-                    excludeSemantics: true,
-                    child: const Text('Move'),
-                  ),
-                ),
-                TextButton.icon(
-                  key: DashboardKeys.bulkTrash,
-                  onPressed: state.isBulkWorking || state.selectedCount == 0
-                      ? null
-                      : () => _confirmTrash(context),
-                  icon: const Icon(Icons.delete_outline),
-                  label: Semantics(
-                    label: 'Move selected documents to Trash',
-                    child: const Text('Trash'),
-                  ),
-                ),
-                if (failed > 0)
-                  TextButton(
-                    onPressed: state.isBulkWorking ? null : cubit.retrySelected,
-                    child: const Text('Retry'),
-                  ),
-                if (state.isBulkWorking)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 8),
-                    child: SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+    final tokens = context.tokens;
+    final gutter = tokens.spacing.gutterFor(MediaQuery.sizeOf(context).width);
+    // A quiet mist band: selection mode may use the accent, but its actions
+    // stay text buttons so nothing on the band shouts.
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, tokens.spacing.s),
+      child: Material(
+        key: DashboardKeys.selectionToolbar,
+        color: tokens.mist,
+        borderRadius: tokens.radii.containerRadius,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spacing.m,
+            vertical: tokens.spacing.xs,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (failed > 0)
+                Semantics(
+                  liveRegion: true,
+                  label:
+                      '$failed selected documents could not be $verb. '
+                      'Retry available.',
+                  child: Padding(
+                    padding: EdgeInsets.only(top: tokens.spacing.s),
+                    child: Text(
+                      key: DashboardKeys.bulkPartialFailure,
+                      '$failed could not be $verb and remain selected. $reason',
+                      style: AppTypography.supporting(
+                        context,
+                      )?.copyWith(color: tokens.danger),
                     ),
                   ),
-              ],
-            ),
-          ],
+                ),
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: tokens.spacing.xs,
+                children: [
+                  TextButton(
+                    key: DashboardKeys.selectAll,
+                    onPressed: state.isBulkWorking ? null : cubit.selectAll,
+                    child: Semantics(
+                      label: 'Select all documents',
+                      child: const Text('Select all'),
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: DashboardKeys.bulkArchive,
+                    onPressed: state.isBulkWorking || state.selectedCount == 0
+                        ? null
+                        : cubit.archiveSelected,
+                    icon: const Icon(Icons.archive_outlined),
+                    label: Semantics(
+                      label: 'Archive selected documents',
+                      child: const Text('Archive'),
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: DashboardKeys.bulkMove,
+                    onPressed: state.isBulkWorking || state.selectedCount == 0
+                        ? null
+                        : () => _chooseMoveDestination(context),
+                    icon: const Icon(Icons.drive_file_move_outline),
+                    label: Semantics(
+                      label: LibrarySemantics.moveSelectedDocuments,
+                      excludeSemantics: true,
+                      child: const Text('Move'),
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: DashboardKeys.bulkTrash,
+                    onPressed: state.isBulkWorking || state.selectedCount == 0
+                        ? null
+                        : () => _confirmTrash(context),
+                    icon: const Icon(Icons.delete_outline),
+                    label: Semantics(
+                      label: 'Move selected documents to Trash',
+                      child: const Text('Trash'),
+                    ),
+                  ),
+                  if (failed > 0)
+                    TextButton(
+                      onPressed: state.isBulkWorking
+                          ? null
+                          : cubit.retrySelected,
+                      child: const Text('Try again'),
+                    ),
+                  if (state.isBulkWorking)
+                    Padding(
+                      padding: EdgeInsets.only(left: tokens.spacing.s),
+                      child: const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -539,15 +566,18 @@ class _Breadcrumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final crumbs = state.breadcrumb;
+    final tokens = context.tokens;
+    final gutter = tokens.spacing.gutterFor(MediaQuery.sizeOf(context).width);
 
     return SizedBox(
-      height: 40,
+      height: MediaQuery.textScalerOf(context).scale(48),
       child: ListView.separated(
         key: DashboardKeys.breadcrumb,
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: EdgeInsets.symmetric(horizontal: gutter - tokens.spacing.s),
         itemCount: crumbs.length,
-        separatorBuilder: (_, _) => const Icon(Icons.chevron_right, size: 16),
+        separatorBuilder: (_, _) =>
+            Icon(Icons.chevron_right, size: 16, color: tokens.slate),
         itemBuilder: (context, index) {
           final isLast = index == crumbs.length - 1;
 
@@ -582,39 +612,45 @@ class _Recents extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 72,
-      child: Row(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 16, right: 8),
-            child: Text(
-              'Recent',
-              style: Theme.of(context).textTheme.titleSmall,
+    final tokens = context.tokens;
+    final gutter = tokens.spacing.gutterFor(MediaQuery.sizeOf(context).width);
+    final scaler = MediaQuery.textScalerOf(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppSectionHeader(
+          title: 'Recent',
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            tokens.spacing.s,
+            gutter,
+            tokens.spacing.s,
+          ),
+        ),
+        SizedBox(
+          // Two title lines beside the page; grows with the text scale.
+          height: tokens.spacing.l + math.max(48, scaler.scale(40)),
+          child: Semantics(
+            label: 'Recently modified documents',
+            child: ListView.separated(
+              key: DashboardKeys.recents,
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(horizontal: gutter),
+              itemCount: state.recents.length,
+              separatorBuilder: (_, _) => SizedBox(width: tokens.spacing.s),
+              itemBuilder: (context, index) {
+                final document = state.recents[index];
+                return _RecentDocument(
+                  document: document,
+                  thumbnails: thumbnails,
+                  onTap: () => actions.onOpenDocument(document),
+                );
+              },
             ),
           ),
-          Expanded(
-            child: Semantics(
-              label: 'Recently modified documents',
-              child: ListView.separated(
-                key: DashboardKeys.recents,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(right: 16, top: 8, bottom: 8),
-                itemCount: state.recents.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final document = state.recents[index];
-                  return _RecentDocument(
-                    document: document,
-                    thumbnails: thumbnails,
-                    onTap: () => actions.onOpenDocument(document),
-                  );
-                },
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -632,41 +668,39 @@ class _RecentDocument extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
 
+    // A mist container holding the document's first page as a paper sheet.
     return Semantics(
       button: true,
       label: DisplayFormatting.documentSemanticsLabel(document),
       child: ExcludeSemantics(
         child: Material(
-          color: theme.colorScheme.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(color: theme.colorScheme.outlineVariant),
-          ),
+          color: tokens.mist,
+          borderRadius: tokens.radii.containerRadius,
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             key: DashboardKeys.recentDocument(document.id.value),
-            borderRadius: BorderRadius.circular(10),
             onTap: onTap,
             child: SizedBox(
-              width: 156,
+              width: 168,
               child: Padding(
-                padding: const EdgeInsets.all(4),
+                padding: EdgeInsets.all(tokens.spacing.s),
                 child: Row(
                   children: [
                     DocumentThumbnail(
                       document: document,
                       thumbnails: thumbnails,
-                      width: 34,
-                      height: 44,
+                      width: 36,
+                      height: 48,
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: tokens.spacing.s),
                     Expanded(
                       child: Text(
                         document.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge,
+                        style: AppTypography.itemTitle(context),
                       ),
                     ),
                   ],
@@ -744,9 +778,14 @@ class _Body extends StatelessWidget {
           density: state.displayDensity,
         );
         return SliverPadding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: LibraryGridLayout.horizontalPadding,
-            vertical: 8,
+          // The cards carry their own inner inset, so the grid's edge sits
+          // one step inside the gutter and the pages line up with the search
+          // field above them.
+          padding: EdgeInsets.symmetric(
+            horizontal:
+                context.tokens.spacing.gutterFor(constraints.crossAxisExtent) -
+                context.tokens.spacing.s,
+            vertical: context.tokens.spacing.s,
           ),
           sliver: SliverGrid(
             key: DashboardKeys.contentGrid,
@@ -873,15 +912,15 @@ class _Body extends StatelessWidget {
           builder: (context, snapshot) {
             final result = snapshot.data;
             if (result == null) {
-              return const Row(
+              return Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox.square(
+                  const SizedBox.square(
                     dimension: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-                  SizedBox(width: 12),
-                  Flexible(child: Text('Checking folder contents…')),
+                  SizedBox(width: context.tokens.spacing.m),
+                  const Flexible(child: Text('Checking folder contents…')),
                 ],
               );
             }
@@ -955,6 +994,8 @@ class _StorageSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final gutter = tokens.spacing.gutterFor(MediaQuery.sizeOf(context).width);
     return Semantics(
       label: LibrarySemantics.storageUsage(
         DisplayFormatting.fileSize(state.storageBytes),
@@ -962,14 +1003,19 @@ class _StorageSummary extends StatelessWidget {
       child: ExcludeSemantics(
         child: Padding(
           key: DashboardKeys.storageSummary,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          padding: EdgeInsets.fromLTRB(
+            gutter,
+            tokens.spacing.xs,
+            gutter,
+            tokens.spacing.m,
+          ),
           child: Row(
             children: [
-              const Icon(Icons.sd_storage_outlined, size: 16),
-              const SizedBox(width: 8),
+              Icon(Icons.sd_storage_outlined, size: 16, color: tokens.slate),
+              SizedBox(width: tokens.spacing.s),
               Text(
                 DisplayFormatting.fileSize(state.storageBytes),
-                style: Theme.of(context).textTheme.bodySmall,
+                style: AppTypography.supporting(context),
               ),
             ],
           ),

@@ -7,8 +7,10 @@ library;
 
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shown when camera permission has been refused.
 class ScanPermissionDeniedView extends StatelessWidget {
@@ -35,8 +37,6 @@ class ScanPermissionDeniedView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return _ScanBlockingView(
       viewKey: ScanKeys.permissionDeniedView,
       icon: Icons.no_photography_outlined,
@@ -48,7 +48,9 @@ class ScanPermissionDeniedView extends StatelessWidget {
                 'and turn on Camera for DocScanly.'
           : 'DocScanly needs camera access to scan documents. Try again, or '
                 'turn on Camera for DocScanly in Settings.',
-      colour: theme.colorScheme.primary,
+      // Slate, not accent: a refused permission is not an error, and the
+      // accent belongs to the one filled action below.
+      colour: context.tokens.slate,
       actions: [
         if (permanentlyDenied)
           FilledButton(
@@ -62,7 +64,7 @@ class ScanPermissionDeniedView extends StatelessWidget {
             onPressed: onRetry,
             child: const Text('Try again'),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: context.tokens.spacing.s),
           TextButton(
             key: ScanKeys.permissionSettingsButton,
             onPressed: onOpenSettings,
@@ -98,21 +100,19 @@ class ScanCameraErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return _ScanBlockingView(
       viewKey: ScanKeys.cameraErrorView,
       icon: Icons.videocam_off_outlined,
       title: 'The camera is unavailable',
       message: failure.presentation.message,
-      colour: theme.colorScheme.error,
+      colour: context.tokens.danger,
       actions: [
         FilledButton(
           key: ScanKeys.cameraRetryButton,
           onPressed: onRetry,
           child: const Text('Try again'),
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: context.tokens.spacing.s),
         TextButton(
           key: ScanKeys.importInsteadButton,
           onPressed: onImportInstead,
@@ -143,35 +143,34 @@ class _ScanBlockingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
 
     return Center(
       key: viewKey,
       child: SingleChildScrollView(
         // Scrollable so every control stays reachable at the maximum system
         // text scale rather than being clipped off the bottom.
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(spacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             // Decorative: the heading below carries the meaning, so announcing
             // an icon name would only add noise for a screen reader.
             ExcludeSemantics(child: Icon(icon, size: 48, color: colour)),
-            const SizedBox(height: 16),
+            SizedBox(height: spacing.l),
             Text(
               title,
-              style: theme.textTheme.titleMedium,
+              style: AppTypography.sectionTitle(context),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: spacing.s),
             Text(
               message,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              style: AppTypography.body(context)?.copyWith(color: tokens.slate),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: spacing.xl),
             ...actions,
           ],
         ),

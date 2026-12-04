@@ -5,8 +5,8 @@ library;
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cloud_migration_gate_previews.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/screens/cloud_migration_gate_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _phone = Size(390, 844);
 const _tablet = Size(1024, 1366);

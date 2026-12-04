@@ -25,9 +25,9 @@ import 'package:doc_scanly/features/document_sharing/presentation/cubit/share_cu
 import 'package:doc_scanly/features/document_sharing/presentation/cubit/share_state.dart';
 import 'package:doc_scanly/features/document_sharing/presentation/screens/share_options_sheet.dart';
 import 'package:doc_scanly/features/document_sharing/presentation/widgets/share_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A document reader that finds nothing, because no preview asks it to.
 class _PreviewReader implements DocumentReader {

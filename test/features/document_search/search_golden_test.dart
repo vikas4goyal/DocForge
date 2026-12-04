@@ -15,9 +15,9 @@ import 'package:doc_scanly/features/document_search/domain/search_query.dart';
 import 'package:doc_scanly/features/document_search/infrastructure/repositories/indexed_search_repository.dart';
 import 'package:doc_scanly/features/document_search/presentation/bloc/search_bloc.dart';
 import 'package:doc_scanly/features/document_search/presentation/screens/search_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A phone viewport, in logical pixels at a device pixel ratio of one.
 const _phone = Size(390, 844);

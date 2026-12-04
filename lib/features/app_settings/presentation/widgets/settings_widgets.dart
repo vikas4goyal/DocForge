@@ -6,8 +6,54 @@
 /// list of ten settings that is guesswork.
 library;
 
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/app_settings/presentation/settings_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// A group of related settings rows on one mist container.
+///
+/// Used by the pushed settings screens (save location, camera resolution),
+/// where the options form one short set: [children] (usually tiles) share a
+/// single r16 container on the paper background, inset by the screen gutter.
+/// Tiles inside are square-cornered so the container, not each row, carries
+/// the shape, and each stays its own semantics node.
+class SettingsGroup extends StatelessWidget {
+  /// Creates a group of [children].
+  const SettingsGroup({required this.children, super.key});
+
+  /// The tiles in the group, top to bottom.
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final gutter = tokens.spacing.gutterFor(MediaQuery.sizeOf(context).width);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, tokens.spacing.s, gutter, 0),
+      child: Material(
+        color: tokens.mist,
+        shape: RoundedRectangleBorder(
+          borderRadius: tokens.radii.containerRadius,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTileTheme.merge(
+          shape: const RoundedRectangleBorder(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            // Each tile stays its own semantics node, announced on its own,
+            // rather than merging with its neighbours into one long label.
+            children: [
+              for (final child in children)
+                Semantics(container: true, child: child),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// A setting whose value is chosen from a fixed set.
 ///
@@ -87,10 +133,16 @@ class SettingsChoiceTile<T> extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Text(
-                  title,
-                  style: Theme.of(sheetContext).textTheme.titleMedium,
+                padding: EdgeInsets.symmetric(
+                  horizontal: sheetContext.tokens.spacing.xl,
+                  vertical: sheetContext.tokens.spacing.s,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    title,
+                    style: AppTypography.sectionTitle(sheetContext),
+                  ),
                 ),
               ),
               // Keep the options scrollable so quality descriptions remain
@@ -101,7 +153,9 @@ class SettingsChoiceTile<T> extends StatelessWidget {
                   onChanged: (chosen) => Navigator.of(sheetContext).pop(chosen),
                   child: ListView(
                     shrinkWrap: true,
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: EdgeInsets.only(
+                      bottom: sheetContext.tokens.spacing.s,
+                    ),
                     children: [
                       for (final option in options)
                         RadioListTile<T>(
@@ -194,11 +248,13 @@ class SettingsSliderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
     final shown = value.clamp(min, max);
     final label = valueLabelFor?.call(shown) ?? '$shown';
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: EdgeInsets.fromLTRB(spacing.l, spacing.m, spacing.l, spacing.xs),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -214,11 +270,12 @@ class SettingsSliderTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: Text(title, style: theme.textTheme.bodyLarge)),
-                const SizedBox(width: 16),
+                SizedBox(width: spacing.l),
                 Text(
                   label,
                   style: theme.textTheme.bodyLarge?.copyWith(
-                    color: theme.colorScheme.primary,
+                    color: tokens.accent,
+                    fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -226,14 +283,14 @@ class SettingsSliderTile extends StatelessWidget {
             ),
           ),
           if (description != null) ...[
-            const SizedBox(height: 4),
+            SizedBox(height: spacing.xs),
             Semantics(
               container: true,
               child: Text(
                 description!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                style: AppTypography.body(
+                  context,
+                )?.copyWith(color: tokens.slate),
               ),
             ),
           ],
@@ -361,19 +418,17 @@ class NamingPatternPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final spacing = context.tokens.spacing;
 
     return Padding(
       key: SettingsKeys.namingPreview,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: EdgeInsets.fromLTRB(spacing.l, 0, spacing.l, spacing.m),
       child: Semantics(
         label: SettingsSemantics.namingPreview(example),
         excludeSemantics: true,
         child: Text(
           'Example: $example',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style: AppTypography.supporting(context),
         ),
       ),
     );

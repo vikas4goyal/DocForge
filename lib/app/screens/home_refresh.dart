@@ -19,7 +19,7 @@
 /// happened to be. So both are watched.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Notifies its listeners whenever a route is popped or removed.
 ///

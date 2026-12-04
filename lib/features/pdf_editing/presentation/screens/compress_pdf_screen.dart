@@ -5,12 +5,15 @@ import 'dart:async';
 
 import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/jobs/pdf_jobs.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
+import 'package:doc_scanly/core/widgets/app_section_header.dart';
 import 'package:doc_scanly/features/pdf_editing/domain/compression_candidate.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/compress_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/compress_pdf_state.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/pdf_edit_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Receives a verified private candidate handle for preview navigation.
 typedef OpenCompressionPreview = void Function(String candidateHandle);
@@ -46,7 +49,9 @@ class CompressPdfScreen extends StatelessWidget {
       body: BlocBuilder<CompressPdfCubit, CompressPdfState>(
         builder: (context, state) => LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(
+              context.tokens.spacing.gutterFor(constraints.maxWidth),
+            ),
             child: Align(
               alignment: Alignment.topCenter,
               child: SizedBox(
@@ -79,101 +84,129 @@ class _CompressionConfiguration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<CompressPdfCubit>();
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Text(state.title, style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 8),
+        Text(state.title, style: AppTypography.screenTitle(context)),
+        SizedBox(height: spacing.xs),
         Text(
           '${state.pageCount} ${state.pageCount == 1 ? 'page' : 'pages'}',
-          style: Theme.of(context).textTheme.bodyMedium,
+          style: AppTypography.supporting(context),
         ),
-        const SizedBox(height: 24),
-        Semantics(
-          label: PdfEditSemantics.compressQuality(
-            state.qualityPlan.documentQuality.value,
-          ),
-          slider: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                'Document quality · ${state.qualityPlan.documentQuality.value}%',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              Slider(
-                key: PdfEditKeys.compressQualitySlider,
-                min: 30,
-                max: 100,
-                divisions: 70,
-                value: state.qualityPlan.documentQuality.value.toDouble(),
-                label: '${state.qualityPlan.documentQuality.value}%',
-                onChanged: (value) =>
-                    cubit.documentQualityChanged(value.round()),
-              ),
-            ],
-          ),
-        ),
-        _CompressionSizeStatus(state: state),
-        const SizedBox(height: 20),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                'Page quality',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+        SizedBox(height: spacing.xl),
+        // Document quality and its size outcome sit together in one mist
+        // container: the slider is the cause, the size line the effect.
+        Card(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              spacing.l,
+              spacing.l,
+              spacing.l,
+              spacing.s,
             ),
-            if (state.hasPageOverrides)
-              TextButton(
-                key: PdfEditKeys.compressResetAll,
-                onPressed: cubit.resetPageQualities,
-                child: const Text('Reset all'),
-              ),
-          ],
-        ),
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: state.pageCount,
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (context, index) {
-            final overridden = state.qualityPlan.pageOverrides.containsKey(
-              '$index',
-            );
-            final quality = state.qualityPlan.effectiveFor('$index').value;
-            return Semantics(
-              label: PdfEditSemantics.compressPage(
-                index + 1,
-                quality,
-                overridden: overridden,
-              ),
-              button: true,
-              child: ListTile(
-                key: PdfEditKeys.compressPageQuality(index),
-                title: Text('Page ${index + 1}'),
-                subtitle: Text(
-                  overridden
-                      ? '$quality% · Custom quality'
-                      : '$quality% · Uses document quality',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Semantics(
+                  label: PdfEditSemantics.compressQuality(
+                    state.qualityPlan.documentQuality.value,
+                  ),
+                  slider: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'Document quality · ${state.qualityPlan.documentQuality.value}%',
+                        style: AppTypography.sectionTitle(context),
+                      ),
+                      Slider(
+                        key: PdfEditKeys.compressQualitySlider,
+                        min: 30,
+                        max: 100,
+                        divisions: 70,
+                        value: state.qualityPlan.documentQuality.value
+                            .toDouble(),
+                        label: '${state.qualityPlan.documentQuality.value}%',
+                        onChanged: (value) =>
+                            cubit.documentQualityChanged(value.round()),
+                      ),
+                    ],
+                  ),
                 ),
-                trailing: const Icon(Icons.tune),
-                onTap: () => _showPageQualityDialog(
-                  context,
-                  cubit,
-                  pageIndex: index,
-                  initial: quality,
-                  documentQuality: state.qualityPlan.documentQuality.value,
-                  overridden: overridden,
-                ),
-              ),
-            );
-          },
+                _CompressionSizeStatus(state: state),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(height: 28),
+        SizedBox(height: spacing.s),
+        AppSectionHeader(
+          title: 'Page quality',
+          padding: EdgeInsets.fromLTRB(0, spacing.l, 0, spacing.s),
+          action: state.hasPageOverrides
+              ? TextButton(
+                  key: PdfEditKeys.compressResetAll,
+                  onPressed: cubit.resetPageQualities,
+                  child: const Text('Reset all'),
+                )
+              : null,
+        ),
+        if (state.pageCount > 0)
+          Card(
+            child: ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              itemCount: state.pageCount,
+              separatorBuilder: (_, _) => Divider(
+                height: 1,
+                thickness: 1,
+                color: tokens.hairline,
+                indent: spacing.l,
+                endIndent: spacing.l,
+              ),
+              itemBuilder: (context, index) {
+                final overridden = state.qualityPlan.pageOverrides.containsKey(
+                  '$index',
+                );
+                final quality = state.qualityPlan.effectiveFor('$index').value;
+                return Semantics(
+                  label: PdfEditSemantics.compressPage(
+                    index + 1,
+                    quality,
+                    overridden: overridden,
+                  ),
+                  button: true,
+                  child: ListTile(
+                    key: PdfEditKeys.compressPageQuality(index),
+                    title: Text('Page ${index + 1}'),
+                    subtitle: Text(
+                      overridden
+                          ? '$quality% · Custom quality'
+                          : '$quality% · Uses document quality',
+                    ),
+                    trailing: Icon(
+                      Icons.tune,
+                      color: overridden ? tokens.accent : null,
+                    ),
+                    onTap: () => _showPageQualityDialog(
+                      context,
+                      cubit,
+                      pageIndex: index,
+                      initial: quality,
+                      documentQuality: state.qualityPlan.documentQuality.value,
+                      overridden: overridden,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        SizedBox(height: spacing.xl),
         Wrap(
-          spacing: 12,
-          runSpacing: 12,
+          spacing: spacing.m,
+          runSpacing: spacing.m,
           alignment: WrapAlignment.end,
           children: <Widget>[
             OutlinedButton.icon(
@@ -241,21 +274,47 @@ class _CompressionSizeStatus extends StatelessWidget {
         false,
       ),
     };
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
+    // A row rather than a ListTile: at large text a tile's leading and
+    // trailing slots squeeze the size line into a one-word column, so Retry
+    // sits under the message instead.
     return Semantics(
       liveRegion: true,
-      child: ListTile(
+      child: Padding(
         key: PdfEditKeys.compressSizeStatus,
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(icon),
-        title: Text(title),
-        subtitle: Text(subtitle),
-        trailing: failed
-            ? TextButton(
-                key: PdfEditKeys.compressSizeRetry,
-                onPressed: context.read<CompressPdfCubit>().recalculate,
-                child: const Text('Retry'),
-              )
-            : null,
+        padding: EdgeInsets.symmetric(vertical: spacing.s),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(icon, color: failed ? tokens.danger : tokens.slate),
+            SizedBox(width: spacing.m),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(title, style: AppTypography.body(context)),
+                  SizedBox(height: spacing.xs / 2),
+                  Text(
+                    subtitle,
+                    style: AppTypography.supporting(
+                      context,
+                    )?.copyWith(color: failed ? tokens.danger : null),
+                  ),
+                  if (failed)
+                    Padding(
+                      padding: EdgeInsets.only(top: spacing.xs),
+                      child: TextButton(
+                        key: PdfEditKeys.compressSizeRetry,
+                        onPressed: context.read<CompressPdfCubit>().recalculate,
+                        child: const Text('Try again'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -277,27 +336,27 @@ Future<void> _showPageQualityDialog(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 22, 24, 18),
+            padding: EdgeInsets.fromLTRB(
+              context.tokens.spacing.xl,
+              context.tokens.spacing.xl,
+              context.tokens.spacing.xl,
+              context.tokens.spacing.l,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 Text(
                   'Page ${pageIndex + 1} quality',
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  style: AppTypography.screenTitle(context),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: context.tokens.spacing.s),
                 Text(
                   'Lower quality reduces this page’s pixel dimensions and file size. The document default is $documentQuality%.',
-                  style: Theme.of(context).textTheme.bodyMedium,
+                  style: AppTypography.body(context),
                 ),
-                const SizedBox(height: 18),
-                Center(
-                  child: Text(
-                    '$selected%',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                ),
+                SizedBox(height: context.tokens.spacing.l),
+                Text('$selected%', style: AppTypography.screenTitle(context)),
                 Slider(
                   key: PdfEditKeys.compressPageSlider,
                   min: 30,
@@ -309,7 +368,7 @@ Future<void> _showPageQualityDialog(
                       setState(() => selected = value.round()),
                 ),
                 if (overridden) ...<Widget>[
-                  const SizedBox(height: 4),
+                  SizedBox(height: context.tokens.spacing.xs),
                   OutlinedButton(
                     key: PdfEditKeys.compressUseDocumentQuality,
                     onPressed: () {
@@ -319,7 +378,7 @@ Future<void> _showPageQualityDialog(
                     child: Text('Use document quality ($documentQuality%)'),
                   ),
                 ],
-                const SizedBox(height: 12),
+                SizedBox(height: context.tokens.spacing.m),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: <Widget>[
@@ -327,7 +386,7 @@ Future<void> _showPageQualityDialog(
                       onPressed: () => Navigator.pop(dialogContext),
                       child: const Text('Cancel'),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: context.tokens.spacing.s),
                     FilledButton(
                       onPressed: () {
                         cubit.pageQualityChanged(pageIndex, selected);
@@ -503,7 +562,7 @@ Future<void> _showProgress(
                 key: PdfEditKeys.compressProgressIndicator,
                 value: progress / 100,
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: context.tokens.spacing.m),
               Text('$progress percent'),
             ],
           ),
@@ -635,15 +694,15 @@ class CompressionDialogPreview extends StatelessWidget {
     CompressionDialogPreviewKind.progress => AlertDialog(
       key: PdfEditKeys.compressProgressDialog,
       title: const Text('Saving compressed PDF'),
-      content: const Column(
+      content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          LinearProgressIndicator(
+          const LinearProgressIndicator(
             key: PdfEditKeys.compressProgressIndicator,
             value: 0.62,
           ),
-          SizedBox(height: 12),
-          Text('62 percent'),
+          SizedBox(height: context.tokens.spacing.m),
+          const Text('62 percent'),
         ],
       ),
       actions: <Widget>[

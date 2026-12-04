@@ -41,10 +41,10 @@ import 'package:doc_scanly/features/document_scanning/infrastructure/camera_scan
 import 'package:doc_scanly/features/document_viewer/domain/repositories/pdf_renderer.dart';
 import 'package:doc_scanly/features/document_viewer/infrastructure/repositories/pdfrx_renderer.dart';
 import 'package:doc_scanly/features/onboarding/presentation/screens/onboarding_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar_community/isar.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   late Directory cacheDirectory;

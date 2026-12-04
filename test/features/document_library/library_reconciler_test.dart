@@ -1,6 +1,6 @@
 import 'package:doc_scanly/features/document_library/presentation/widgets/library_reconciler.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   late int runs;

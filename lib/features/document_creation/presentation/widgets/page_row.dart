@@ -4,8 +4,11 @@ library;
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/models/page_draft.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
+import 'package:doc_scanly/core/widgets/paper_sheet.dart';
 import 'package:doc_scanly/features/document_creation/presentation/creation_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A row in the page table: one page, its number, and what can be done to it.
 ///
@@ -59,7 +62,7 @@ class PageRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final spacing = context.tokens.spacing;
 
     return Semantics(
       // Announced as a position rather than a name: a page of a scan has no
@@ -80,32 +83,44 @@ class PageRow extends StatelessWidget {
       decreasedValue: CreationSemantics.pagePosition(
         onMoveUp == null ? pageNumber : pageNumber - 1,
       ),
+      // A mist container (r16, from the card theme) around a paper sheet
+      // (r4): the row is chrome, the thumbnail is the page.
       child: Card(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        margin: EdgeInsets.symmetric(
+          horizontal: spacing.gutterFor(MediaQuery.sizeOf(context).width),
+          vertical: spacing.xs,
+        ),
         child: Padding(
-          padding: const EdgeInsets.all(8),
+          padding: EdgeInsets.all(spacing.s),
           child: Row(
             children: [
               ReorderableDragStartListener(
                 key: CreationKeys.dragHandle,
                 index: pageNumber - 1,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
-                  child: Icon(Icons.drag_handle),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: spacing.s),
+                  child: Icon(Icons.drag_handle, color: context.tokens.slate),
                 ),
               ),
               _Thumbnail(previewPath: previewPath, pageNumber: pageNumber),
-              const SizedBox(width: 12),
+              SizedBox(width: spacing.m),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Page $pageNumber',
-                      style: theme.textTheme.titleMedium,
+                      style: AppTypography.itemTitle(context),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 4),
-                    Text(_describe(page), style: theme.textTheme.bodySmall),
+                    SizedBox(height: spacing.xs),
+                    Text(
+                      _describe(page),
+                      style: AppTypography.supporting(context),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
                 ),
               ),
@@ -157,36 +172,35 @@ class _Thumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = previewPath;
+    final tokens = context.tokens;
 
-    return SizedBox(
+    // A paper sheet, so the page reads as a page: r4, hairline, white face.
+    // The placeholder sits on the mist face instead — an empty white sheet
+    // would read as a blank page rather than one still being rendered.
+    return PaperSheet(
       width: 48,
       height: 64,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: path == null
-            // A static placeholder rather than a spinner: a list of twenty
-            // rows would otherwise animate twenty indicators at once, which
-            // reads as the whole screen being stuck rather than as thumbnails
-            // arriving.
-            ? ColoredBox(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: Icon(
-                  Icons.description_outlined,
-                  size: 20,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              )
-            : Image.file(
-                File(path),
-                fit: BoxFit.cover,
-                // A render that has just been superseded can be deleted while
-                // this frame is still painting; a broken-image icon is a better
-                // outcome than an exception in the middle of a scroll.
-                errorBuilder: (context, error, stack) => ColoredBox(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                ),
+      blank: path == null,
+      child: path == null
+          // A static placeholder rather than a spinner: a list of twenty rows
+          // would otherwise animate twenty indicators at once, which reads as
+          // the whole screen being stuck rather than as thumbnails arriving.
+          ? Center(
+              child: Icon(
+                Icons.description_outlined,
+                size: 20,
+                color: tokens.slate,
               ),
-      ),
+            )
+          : Image.file(
+              File(path),
+              fit: BoxFit.cover,
+              // A render that has just been superseded can be deleted while
+              // this frame is still painting; a blank sheet is a better
+              // outcome than an exception in the middle of a scroll.
+              errorBuilder: (context, error, stack) =>
+                  ColoredBox(color: tokens.mist),
+            ),
     );
   }
 }

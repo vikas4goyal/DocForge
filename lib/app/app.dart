@@ -9,8 +9,8 @@ import 'package:doc_scanly/app/app_dependencies.dart';
 import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/core/theme/theme_mode_controller.dart';
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The DocScanly application.
 class DocScanlyApp extends StatelessWidget {
@@ -51,6 +51,8 @@ class DocScanlyApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
+          highContrastTheme: AppTheme.highContrastLight,
+          highContrastDarkTheme: AppTheme.highContrastDark,
           // Supplying both themes plus a mode is what makes a *system* dark-mode
           // change re-render without a restart; rebuilding on the notifier is
           // what makes an *explicit* selection do the same.

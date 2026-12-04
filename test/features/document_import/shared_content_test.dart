@@ -20,8 +20,8 @@ import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
 import 'package:doc_scanly/features/document_import/infrastructure/import_job.dart';
 import 'package:doc_scanly/features/document_import/infrastructure/repositories/fake_import_sources.dart';
 import 'package:doc_scanly/features/document_import/presentation/widgets/shared_content_watcher.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 class _Writer implements DocumentWriter {
   final List<Document> saved = [];

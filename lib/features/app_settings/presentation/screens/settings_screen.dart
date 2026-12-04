@@ -2,6 +2,8 @@
 library;
 
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/app_settings/domain/app_settings.dart';
 import 'package:doc_scanly/features/app_settings/presentation/cubit/settings_cubit.dart';
@@ -9,8 +11,8 @@ import 'package:doc_scanly/features/app_settings/presentation/screens/camera_res
 import 'package:doc_scanly/features/app_settings/presentation/screens/settings_detail_screens.dart';
 import 'package:doc_scanly/features/app_settings/presentation/settings_keys.dart';
 import 'package:doc_scanly/features/app_settings/presentation/widgets/settings_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Every user-configurable setting.
 ///
@@ -97,9 +99,13 @@ class SettingsScreen extends StatelessWidget {
   ) {
     final settings = state.settings;
 
+    // Deliberately one flat list on paper, not grouped cards: section
+    // headings and inset containers push the lower rows (app lock, storage)
+    // below the fold on a phone, where the device flows tap them directly.
     return ListView(
       padding: EdgeInsets.only(
-        bottom: MediaQuery.paddingOf(context).bottom + 24,
+        bottom:
+            MediaQuery.paddingOf(context).bottom + context.tokens.spacing.xl,
       ),
       children: [
         if (state.status == SettingsStatus.failure)
@@ -262,22 +268,41 @@ class _SaveFailure extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.tokens;
+    final gutter = tokens.spacing.gutterFor(MediaQuery.sizeOf(context).width);
 
     return Container(
       key: SettingsKeys.errorView,
-      color: theme.colorScheme.errorContainer,
-      padding: const EdgeInsets.all(16),
+      margin: EdgeInsets.fromLTRB(gutter, tokens.spacing.s, gutter, 0),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer,
+        borderRadius: tokens.radii.containerRadius,
+      ),
+      padding: EdgeInsets.fromLTRB(
+        tokens.spacing.l,
+        tokens.spacing.l,
+        tokens.spacing.s,
+        tokens.spacing.xs,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             state.message!,
-            style: TextStyle(color: theme.colorScheme.onErrorContainer),
+            style: AppTypography.body(
+              context,
+            )?.copyWith(color: theme.colorScheme.onErrorContainer),
           ),
-          TextButton(
-            key: SettingsKeys.errorRetryButton,
-            onPressed: onDismiss,
-            child: const Text('Dismiss'),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              key: SettingsKeys.errorRetryButton,
+              onPressed: onDismiss,
+              style: TextButton.styleFrom(
+                foregroundColor: theme.colorScheme.onErrorContainer,
+              ),
+              child: const Text('Dismiss'),
+            ),
           ),
         ],
       ),
@@ -309,7 +334,7 @@ class AboutScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final spacing = context.tokens.spacing;
 
     return Scaffold(
       key: SettingsKeys.aboutScreen,
@@ -318,22 +343,25 @@ class AboutScreen extends StatelessWidget {
         leading: BackButton(onPressed: onBack),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(spacing.xl),
         children: [
-          Text(appName, style: theme.textTheme.headlineSmall),
-          const SizedBox(height: 8),
+          Text(appName, style: AppTypography.screenTitle(context)),
+          SizedBox(height: spacing.s),
           Semantics(
             // Named together, so a screen reader announces "Version, 1.0.0"
             // rather than a bare number the user has to interpret.
             label: SettingsSemantics.version(version),
             excludeSemantics: true,
-            child: Text('Version $version', style: theme.textTheme.bodyLarge),
+            child: Text(
+              'Version $version',
+              style: AppTypography.supporting(context),
+            ),
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: spacing.xl),
           Text(
             'A private document scanner that keeps your PDFs in iCloud Drive on '
             'iOS whenever iCloud is available, and on the device otherwise.',
-            style: theme.textTheme.bodyMedium,
+            style: AppTypography.body(context),
           ),
         ],
       ),
@@ -361,11 +389,11 @@ class PrivacyPolicyScreen extends StatelessWidget {
         leading: BackButton(onPressed: onBack),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(context.tokens.spacing.xl),
         children: [
           Text(
             SettingsCopy.privacyStatement,
-            style: Theme.of(context).textTheme.bodyLarge,
+            style: AppTypography.body(context),
           ),
         ],
       ),

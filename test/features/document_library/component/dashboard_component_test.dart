@@ -24,9 +24,9 @@ import 'package:doc_scanly/features/document_library/presentation/library_dashbo
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/dashboard_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../support/component_harness.dart';
 import '../fakes.dart';
@@ -211,7 +211,7 @@ void main() {
       expect(cubit.state.selectedDocumentIds, [const DocumentId('Two.pdf')]);
 
       store.files.remove('Tax/Two.pdf');
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Try again'));
       await settleComponent(tester);
 
       expect(store.files['Tax/Two.pdf'], 'pdf');

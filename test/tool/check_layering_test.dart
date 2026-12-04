@@ -39,7 +39,7 @@ void main() {
         importedFeatureOf('package:doc_scanly/core/contracts/x.dart'),
         isNull,
       );
-      expect(importedFeatureOf('package:flutter/material.dart'), isNull);
+      expect(importedFeatureOf('package:material_ui/material_ui.dart'), isNull);
       expect(importedFeatureOf('dart:io'), isNull);
     });
   });
@@ -48,7 +48,7 @@ void main() {
     test('flags a Flutter import in domain', () {
       final violations = checkFile(
         'lib/features/ocr/domain/entities/recognised_text.dart',
-        "import 'package:flutter/material.dart';",
+        "import 'package:material_ui/material_ui.dart';",
       );
 
       expect(violations, hasLength(1));
@@ -65,10 +65,27 @@ void main() {
       expect(violations, hasLength(1));
     });
 
+    test('flags every Flutter UI package in domain', () {
+      for (final import in [
+        'package:flutter/widgets.dart',
+        'package:material_ui/material_ui.dart',
+        'package:cupertino_ui/cupertino_ui.dart',
+      ]) {
+        expect(
+          checkFile(
+            'lib/features/ocr/domain/entities/recognised_text.dart',
+            "import '$import';",
+          ),
+          hasLength(1),
+          reason: import,
+        );
+      }
+    });
+
     test('allows a Flutter import outside domain', () {
       final violations = checkFile(
         'lib/features/ocr/presentation/screens/ocr_screen.dart',
-        "import 'package:flutter/material.dart';",
+        "import 'package:material_ui/material_ui.dart';",
       );
 
       expect(violations, isEmpty);
@@ -153,7 +170,7 @@ void main() {
     test('ignores .g.dart', () {
       final violations = checkFile(
         'lib/features/ocr/domain/entities/thing.g.dart',
-        "import 'package:flutter/material.dart';",
+        "import 'package:material_ui/material_ui.dart';",
       );
 
       expect(violations, isEmpty);
@@ -162,7 +179,7 @@ void main() {
     test('ignores .freezed.dart', () {
       final violations = checkFile(
         'lib/features/ocr/domain/entities/thing.freezed.dart',
-        "import 'package:flutter/material.dart';",
+        "import 'package:material_ui/material_ui.dart';",
       );
 
       expect(violations, isEmpty);
@@ -192,7 +209,7 @@ class RecogniseText {}
   group('multiple violations', () {
     test('reports every violation in a file, not just the first', () {
       const content = '''
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:doc_scanly/features/other/domain/thing.dart';
 ''';
 
@@ -216,7 +233,7 @@ import 'package:doc_scanly/features/other/domain/thing.dart';
 
     test('returns null for a URI that leaves the package', () {
       expect(libPathOf('dart:io'), isNull);
-      expect(libPathOf('package:flutter/material.dart'), isNull);
+      expect(libPathOf('package:material_ui/material_ui.dart'), isNull);
       expect(libPathOf('../support/harness.dart'), isNull);
     });
   });

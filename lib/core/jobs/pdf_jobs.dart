@@ -46,19 +46,15 @@ class PdfCandidate with _$PdfCandidate {
       _$PdfCandidateFromJson(json);
 
   /// App-private temporary path or opaque candidate handle.
-  @override
   final String handle;
 
   /// Exact verified candidate size in bytes.
-  @override
   final int exactBytes;
 
   /// Verified page count.
-  @override
   final int pageCount;
 
   /// Inputs that produced these exact bytes.
-  @override
   final PdfCandidateFingerprint fingerprint;
 
   /// Whether protection was applied to this candidate.
@@ -94,7 +90,6 @@ class JobProgress with _$JobProgress {
       _$JobProgressFromJson(json);
 
   /// Whole percentage from zero through one hundred.
-  @override
   final int percent;
 
   /// Converts progress to generated JSON.

@@ -21,9 +21,9 @@ import 'package:doc_scanly/features/pdf_generation/domain/repositories/pdf_repos
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/pdf_generation_cubit.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/pdf_generation_state.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/screens/pdf_preview_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Fixture pages.
 List<PageRef> _pages(int count) => List.generate(

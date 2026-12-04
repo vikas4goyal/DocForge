@@ -2,11 +2,13 @@
 library;
 
 import 'package:doc_scanly/core/failures/failure.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cloud_storage_keys.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/cloud_migration_gate_cubit.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/cloud_migration_gate_state.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows the automatic move into iCloud before the library opens.
 ///
@@ -34,7 +36,8 @@ class CloudMigrationGateScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
     return Semantics(
       label: CloudStorageSemantics.migrationGate,
       container: true,
@@ -46,7 +49,7 @@ class CloudMigrationGateScreen extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.all(spacing.xl),
                 child:
                     BlocBuilder<
                       CloudMigrationGateCubit,
@@ -60,23 +63,26 @@ class CloudMigrationGateScreen extends StatelessWidget {
                                 ? Icons.cloud_off_outlined
                                 : Icons.cloud_upload_outlined,
                             size: 56,
+                            color: tokens.slate,
                           ),
-                          const SizedBox(height: 16),
+                          SizedBox(height: spacing.l),
                           Text(
                             'Moving your documents to iCloud',
-                            style: textTheme.headlineSmall,
+                            style: AppTypography.screenTitle(context),
                             textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: 12),
+                          SizedBox(height: spacing.m),
                           Text(
                             'DocScanly keeps your PDFs in iCloud Drive so they '
                             'stay safe and appear on your other Apple devices. '
                             'Every file is verified before the copy on this '
                             'device is removed.',
-                            style: textTheme.bodyLarge,
+                            style: AppTypography.body(
+                              context,
+                            )?.copyWith(color: tokens.slate),
                             textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: 24),
+                          SizedBox(height: spacing.xl),
                           switch (state.status) {
                             CloudMigrationGateStatus.completed => _Completed(
                               onContinue: onFinished,
@@ -122,6 +128,7 @@ class _Progress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final percent = (state.progress * 100).round();
+    final spacing = context.tokens.spacing;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -131,8 +138,9 @@ class _Progress extends StatelessWidget {
           child: ExcludeSemantics(
             child: Card(
               key: CloudStorageKeys.migrationProgress,
+              margin: EdgeInsets.zero,
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(spacing.l),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -143,17 +151,18 @@ class _Progress extends StatelessWidget {
                         'Verifying documents',
                       CloudMigrationGateStatus.cleaning => 'Finishing up',
                       _ => 'Copying documents',
-                    }),
-                    const SizedBox(height: 12),
+                    }, style: AppTypography.itemTitle(context)),
+                    SizedBox(height: spacing.m),
                     LinearProgressIndicator(
                       value: state.status == CloudMigrationGateStatus.preparing
                           ? null
                           : state.progress,
                     ),
-                    const SizedBox(height: 8),
+                    SizedBox(height: spacing.s),
                     Text(
                       '${state.completedFiles} of ${state.totalFiles} files '
                       'verified',
+                      style: AppTypography.supporting(context),
                     ),
                   ],
                 ),
@@ -162,7 +171,7 @@ class _Progress extends StatelessWidget {
           ),
         ),
         if (state.isRunning) ...[
-          const SizedBox(height: 16),
+          SizedBox(height: spacing.l),
           _ContinueLocalButton(onPressed: onContinueLocal),
         ],
       ],
@@ -176,50 +185,55 @@ class _Completed extends StatelessWidget {
   final VoidCallback onContinue;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Semantics(
-        label: CloudStorageSemantics.migrationDone,
-        liveRegion: true,
-        child: ExcludeSemantics(
-          child: Card(
-            key: CloudStorageKeys.migrationDone,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Your documents are now in iCloud Drive',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Find them in the Files app under iCloud Drive → '
-                    'DocScanly. Thumbnails, settings and passwords stay only '
-                    'on this device.',
-                  ),
-                ],
+  Widget build(BuildContext context) {
+    final spacing = context.tokens.spacing;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          label: CloudStorageSemantics.migrationDone,
+          liveRegion: true,
+          child: ExcludeSemantics(
+            child: Card(
+              key: CloudStorageKeys.migrationDone,
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: EdgeInsets.all(spacing.l),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Your documents are now in iCloud Drive',
+                      style: AppTypography.sectionTitle(context),
+                    ),
+                    SizedBox(height: spacing.s),
+                    Text(
+                      style: AppTypography.body(context),
+                      'Find them in the Files app under iCloud Drive → '
+                      'DocScanly. Thumbnails, settings and passwords stay only '
+                      'on this device.',
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
-      const SizedBox(height: 16),
-      Semantics(
-        label: CloudStorageSemantics.migrationContinue,
-        button: true,
-        excludeSemantics: true,
-        onTap: onContinue,
-        child: FilledButton(
-          key: CloudStorageKeys.migrationContinue,
-          onPressed: onContinue,
-          child: const Text('Continue'),
+        SizedBox(height: spacing.l),
+        Semantics(
+          label: CloudStorageSemantics.migrationContinue,
+          button: true,
+          excludeSemantics: true,
+          onTap: onContinue,
+          child: FilledButton(
+            key: CloudStorageKeys.migrationContinue,
+            onPressed: onContinue,
+            child: const Text('Continue'),
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _Failed extends StatelessWidget {
@@ -234,44 +248,49 @@ class _Failed extends StatelessWidget {
   final VoidCallback onContinueLocal;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _reason(failure),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Your documents are safe on this device. DocScanly will try '
-                'again the next time it opens.',
-              ),
-            ],
+  Widget build(BuildContext context) {
+    final spacing = context.tokens.spacing;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: EdgeInsets.all(spacing.l),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _reason(failure),
+                  style: AppTypography.sectionTitle(context),
+                ),
+                SizedBox(height: spacing.s),
+                Text(
+                  style: AppTypography.body(context),
+                  'Your documents are safe on this device. DocScanly will try '
+                  'again the next time it opens.',
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-      const SizedBox(height: 16),
-      Semantics(
-        label: CloudStorageSemantics.retryMigration,
-        button: true,
-        excludeSemantics: true,
-        onTap: onRetry,
-        child: FilledButton(
-          key: CloudStorageKeys.retry,
-          onPressed: onRetry,
-          child: const Text('Retry'),
+        SizedBox(height: spacing.l),
+        Semantics(
+          label: CloudStorageSemantics.retryMigration,
+          button: true,
+          excludeSemantics: true,
+          onTap: onRetry,
+          child: FilledButton(
+            key: CloudStorageKeys.retry,
+            onPressed: onRetry,
+            child: const Text('Try again'),
+          ),
         ),
-      ),
-      const SizedBox(height: 8),
-      _ContinueLocalButton(onPressed: onContinueLocal),
-    ],
-  );
+        SizedBox(height: spacing.s),
+        _ContinueLocalButton(onPressed: onContinueLocal),
+      ],
+    );
+  }
 
   /// User-facing explanation of why the move stopped.
   static String _reason(Failure? failure) => switch (failure) {
