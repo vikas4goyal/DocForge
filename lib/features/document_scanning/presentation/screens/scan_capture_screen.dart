@@ -9,8 +9,8 @@ import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_cu
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_states.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/widgets/scan_error_views.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Builds the live camera preview.
 ///

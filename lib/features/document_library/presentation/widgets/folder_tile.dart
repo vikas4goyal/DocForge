@@ -4,7 +4,7 @@ library;
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A single folder in a list, showing its current document count.
 class FolderTile extends StatelessWidget {

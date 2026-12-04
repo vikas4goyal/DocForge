@@ -6,8 +6,8 @@ import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/features/document_creation/presentation/creation_keys.dart';
 import 'package:doc_scanly/features/document_creation/presentation/cubit/save_document_state.dart';
 import 'package:doc_scanly/features/document_creation/presentation/screens/save_name_dialog.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   late int cancels;

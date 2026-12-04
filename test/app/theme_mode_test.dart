@@ -4,9 +4,9 @@ import 'package:doc_scanly/app/router/app_router.dart';
 import 'package:doc_scanly/app/router/app_routes.dart';
 import 'package:doc_scanly/app/router/route_gates.dart';
 import 'package:doc_scanly/core/theme/theme_mode_controller.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A minimal screen set, so this exercises theming rather than any feature.
 AppScreens _screens() {

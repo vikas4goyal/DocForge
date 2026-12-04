@@ -10,8 +10,8 @@ import 'package:doc_scanly/features/pdf_generation/domain/pdf_composition.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/pdf_generation_cubit.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/pdf_generation_state.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/pdf_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows the finished document and saves it.
 ///

@@ -50,9 +50,9 @@ import 'package:doc_scanly/features/document_library/presentation/widgets/docume
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/folder_tile.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/library_move_destination_sheet.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 // ---------------------------------------------------------------------------
 // Inert collaborators

@@ -17,8 +17,8 @@ import 'package:doc_scanly/features/document_library/presentation/cubit/document
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_card.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows the documents held by a [DocumentListCubit].
 class DocumentListScreen extends StatefulWidget {

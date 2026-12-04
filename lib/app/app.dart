@@ -9,8 +9,8 @@ import 'package:doc_scanly/app/app_dependencies.dart';
 import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/core/theme/theme_mode_controller.dart';
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The DocScanly application.
 class DocScanlyApp extends StatelessWidget {

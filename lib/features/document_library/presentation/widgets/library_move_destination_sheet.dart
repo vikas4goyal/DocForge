@@ -11,7 +11,7 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/features/document_library/domain/folder_move_rules.dart';
 import 'package:doc_scanly/features/document_library/domain/move_destination.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Lists the destinations the sheet offers.
 typedef MoveDestinationLoader =

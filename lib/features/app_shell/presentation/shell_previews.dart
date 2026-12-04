@@ -8,8 +8,8 @@ library;
 
 import 'package:doc_scanly/core/previews/preview_scaffold.dart';
 import 'package:doc_scanly/features/app_shell/presentation/screens/app_tab_scaffold.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Wraps [body] in the shell with [tab] selected.
 Widget _shell(AppTab tab, Widget body) => previewScreen(

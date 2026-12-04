@@ -17,9 +17,9 @@ import 'package:doc_scanly/features/document_creation/presentation/screens/page_
 import 'package:doc_scanly/features/document_creation/presentation/screens/save_name_dialog.dart';
 import 'package:doc_scanly/features/document_creation/presentation/widgets/add_page_sheet.dart';
 import 'package:doc_scanly/features/document_creation/presentation/widgets/page_row.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A page with nothing applied.
 PageDraft _page(int index) => PageDraft(

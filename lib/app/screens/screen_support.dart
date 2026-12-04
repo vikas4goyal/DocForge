@@ -6,7 +6,7 @@
 library;
 
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows [message] in a snackbar over [context].
 ///

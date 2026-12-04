@@ -13,7 +13,7 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/scanner_repository.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A staging area under the application's cache directory.
 class LocalScanStagingArea implements ScanStagingArea {

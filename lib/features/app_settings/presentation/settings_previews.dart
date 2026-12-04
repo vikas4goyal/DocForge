@@ -20,9 +20,9 @@ import 'package:doc_scanly/features/app_settings/presentation/screens/camera_res
 import 'package:doc_scanly/features/app_settings/presentation/screens/settings_detail_screens.dart';
 import 'package:doc_scanly/features/app_settings/presentation/screens/settings_screen.dart';
 import 'package:doc_scanly/features/app_settings/presentation/widgets/settings_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A storage reader answering with a fixed summary.
 class _PreviewStorage implements StorageSummaryReader {

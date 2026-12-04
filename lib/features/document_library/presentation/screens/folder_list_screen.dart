@@ -11,8 +11,8 @@ import 'package:doc_scanly/features/document_library/presentation/cubit/folder_s
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/folder_tile.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/library_dialogs.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows every folder with its document count, and the actions on them.
 class FolderListScreen extends StatefulWidget {

@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/features/image_enhancement/domain/enhancement_rules.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/enhance_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A selectable enhancement filter.
 ///

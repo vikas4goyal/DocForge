@@ -7,7 +7,7 @@ library;
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/features/document_library/domain/library_rules.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Prompts for a document title or folder name.
 ///

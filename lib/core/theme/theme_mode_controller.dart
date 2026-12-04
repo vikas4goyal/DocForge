@@ -1,7 +1,7 @@
 /// Holds the theme mode the whole application renders with.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The current theme mode, observable so a change re-renders the app.
 ///

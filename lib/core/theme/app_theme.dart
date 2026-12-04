@@ -6,7 +6,7 @@
 /// rather than re-derived per screen, and the golden tests exercise both.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Builds the application's themes.
 ///

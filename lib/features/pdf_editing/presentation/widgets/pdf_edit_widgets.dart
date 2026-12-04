@@ -4,7 +4,7 @@ library;
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
 import 'package:doc_scanly/features/pdf_editing/domain/pdf_edit_rules.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/pdf_edit_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Builds the thumbnail image for a page.
 ///

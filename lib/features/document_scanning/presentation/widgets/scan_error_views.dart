@@ -8,7 +8,7 @@ library;
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shown when camera permission has been refused.
 class ScanPermissionDeniedView extends StatelessWidget {

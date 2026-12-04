@@ -9,9 +9,9 @@ import 'package:doc_scanly/features/app_security/infrastructure/repositories/loc
 import 'package:doc_scanly/features/app_security/presentation/cubit/app_lock_cubit.dart';
 import 'package:doc_scanly/features/app_security/presentation/screens/unlock_screen.dart';
 import 'package:doc_scanly/features/app_security/presentation/security_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   late List<int> unlocked;

@@ -10,8 +10,8 @@ import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_cubi
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_state.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/pdf_edit_keys.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/widgets/pdf_edit_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Manages one document's pages or hosts one focused document operation.
 ///

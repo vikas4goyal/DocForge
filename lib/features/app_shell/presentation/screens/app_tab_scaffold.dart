@@ -1,9 +1,9 @@
 /// The application's three destinations.
 library;
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:doc_scanly/features/app_shell/presentation/shell_keys.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Which destination the tab bar is showing.
 enum AppTab {

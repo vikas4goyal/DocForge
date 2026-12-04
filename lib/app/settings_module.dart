@@ -11,7 +11,7 @@ import 'package:doc_scanly/features/app_settings/application/usecases/settings_u
 import 'package:doc_scanly/features/app_settings/domain/app_settings.dart';
 import 'package:doc_scanly/features/app_settings/domain/repositories/settings_repository.dart';
 import 'package:doc_scanly/features/app_settings/infrastructure/repositories/preference_settings_repository.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Everything settings exposes to the rest of the application.
 class SettingsModule {

@@ -9,8 +9,8 @@ import 'package:doc_scanly/core/jobs/pdf_jobs.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/save_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/save_pdf_state.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/pdf_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Receives a verified private candidate handle for typed preview navigation.
 typedef OpenTemporaryPdfPreview = void Function(String candidateHandle);

@@ -22,8 +22,8 @@ import 'package:doc_scanly/features/pdf_editing/domain/repositories/pdf_editor_r
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/compress_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/compress_pdf_state.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/screens/compress_pdf_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
+import 'package:material_ui/material_ui.dart';
 
 CompressPdfState _state({
   int quality = 80,

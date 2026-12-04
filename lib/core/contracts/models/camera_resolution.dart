@@ -33,23 +33,18 @@ class CameraResolutionTier
       _$CameraResolutionTierFromJson(json);
 
   /// Stable identifier persisted as the desired tier.
-  @override
   final String id;
 
   /// Friendly name displayed before exact active-camera dimensions.
-  @override
   final String label;
 
   /// Minimum short edge needed to honestly advertise this tier.
-  @override
   final int shortEdge;
 
   /// Minimum long edge needed to honestly advertise this tier.
-  @override
   final int longEdge;
 
   /// Ascending fidelity order used for deterministic fallback.
-  @override
   final int rank;
 
   /// Converts this tier to generated JSON.
@@ -161,15 +156,12 @@ class SupportedCameraResolution with _$SupportedCameraResolution {
       _$SupportedCameraResolutionFromJson(json);
 
   /// Friendly tier this exact resolution can satisfy.
-  @override
   final CameraResolutionTier tier;
 
   /// Actual landscape-or-portrait width reported by the camera boundary.
-  @override
   final int width;
 
   /// Actual landscape-or-portrait height reported by the camera boundary.
-  @override
   final int height;
 
   /// The opaque token the camera boundary uses to request exactly these
@@ -179,7 +171,6 @@ class SupportedCameraResolution with _$SupportedCameraResolution {
   /// request that produced the measurement here and replays it when the camera
   /// opens, so a tier is requested by what was measured for it rather than by a
   /// tier-to-request guess — two tiers can no longer collapse onto one request.
-  @override
   @JsonKey(includeIfNull: false)
   final String? requestKey;
 

@@ -9,8 +9,8 @@ import 'package:doc_scanly/features/document_creation/presentation/creation_keys
 import 'package:doc_scanly/features/document_creation/presentation/cubit/page_table_cubit.dart';
 import 'package:doc_scanly/features/document_creation/presentation/cubit/page_table_state.dart';
 import 'package:doc_scanly/features/document_creation/presentation/widgets/page_row.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// What the page table can start.
 ///

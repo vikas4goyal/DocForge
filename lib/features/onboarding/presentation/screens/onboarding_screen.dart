@@ -17,8 +17,8 @@ import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_cubit.dart';
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_state.dart';
 import 'package:doc_scanly/features/onboarding/presentation/onboarding_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Hosts the onboarding flow and routes onward when it finishes.
 class OnboardingScreen extends StatelessWidget {

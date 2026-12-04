@@ -22,8 +22,8 @@ import 'package:doc_scanly/features/document_library/presentation/library_previe
 import 'package:doc_scanly/features/document_scanning/presentation/scan_previews.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/viewer_previews.dart';
 import 'package:doc_scanly/features/onboarding/presentation/screens/onboarding_previews.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   /// Pumps [build] and fails if it throws while building or painting.

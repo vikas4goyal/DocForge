@@ -7,7 +7,7 @@
 library;
 
 import 'package:doc_scanly/features/app_settings/presentation/settings_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A setting whose value is chosen from a fixed set.
 ///

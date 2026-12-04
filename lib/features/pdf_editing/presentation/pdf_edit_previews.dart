@@ -26,9 +26,9 @@ import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_cubi
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_state.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/screens/pdf_edit_screen.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/widgets/pdf_edit_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A library no preview reaches.
 class _PreviewLibrary implements DocumentReader, DocumentWriter {

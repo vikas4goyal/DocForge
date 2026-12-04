@@ -26,7 +26,6 @@ class PdfQualityPercent with _$PdfQualityPercent {
       _$PdfQualityPercentFromJson(json);
 
   /// The validated integer percentage.
-  @override
   final int value;
 
   /// Converts this percentage to generated JSON.

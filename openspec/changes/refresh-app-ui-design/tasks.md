@@ -2,8 +2,11 @@
 
 ## 1. Branch and dependencies
 
-- [ ] 1.1 Confirm `improve-library-organisation-and-thumbnail-cache` passes `tool/verify.dart`, then create `feature/ui-refresh` from `feature/library-organisation-thumbnail-cache`. Verify with `git branch --show-current` and `git merge-base --is-ancestor feature/library-organisation-thumbnail-cache HEAD`.
-- [ ] 1.2 Bump `cupertino_icons` to ^2.0.0 and `alchemist` to ^0.15.0 through the dart MCP `pub add`, then run `flutter pub get`. Verify that `pub outdated` shows both as latest and that `flutter analyze` is clean, fixing any renamed `CupertinoIcons` symbols.
+- [x] 1.1 Create `feature/ui-refresh` from `feature/library-organisation-thumbnail-cache` once that change is committed. Its host stages, coverage and every Tier-3 flow passed; `tool/verify.dart` stopped only at `flutter analyze`, whose 195 findings all predate it, and the user chose to clear them on this branch (1.3, 1.4). Verify with `git branch --show-current` and `git merge-base --is-ancestor feature/library-organisation-thumbnail-cache HEAD`.
+- [x] 1.2 Bump `cupertino_icons` to ^2.0.0 and `alchemist` to ^0.15.0 through the dart MCP `pub add`, then run `flutter pub get`. Verify that `pub outdated` shows both as latest and that `flutter analyze` is clean, fixing any renamed `CupertinoIcons` symbols.
+
+- [x] 1.3 Migrate off the Flutter 3.50 deprecated framework libraries: add `material_ui` and `cupertino_ui` at their latest versions, and replace every `package:flutter/material.dart` and `package:flutter/cupertino.dart` import in `lib/`, `test/`, `integration_test/` and `tool/`. Verify that `flutter analyze` reports no `deprecated_member_use` and the host tests stay green.
+- [x] 1.4 Clear the remaining pre-existing analyzer findings: the 24 unneeded `@override` annotations on fields in the Freezed models (`camera_resolution.dart`, `compression_candidate.dart`, `pdf_jobs.dart`, `pdf_quality.dart`) and the import-order and cascade infos in `integration_test/store_assets/`. Verify that `flutter analyze` exits 0.
 
 ## 2. Design tokens and theme (foundation)
 

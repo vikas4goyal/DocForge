@@ -2,7 +2,7 @@
 library;
 
 import 'package:doc_scanly/features/document_sharing/domain/share_content.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// One option in the share sheet.
 ///

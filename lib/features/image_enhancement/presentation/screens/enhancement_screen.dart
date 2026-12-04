@@ -9,8 +9,8 @@ import 'package:doc_scanly/features/image_enhancement/presentation/cubit/enhance
 import 'package:doc_scanly/features/image_enhancement/presentation/cubit/enhancement_state.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/enhance_keys.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/widgets/enhancement_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Lets the user tune how a captured page is rendered.
 ///

@@ -24,9 +24,9 @@ import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_cubi
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_state.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/pdf_edit_keys.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/screens/pdf_edit_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// An inert library, because the stub Cubit never reaches it.
 class _Inert implements DocumentReader, DocumentWriter {

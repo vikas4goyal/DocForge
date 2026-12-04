@@ -23,8 +23,8 @@ import 'package:doc_scanly/features/pdf_generation/domain/repositories/pdf_repos
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/save_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/pdf_keys.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/screens/save_pdf_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'pdf_test_support.dart';
 

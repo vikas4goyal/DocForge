@@ -7,8 +7,8 @@ import 'package:doc_scanly/features/document_sharing/presentation/cubit/share_cu
 import 'package:doc_scanly/features/document_sharing/presentation/cubit/share_state.dart';
 import 'package:doc_scanly/features/document_sharing/presentation/share_keys.dart';
 import 'package:doc_scanly/features/document_sharing/presentation/widgets/share_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The share options for one document.
 ///

@@ -1,12 +1,12 @@
 /// Widget tests for the tab bar.
 library;
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/features/app_shell/presentation/screens/app_tab_scaffold.dart';
 import 'package:doc_scanly/features/app_shell/presentation/shell_keys.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   late List<AppTab> selected;
@@ -185,7 +185,15 @@ void main() {
     testWidgets('the create control is labelled', (tester) async {
       await pumpScaffold(tester);
 
-      expect(find.byTooltip('Create PDF'), findsOneWidget);
+      // Not `find.byTooltip`: flutter_test only recognises the SDK's own
+      // Tooltip, and a navigation destination's tooltip is excluded from
+      // semantics, so the material_ui Tooltip has to be matched directly.
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is Tooltip && widget.message == 'Create PDF',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('every target meets the minimum touch size', (tester) async {

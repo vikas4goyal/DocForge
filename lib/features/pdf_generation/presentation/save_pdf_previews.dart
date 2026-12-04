@@ -22,8 +22,8 @@ import 'package:doc_scanly/features/pdf_generation/domain/repositories/pdf_repos
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/save_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/save_pdf_state.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/screens/save_pdf_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
+import 'package:material_ui/material_ui.dart';
 
 final _pages = <PageRef>[
   for (var index = 0; index < 5; index++)

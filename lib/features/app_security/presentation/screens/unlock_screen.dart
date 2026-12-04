@@ -4,8 +4,8 @@ library;
 import 'package:doc_scanly/features/app_security/domain/app_lock.dart';
 import 'package:doc_scanly/features/app_security/presentation/cubit/app_lock_cubit.dart';
 import 'package:doc_scanly/features/app_security/presentation/security_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Stands between a launch and the library when the lock is enabled.
 ///

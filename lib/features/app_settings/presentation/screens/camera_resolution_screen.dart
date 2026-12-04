@@ -7,8 +7,8 @@ import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/app_settings/domain/app_settings.dart';
 import 'package:doc_scanly/features/app_settings/presentation/cubit/settings_cubit.dart';
 import 'package:doc_scanly/features/app_settings/presentation/settings_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Lists only resolution choices the active camera can satisfy.
 class CameraResolutionScreen extends StatefulWidget {

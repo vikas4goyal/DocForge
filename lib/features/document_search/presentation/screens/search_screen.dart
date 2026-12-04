@@ -8,8 +8,8 @@ import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_search/domain/search_query.dart';
 import 'package:doc_scanly/features/document_search/presentation/bloc/search_bloc.dart';
 import 'package:doc_scanly/features/document_search/presentation/search_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Searches documents by title.
 class SearchScreen extends StatefulWidget {

@@ -24,9 +24,9 @@ import 'package:doc_scanly/features/document_viewer/presentation/cubit/viewer_cu
 import 'package:doc_scanly/features/document_viewer/presentation/cubit/viewer_state.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/screens/viewer_screen.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/viewer_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The document every preview shows.
 final _document = Document(

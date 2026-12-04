@@ -20,8 +20,8 @@ import 'package:doc_scanly/features/document_scanning/presentation/screens/crop_
 import 'package:doc_scanly/features/document_scanning/presentation/screens/scan_capture_screen.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/cubit/enhancement_cubit.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/screens/enhancement_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Everything the scanning feature needs, built once.
 class ScanningModule {

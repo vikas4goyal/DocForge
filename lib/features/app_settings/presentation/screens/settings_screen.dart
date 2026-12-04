@@ -9,8 +9,8 @@ import 'package:doc_scanly/features/app_settings/presentation/screens/camera_res
 import 'package:doc_scanly/features/app_settings/presentation/screens/settings_detail_screens.dart';
 import 'package:doc_scanly/features/app_settings/presentation/settings_keys.dart';
 import 'package:doc_scanly/features/app_settings/presentation/widgets/settings_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Every user-configurable setting.
 ///

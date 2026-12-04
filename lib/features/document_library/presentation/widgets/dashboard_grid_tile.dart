@@ -8,7 +8,7 @@ import 'package:doc_scanly/features/document_library/presentation/library_dashbo
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_card.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Presents one document with a prominent preview and quiet metadata.
 class DashboardDocumentGridTile extends StatelessWidget {

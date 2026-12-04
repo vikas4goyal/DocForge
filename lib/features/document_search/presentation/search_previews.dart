@@ -13,9 +13,9 @@ import 'package:doc_scanly/features/document_search/domain/search_query.dart';
 import 'package:doc_scanly/features/document_search/infrastructure/repositories/indexed_search_repository.dart';
 import 'package:doc_scanly/features/document_search/presentation/bloc/search_bloc.dart';
 import 'package:doc_scanly/features/document_search/presentation/screens/search_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A fixture document.
 Document _document(String id, String title) => Document(

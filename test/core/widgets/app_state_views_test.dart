@@ -1,8 +1,8 @@
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Wraps [child] in the minimum app scaffolding a widget test needs.
 Widget wrap(Widget child, {Brightness brightness = Brightness.light}) {

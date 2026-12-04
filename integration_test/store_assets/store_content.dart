@@ -623,19 +623,18 @@ Future<Uint8List> renderPaperPhoto(PaperPhoto photo) async {
   const width = _photoWidth;
   const height = _photoHeight;
   final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-
   // Desk: warm wood-ish gradient with soft grain.
-  canvas.drawRect(
-    const Rect.fromLTWH(0, 0, width, height),
-    Paint()
-      ..shader = ui.Gradient.linear(
-        Offset.zero,
-        const Offset(width, height),
-        const [Color(0xFF6B4F3A), Color(0xFF4A3527), Color(0xFF5C4331)],
-        const [0, 0.55, 1],
-      ),
-  );
+  final canvas = Canvas(recorder)
+    ..drawRect(
+      const Rect.fromLTWH(0, 0, width, height),
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset.zero,
+          const Offset(width, height),
+          const [Color(0xFF6B4F3A), Color(0xFF4A3527), Color(0xFF5C4331)],
+          const [0, 0.55, 1],
+        ),
+    );
   final grain = Paint()..strokeWidth = 2;
   final random = math.Random(7);
   for (var i = 0; i < 160; i++) {
@@ -690,20 +689,21 @@ Future<Uint8List> renderPaperPhoto(PaperPhoto photo) async {
     TextAlign align = TextAlign.left,
     double maxWidth = paperWidth - 180,
   }) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: value,
-        style: TextStyle(
-          fontSize: size,
-          fontWeight: weight,
-          color: color,
-          fontFamily: 'Courier',
+    TextPainter(
+        text: TextSpan(
+          text: value,
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: weight,
+            color: color,
+            fontFamily: 'Courier',
+          ),
         ),
-      ),
-      textAlign: align,
-      textDirection: TextDirection.ltr,
-    )..layout(minWidth: maxWidth, maxWidth: maxWidth);
-    painter.paint(canvas, Offset(x, y));
+        textAlign: align,
+        textDirection: TextDirection.ltr,
+      )
+      ..layout(minWidth: maxWidth, maxWidth: maxWidth)
+      ..paint(canvas, Offset(x, y));
   }
 
   const left = -paperWidth / 2 + 90;

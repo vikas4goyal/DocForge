@@ -11,9 +11,9 @@ import 'package:doc_scanly/features/document_library/presentation/cubit/document
 import 'package:doc_scanly/features/document_library/presentation/cubit/document_list_state.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/library_dialogs.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows a document's metadata and lifecycle actions.
 class DocumentDetailScreen extends StatefulWidget {

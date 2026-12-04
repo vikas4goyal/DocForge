@@ -13,9 +13,9 @@ library;
 import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/features/app_settings/domain/app_settings.dart';
 import 'package:doc_scanly/features/app_settings/presentation/settings_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/app_boot.dart';
 import '../support/robots/app_robots.dart';

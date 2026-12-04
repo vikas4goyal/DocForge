@@ -8,8 +8,8 @@ import 'package:doc_scanly/features/document_import/presentation/cubit/import_cu
 import 'package:doc_scanly/features/document_import/presentation/cubit/import_state.dart';
 import 'package:doc_scanly/features/document_import/presentation/import_keys.dart';
 import 'package:doc_scanly/features/document_import/presentation/widgets/import_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The import sources and everything that can happen after one is chosen.
 ///

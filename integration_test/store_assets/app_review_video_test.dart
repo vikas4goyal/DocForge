@@ -21,13 +21,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:doc_scanly/features/document_library/presentation/library_dashboard_keys.dart';
+import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/enhance_keys.dart';
 import 'package:doc_scanly/features/onboarding/presentation/onboarding_keys.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/pdf_edit_keys.dart';
-import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/app_boot.dart';
 import '../support/robots/app_robots.dart';
