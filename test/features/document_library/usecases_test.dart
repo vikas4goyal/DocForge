@@ -1,4 +1,5 @@
 import 'package:doc_scanly/core/contracts/models/ids.dart';
+import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/previews/fixtures/fixtures.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
@@ -213,6 +214,37 @@ void main() {
         ).toFolder(sampleDocument.id, sampleDocument.libraryPath.folders);
 
         expect(moved.valueOrNull, sampleDocument);
+        expect(store.files, before);
+      },
+    );
+
+    test(
+      'an in-place document gets the destination folder assignment',
+      () async {
+        final destination = sampleFolder.copyWith(relativePath: 'Filed');
+        folders.folders[destination.id] = destination;
+        store.folderPaths.add('Filed');
+        final unassigned = sampleDocument.copyWith(
+          libraryPath: LibraryPath.inFolder(const [
+            'Filed',
+          ], sampleDocument.fileName),
+        );
+        documents.documents[sampleDocument.id] = unassigned;
+        final before = Map.of(store.files);
+
+        final moved = await MoveDocument(
+          documents,
+          clock,
+          store,
+          folders,
+        ).toFolder(sampleDocument.id, const ['Filed']);
+
+        expect(moved.valueOrNull?.folderId, destination.id);
+        expect(moved.valueOrNull?.relativePath, unassigned.relativePath);
+        expect(
+          documents.documents[sampleDocument.id]!.folderId,
+          destination.id,
+        );
         expect(store.files, before);
       },
     );

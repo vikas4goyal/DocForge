@@ -53,15 +53,65 @@ void main() {
       );
     });
 
-    test('leaves an unknown revision unknown when the size is unchanged', () {
+    test('leaves an unknown revision unknown while the mtime matches '
+        'its first scan', () {
       expect(
         cloudContentRevision(
           sampleDocument,
           sizeBytes: sampleDocument.sizeInBytes,
-          modifiedAt: DateTime.utc(2030),
+          modifiedAt: sampleDocument.createdAt.add(const Duration(seconds: 1)),
           now: now,
         ),
         isNull,
+      );
+    });
+
+    test('advances an unknown revision for a same-size edit clearly after '
+        'creation', () {
+      final edited = DateTime.utc(2030);
+      final revision = cloudContentRevision(
+        sampleDocument,
+        sizeBytes: sampleDocument.sizeInBytes,
+        modifiedAt: edited,
+        now: now,
+      );
+
+      expect(revision, edited);
+      expect(
+        sampleDocument
+            .copyWith(contentModifiedAt: revision)
+            .contentRevisionInstant,
+        isNot(sampleDocument.contentRevisionInstant),
+      );
+    });
+  });
+
+  group('revisedContentStamp', () {
+    final revision = DateTime.utc(2026, 7, 26, 10, 30, 5);
+    final document = sampleDocument.copyWith(contentModifiedAt: revision);
+
+    test('stamps the clock when it is past the current revision', () {
+      expect(
+        document.revisedContentStamp(revision.add(const Duration(minutes: 1))),
+        revision.add(const Duration(minutes: 1)),
+      );
+    });
+
+    test('moves a same-second edit to the next second', () {
+      final sameSecond = revision.add(const Duration(milliseconds: 700));
+
+      expect(
+        document.revisedContentStamp(sameSecond),
+        revision.add(const Duration(seconds: 1)),
+      );
+    });
+
+    test('never goes backwards when the clock is behind the revision', () {
+      expect(
+        document.revisedContentStamp(
+          revision.subtract(const Duration(hours: 1)),
+        ),
+        revision.add(const Duration(seconds: 1)),
       );
     });
   });

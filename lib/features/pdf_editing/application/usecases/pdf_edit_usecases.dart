@@ -275,7 +275,7 @@ abstract class PdfEditUseCase {
         updatedAt: context.clock.now(),
         // The bytes were rewritten in place, so derived thumbnails of the
         // previous revision must stop matching.
-        contentModifiedAt: Document.contentStamp(context.clock.now()),
+        contentModifiedAt: document.revisedContentStamp(context.clock.now()),
         isProtected: isProtected ?? document.isProtected,
       ),
     );

@@ -340,10 +340,38 @@ void main() {
         'Invoices',
       ];
 
-      expect((await store.listRecursive(const [])).valueOrNull, isEmpty);
+      // Only the (empty) Invoices folder: nothing from the Trash namespace.
+      expect(
+        (await store.listRecursive(
+          const [],
+        )).valueOrNull!.map((entry) => (entry.name, entry.isFolder)),
+        [('Invoices', true)],
+      );
       expect(
         (await store.list(const [])).valueOrNull!.map((entry) => entry.name),
         ['Invoices'],
+      );
+    });
+
+    test('includes empty folders at every depth, once each', () async {
+      channel.items['Documents/DocScanly/Tax/'] = [
+        const MediaStoreItem(
+          relativePath: 'Documents/DocScanly/Tax/',
+          displayName: 'Receipt.pdf',
+          sizeBytes: 10,
+          modifiedAt: null,
+        ),
+      ];
+      channel.folders['Documents/DocScanly/'] = ['Tax', 'Archive'];
+      channel.folders['Documents/DocScanly/Archive/'] = ['2025'];
+
+      final folders = (await store.listRecursive(
+        const [],
+      )).valueOrNull!.where((entry) => entry.isFolder);
+
+      expect(
+        folders.map((entry) => [...entry.folders, entry.name].join('/')),
+        unorderedEquals(['Tax', 'Archive', 'Archive/2025']),
       );
     });
   });

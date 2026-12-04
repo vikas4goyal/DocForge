@@ -17,10 +17,12 @@ abstract final class LibraryKeys {
 
   /// A folder row in the destination picker.
   ///
-  /// [pathToken] is `MoveDestination.pathToken`: segments joined with `__`,
+  /// [pathToken] is `MoveDestination.pathToken`: segments joined with `/`,
   /// so two folders sharing a name under different parents stay distinct.
+  /// The `folder_` prefix keeps a folder named `root` apart from
+  /// [moveDestinationRoot].
   static Key moveDestination(String pathToken) =>
-      Key('library_move_destination_$pathToken');
+      Key('library_move_destination_folder_$pathToken');
 
   /// Confirms the chosen destination.
   static const moveDestinationConfirm = Key('library_move_destination_confirm');

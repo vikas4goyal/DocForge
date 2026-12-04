@@ -130,7 +130,8 @@ class MoveDocument {
   /// directories, and one created from the file browser has no record. The
   /// document's folder assignment follows the destination's record when it
   /// has one, and is cleared otherwise. A document already at the destination
-  /// succeeds without touching storage. Fails as [call] does.
+  /// succeeds without touching storage; only its folder assignment is
+  /// corrected when it does not match. Fails as [call] does.
   Future<Result<Document>> toFolder(
     DocumentId id,
     List<String> destinationFolders,
@@ -140,9 +141,6 @@ class MoveDocument {
       return Result<Document>.failure(failure);
     }
     final document = found.valueOrNull!;
-    if (_sameFolders(document.libraryPath.folders, destinationFolders)) {
-      return Result<Document>.success(document);
-    }
     FolderId? folderId;
     final folderRepository = _folders;
     if (folderRepository != null && destinationFolders.isNotEmpty) {
@@ -153,6 +151,13 @@ class MoveDocument {
         return Result<Document>.failure(failure);
       }
       folderId = record.valueOrNull?.id;
+    }
+    // Already in place: storage is left alone, but a missing or stale folder
+    // assignment is still corrected, so a mixed selection gathered here ends
+    // up with every document assigned to the same folder.
+    if (_sameFolders(document.libraryPath.folders, destinationFolders) &&
+        (folderRepository == null || document.folderId == folderId)) {
+      return Result<Document>.success(document);
     }
     return _move(document, destinationFolders, folderId);
   }

@@ -229,7 +229,10 @@ class MoveLibraryFolder {
   /// [FolderMoveRefusal.issue]) before anything is touched; with the store's
   /// failure when listing the destination or moving fails — after asking
   /// [_repairIndex] to re-read the library, so the index matches whatever the
-  /// platform actually did. No file is ever deleted by this operation.
+  /// platform actually did; and with the repository's failure when the files
+  /// moved but a document or folder record could not be re-pointed (again
+  /// after a repair), so the caller never hears success while a record still
+  /// names the old location. No file is ever deleted by this operation.
   Future<Result<List<String>>> call(
     List<String> source,
     List<String> destinationParent,
@@ -269,8 +272,16 @@ class MoveLibraryFolder {
     }
 
     final target = [...destinationParent, source.last];
-    await _repathDocuments(source, target);
-    await _repathFolders(source, target);
+    final documents = await _repathDocuments(source, target);
+    final folders = documents.isSuccess
+        ? await _repathFolders(source, target)
+        : documents;
+    if (folders case Failed(:final failure)) {
+      // The files are already at the destination; re-reading the library is
+      // what re-points any document record this step could not save.
+      await _repairIndex?.call();
+      return Result<List<String>>.failure(failure);
+    }
     return Result<List<String>>.success(List.unmodifiable(target));
   }
 
@@ -278,14 +289,19 @@ class MoveLibraryFolder {
   ///
   /// Only the location changes: the record keeps its identity, its folder
   /// assignment and its content revision, which is what keeps the document's
-  /// cached thumbnail valid.
-  Future<void> _repathDocuments(
+  /// cached thumbnail valid. A failed save does not stop the others, so as
+  /// many records as possible follow the files; the first failure is returned.
+  Future<Result<void>> _repathDocuments(
     List<String> source,
     List<String> target,
   ) async {
+    Failure? firstFailure;
     for (final filter in const [DocumentFilter.all, DocumentFilter.archived]) {
       final indexed = await _documents.query(filter: filter);
-      for (final document in indexed.valueOrNull ?? const <Document>[]) {
+      if (indexed case Failed(:final failure)) {
+        return Result<void>.failure(failure);
+      }
+      for (final document in indexed.valueOrNull!) {
         final folders = document.libraryPath.folders;
         if (!FolderMoveRules.isAtOrBelow(folders, source)) continue;
 
@@ -299,7 +315,7 @@ class MoveLibraryFolder {
         // The iCloud byte path usually mirrors the library path; when it did,
         // keep it in step so a download reads the file where it now is.
         final cloudPath = document.cloudRelativePath;
-        await _documents.save(
+        final saved = await _documents.save(
           document.copyWith(
             libraryPath: moved,
             cloudRelativePath: cloudPath == document.relativePath
@@ -307,20 +323,33 @@ class MoveLibraryFolder {
                 : cloudPath,
           ),
         );
+        if (saved case Failed(:final failure)) firstFailure ??= failure;
       }
     }
+    return firstFailure == null
+        ? const Result<void>.success(null)
+        : Result<void>.failure(firstFailure);
   }
 
   /// Re-points the moved folder's record and every descendant folder record.
-  Future<void> _repathFolders(List<String> source, List<String> target) async {
+  ///
+  /// A failed save does not stop the others; the first failure is returned.
+  Future<Result<void>> _repathFolders(
+    List<String> source,
+    List<String> target,
+  ) async {
     final all = await _folders.all();
-    for (final folder in all.valueOrNull ?? const <Folder>[]) {
+    if (all case Failed(:final failure)) {
+      return Result<void>.failure(failure);
+    }
+    Failure? firstFailure;
+    for (final folder in all.valueOrNull!) {
       final relative = folder.relativePath.trim();
       if (relative.isEmpty) continue;
       final segments = relative.split('/');
       if (!FolderMoveRules.isAtOrBelow(segments, source)) continue;
 
-      await _folders.save(
+      final saved = await _folders.save(
         folder.copyWith(
           relativePath: [
             ...target,
@@ -328,6 +357,10 @@ class MoveLibraryFolder {
           ].join('/'),
         ),
       );
+      if (saved case Failed(:final failure)) firstFailure ??= failure;
     }
+    return firstFailure == null
+        ? const Result<void>.success(null)
+        : Result<void>.failure(firstFailure);
   }
 }

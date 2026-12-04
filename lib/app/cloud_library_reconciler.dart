@@ -387,8 +387,11 @@ class ReconcileCloudLibrary {
 /// slightly before it — that must not read as a second, external edit and
 /// throw away a thumbnail rendered from the very same bytes.
 ///
-/// A record without a revision keeps none unless its size changed, so an
-/// upgrade does not invalidate every thumbnail on the first scan.
+/// A record without a revision is measured against the instant its
+/// fingerprint falls back to ([Document.contentRevisionInstant], its creation
+/// time) with the same tolerance: a same-size replacement made clearly after
+/// it advances the revision, while a file whose mtime still matches its first
+/// scan keeps none, so an upgrade does not invalidate every thumbnail.
 DateTime? cloudContentRevision(
   Document existing, {
   required int sizeBytes,
@@ -400,6 +403,7 @@ DateTime? cloudContentRevision(
   if (existing.sizeInBytes != sizeBytes) return reported;
 
   final recorded = existing.contentModifiedAt;
-  if (recorded == null || modifiedAt == null) return recorded;
-  return reported.isAfter(recorded.add(tolerance)) ? reported : recorded;
+  if (modifiedAt == null) return recorded;
+  final baseline = recorded ?? existing.contentRevisionInstant;
+  return reported.isAfter(baseline.add(tolerance)) ? reported : recorded;
 }

@@ -132,6 +132,18 @@ abstract class Document with _$Document {
       isUtc: true,
     );
   }
+
+  /// The [contentModifiedAt] for bytes this application just rewrote in place.
+  ///
+  /// [contentStamp] of [now], but always at least one second after the
+  /// current [contentRevisionInstant]: because stamps are whole seconds, an
+  /// edit landing in the same second as the previous revision would otherwise
+  /// keep its fingerprint, and the cache would keep serving the old preview.
+  DateTime revisedContentStamp(DateTime now) {
+    final stamped = contentStamp(now);
+    final next = contentRevisionInstant.add(const Duration(seconds: 1));
+    return stamped.isAfter(contentRevisionInstant) ? stamped : next;
+  }
 }
 
 /// Availability of a document's authoritative PDF bytes on this device.

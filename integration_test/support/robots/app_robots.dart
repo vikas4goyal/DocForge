@@ -239,7 +239,7 @@ class DashboardRobot extends Robot {
       ]);
       final row = folders.isEmpty
           ? LibraryKeys.moveDestinationRoot
-          : LibraryKeys.moveDestination(folders.join('__'));
+          : LibraryKeys.moveDestination(folders.join('/'));
       await tester.ensureVisible(find.byKey(row));
       await tap(row);
       await tap(LibraryKeys.moveDestinationConfirm);

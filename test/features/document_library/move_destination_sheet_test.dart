@@ -7,6 +7,7 @@ import 'package:doc_scanly/features/document_library/domain/move_destination.dar
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/library_move_destination_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _destinations = [
@@ -82,6 +83,33 @@ void main() {
     await tester.pump();
     expect(confirm().onPressed, isNotNull);
     expect(find.text('Move to Archive'), findsOneWidget);
+  });
+
+  testWidgets('a screen reader can choose an eligible row, not a refused one', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await open(tester, () async => const Result.success(_destinations));
+
+    FilledButton confirm() => tester.widget<FilledButton>(
+      find.byKey(LibraryKeys.moveDestinationConfirm),
+    );
+    SemanticsNode row(String path) =>
+        tester.getSemantics(find.byKey(LibraryKeys.moveDestination(path)));
+
+    expect(
+      row('Archive').getSemanticsData().hasAction(SemanticsAction.tap),
+      isTrue,
+    );
+    expect(
+      row('Tax').getSemanticsData().hasAction(SemanticsAction.tap),
+      isFalse,
+    );
+
+    tester.semantics.tap(find.semantics.byLabel(RegExp('Archive')));
+    await tester.pump();
+    expect(confirm().onPressed, isNotNull);
+    semantics.dispose();
   });
 
   testWidgets('returns the chosen folder segments', (tester) async {

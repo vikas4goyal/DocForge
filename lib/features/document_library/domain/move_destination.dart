@@ -33,7 +33,10 @@ abstract class MoveDestination with _$MoveDestination {
 
   /// A stable token for widget keys, unique per destination.
   ///
-  /// Segment-joined because two folders may share a name under different
-  /// parents; the root is `root`.
-  String get pathToken => isRoot ? 'root' : folders.join('__');
+  /// The full path, joined with `/`: two folders may share a name under
+  /// different parents, and `/` can never appear inside a folder name, so no
+  /// two folders share a token. The root row is keyed separately
+  /// (`LibraryKeys.moveDestinationRoot`), and folder keys carry a `folder_`
+  /// prefix, so a folder named `root` cannot collide with it either.
+  String get pathToken => folders.join('/');
 }

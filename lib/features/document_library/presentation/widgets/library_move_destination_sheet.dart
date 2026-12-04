@@ -209,6 +209,9 @@ class _Row extends StatelessWidget {
       selected: selected,
       enabled: destination.isEligible,
       button: true,
+      // Excluding the tile's own semantics drops its tap action too, so the
+      // row re-exposes it here; a refused row stays without one.
+      onTap: destination.isEligible ? () => onChoose(destination) : null,
       excludeSemantics: true,
       child: ListTile(
         key: destination.isRoot

@@ -47,6 +47,7 @@ The subject is a personal document scanner and library. Its audience is people f
 - These feed `ColorScheme.fromSeed(seedColor: accent, dynamicSchemeVariant: DynamicSchemeVariant.fidelity, …)`. The surface and on-surface roles are overridden to the exact values above (`surface = paper`, `surfaceContainer* = mist` tonal steps, `primary = accent`). That way Material components inherit the allocation automatically.
 - `fidelity` keeps the brand indigo recognisable instead of the pastel `tonalSpot` default.
 - High contrast is `contrastLevel: 1.0` plus overrides that darken `slate` (light) or lighten it (dark) to reach 7:1. It is selected when `MediaQuery.highContrastOf(context)` is true.
+  - The accent pair is raised too, not only `slate`: light `accent #26338A` on `onAccent #FFFFFF`, and dark `accent #D3D8FF` on `onAccent #0A0F33`. Both are above 7:1, up from about 6.9:1 for the default light pair. The default-theme values are unchanged.
 - The values in `app_palette.dart` are the *only* colour literals in `lib/` (apart from preview fixtures).
 
 **Type.** The platform default family (Roboto / SF Pro) uses the Material 3 2021 scale, re-mapped to five product roles in `AppTypography`:

@@ -108,6 +108,45 @@ void main() {
     },
   );
 
+  test(
+    'a failed index read after a partial move keeps Try again usable',
+    () async {
+      store.files['Tax/Second.pdf'] = 'other';
+      final move = MoveDocument(
+        documents,
+        FixedClock(DateTime.utc(2026, 5)),
+        store,
+        folders,
+      );
+      final cubit = build(
+        bulkMove: BulkMoveDocuments((id, destination) async {
+          final moved = await move.toFolder(id, destination);
+          // The refresh that follows the bulk move cannot read the index.
+          if (id == second.id) documents.failure = const Failure.storage();
+          return moved;
+        }),
+      );
+      await cubit.load();
+      cubit
+        ..enterSelection()
+        ..selectAll();
+
+      await cubit.moveSelected(const ['Tax']);
+
+      expect(cubit.state.bulkStatus, DashboardBulkStatus.partialFailure);
+      expect(cubit.state.selectionMode, isTrue);
+      expect(cubit.state.selectedDocumentIds, [second.id]);
+
+      documents.failure = null;
+      store.files.remove('Tax/Second.pdf');
+      await cubit.retrySelected();
+
+      expect(cubit.state.bulkStatus, DashboardBulkStatus.idle);
+      expect(store.files['Tax/Second.pdf'], 'pdf');
+      await cubit.close();
+    },
+  );
+
   test('a repeated move submit is ignored while one is working', () async {
     final gate = Completer<Result<Document>>();
     var calls = 0;
@@ -167,6 +206,27 @@ void main() {
       );
       await cubit.close();
     });
+
+    test(
+      'a failed move reloads so the view shows the repaired index',
+      () async {
+        final cubit = build();
+        await cubit.load();
+        // Something outside the dashboard changed the tree meanwhile; only a
+        // reload would show it.
+        store.folderPaths.add('Inbox');
+        store.failures['moveFolder'] = const Failure.storage();
+
+        final result = await cubit.moveFolderPath(
+          const ['Tax'],
+          const ['Archive'],
+        );
+
+        expect(result.failureOrNull, isA<StorageFailure>());
+        expect(cubit.state.folders.map((f) => f.name), contains('Inbox'));
+        await cubit.close();
+      },
+    );
 
     test('a cycle is refused and disabled in the picker', () async {
       store.folderPaths.add('Tax/2026');

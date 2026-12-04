@@ -247,6 +247,11 @@ class DashboardCubit extends Cubit<DashboardState> {
   ///
   /// Returns the use case's result so the screen can report a refusal or a
   /// failure; `Failure.unexpected` when moving is not wired.
+  ///
+  /// Reloads after a success and after any failure other than a refusal: a
+  /// move that failed part-way has had its index repaired, and the view must
+  /// show that repaired state rather than the pre-move one. A refusal touched
+  /// nothing, so there is nothing to re-read.
   Future<Result<List<String>>> moveFolderPath(
     List<String> path,
     List<String> destinationParent,
@@ -256,7 +261,8 @@ class DashboardCubit extends Cubit<DashboardState> {
       return const Result<List<String>>.failure(Failure.unexpected());
     }
     final result = await useCase(path, destinationParent);
-    if (result.isSuccess && !isClosed) await load();
+    final refused = result.failureOrNull is ValidationFailure;
+    if (!refused && !isClosed) await load();
     return result;
   }
 
@@ -265,12 +271,25 @@ class DashboardCubit extends Cubit<DashboardState> {
   /// A move changes folder counts and, when searching, document paths, so the
   /// view is re-read — but the reload's ordinary reset of the bulk outcome
   /// would hide which documents failed and why.
+  ///
+  /// The failed documents are re-selected from the outcome itself rather than
+  /// from what the reload kept: a reload whose index read failed shows no
+  /// documents and so keeps no selection, and Try again would then have
+  /// nothing to retry.
   Future<void> _refreshKeepingOutcome() async {
     final outcome = state.bulkOutcome;
     final status = state.bulkStatus;
     await load();
     if (isClosed || outcome == null) return;
-    emit(state.copyWith(bulkOutcome: outcome, bulkStatus: status));
+    final failedIds = [for (final item in outcome.failed) item.documentId];
+    emit(
+      state.copyWith(
+        bulkOutcome: outcome,
+        bulkStatus: status,
+        selectionMode: failedIds.isNotEmpty,
+        selectedDocumentIds: failedIds,
+      ),
+    );
   }
 
   /// Moves selected documents to Trash after the UI's reviewed confirmation.

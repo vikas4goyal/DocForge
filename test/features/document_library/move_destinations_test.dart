@@ -3,6 +3,7 @@ import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_sto
 import 'package:doc_scanly/features/document_library/application/usecases/document_queries.dart';
 import 'package:doc_scanly/features/document_library/domain/folder_move_rules.dart';
 import 'package:doc_scanly/features/document_library/domain/move_destination.dart';
+import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -86,11 +87,26 @@ void main() {
     });
   });
 
-  test('path tokens are unique and the root is named', () async {
+  test('path tokens are unique and the root comes first', () async {
     final result = (await load.forFolder(const ['archive'])).valueOrNull!;
     final tokens = result.map((d) => d.pathToken).toList();
 
-    expect(tokens.first, 'root');
+    expect(result.first.isRoot, isTrue);
     expect(tokens.toSet(), hasLength(tokens.length));
+  });
+
+  test('keys stay unique for a folder named root and names with __', () {
+    const root = MoveDestination(folders: []);
+    const named = MoveDestination(folders: ['root']);
+    const joined = MoveDestination(folders: ['a__b']);
+    const nested = MoveDestination(folders: ['a', 'b']);
+    final keys = {
+      LibraryKeys.moveDestinationRoot,
+      for (final destination in [named, joined, nested])
+        LibraryKeys.moveDestination(destination.pathToken),
+    };
+
+    expect(root.isRoot, isTrue);
+    expect(keys, hasLength(4));
   });
 }

@@ -403,7 +403,7 @@ class SaveCompressedPdf {
       final updated = source.copyWith(
         updatedAt: _clock.now().toUtc(),
         // Compressed in place: a new content revision.
-        contentModifiedAt: Document.contentStamp(_clock.now()),
+        contentModifiedAt: source.revisedContentStamp(_clock.now()),
         sizeInBytes: candidate.exactBytes,
       );
       final saved = await _documents.updateMetadata(updated);

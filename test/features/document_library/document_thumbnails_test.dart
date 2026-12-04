@@ -109,6 +109,27 @@ void main() {
       expect(failures, 0);
       expect(cache.swept, unorderedEquals([sampleDocument.id, archived.id]));
     });
+
+    test('sweeps against the revision saved after the listing', () async {
+      final edited = sampleDocument.copyWith(
+        contentModifiedAt: DateTime.utc(2030),
+      );
+      final documents = _StaleListing([sampleDocument])
+        ..documents[sampleDocument.id] = edited;
+
+      await SweepStaleThumbnails(documents, cache)();
+
+      expect(cache.sweptRevisions, [edited.contentRevisionInstant]);
+    });
+
+    test('skips a document that vanished after the listing', () async {
+      final documents = _StaleListing([sampleDocument]);
+
+      final failures = await SweepStaleThumbnails(documents, cache)();
+
+      expect(failures, 0);
+      expect(cache.swept, isEmpty);
+    });
   });
 
   group('unified page preview', () {
@@ -209,9 +230,15 @@ class _ThumbnailCache implements DocumentThumbnailCache {
 
   final List<DocumentId> swept = [];
 
+  /// The revisions each sweep was measured against, in order.
+  final List<DateTime> sweptRevisions = [];
+
   @override
   Future<int> sweepStale(Iterable<Document> documents) async {
     swept.addAll(documents.map((document) => document.id));
+    sweptRevisions.addAll(
+      documents.map((document) => document.contentRevisionInstant),
+    );
     return 0;
   }
 
@@ -240,4 +267,22 @@ class _DocumentFiles implements DocumentFileResolver {
     released.add(document.id);
     return const Result<void>.success(null);
   }
+}
+
+/// A repository whose listing is a snapshot taken before later saves.
+class _StaleListing extends FakeDocumentRepository {
+  _StaleListing(this._snapshot);
+
+  final List<Document> _snapshot;
+
+  @override
+  Future<Result<List<Document>>> query({
+    DocumentFilter filter = DocumentFilter.all,
+    DocumentSort sort = DocumentSort.modifiedDescending,
+    FolderId? folderId,
+    int? limit,
+    int offset = 0,
+  }) async => Result<List<Document>>.success(
+    filter == DocumentFilter.all ? _snapshot : const [],
+  );
 }

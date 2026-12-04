@@ -1,6 +1,7 @@
 /// Tier 2 — the compact dashboard over its real Cubit and storage boundaries.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -297,8 +298,10 @@ void main() {
       addTearDown(() => directory.deleteSync(recursive: true));
       final cache = DerivedThumbnailCache(
         cacheDirectory: directory,
+        // A real (1×1) PNG, so the cached file decodes: a fallback-only
+        // thumbnail must not be able to pass this test.
         render: (_, {required pageNumber, required width, password}) async =>
-            Result<Uint8List>.success(Uint8List.fromList([1, 2, 3])),
+            Result<Uint8List>.success(_onePixelPng),
       );
       // The previous launch rendered and cached both previews.
       await tester.runAsync(() async {
@@ -314,15 +317,35 @@ void main() {
         thumbnails: DocumentThumbnailSource(load: load.call, peek: load.peek),
       );
 
-      expect(
-        find.byKey(LibraryKeys.documentThumbnail(document.id.value)),
-        findsWidgets,
+      final thumbnail = find.byKey(
+        LibraryKeys.documentThumbnail(document.id.value),
       );
+      expect(thumbnail, findsWidgets);
       expect(
         find.byKey(LibraryKeys.documentThumbnailLoading(document.id.value)),
         findsNothing,
       );
       expect(resolver.calls, 0);
+
+      // Let the cached file decode; a broken image would switch to the
+      // placeholder icon here.
+      for (var frame = 0; frame < 10; frame++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      expect(
+        find.descendant(of: thumbnail, matching: find.byType(Image)),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(
+          of: thumbnail,
+          matching: find.byIcon(Icons.picture_as_pdf_outlined),
+        ),
+        findsNothing,
+      );
     },
   );
 }
@@ -340,3 +363,9 @@ class _CountingResolver implements DocumentFileResolver {
   Future<Result<void>> release(Document document) async =>
       const Result<void>.success(null);
 }
+
+/// A valid 1×1 transparent PNG.
+final _onePixelPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA'
+  '60e6kgAAAABJRU5ErkJggg==',
+);

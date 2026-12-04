@@ -366,6 +366,40 @@ void main() {
       expect(store.files.keys, contains('Archive/Tax/2026/Receipt.pdf'));
     });
 
+    test(
+      'a folder record that cannot be re-pointed fails the move and repairs',
+      () async {
+        final receipt = given('Tax/Receipt.pdf');
+        store.folderPaths.add('Archive');
+        record('f-tax', 'Tax');
+        folders.failure = const Failure.storage();
+
+        final result = await move()(const ['Tax'], const ['Archive']);
+
+        expect(result.failureOrNull, isA<StorageFailure>());
+        expect(repairs, 1);
+        // The files moved, and the documents followed them.
+        expect(store.files.keys, contains('Archive/Tax/Receipt.pdf'));
+        expect(
+          documents.documents[receipt.id]!.relativePath,
+          'Archive/Tax/Receipt.pdf',
+        );
+      },
+    );
+
+    test('an unreadable index after the move fails it and repairs', () async {
+      given('Tax/Receipt.pdf');
+      store.folderPaths.add('Archive');
+      record('f-tax', 'Tax');
+      documents.failure = const Failure.storage();
+
+      final result = await move()(const ['Tax'], const ['Archive']);
+
+      expect(result.failureOrNull, isA<StorageFailure>());
+      expect(repairs, 1);
+      expect(store.files.keys, contains('Archive/Tax/Receipt.pdf'));
+    });
+
     test('moves a nested folder to the library root', () async {
       final document = given('Archive/Tax/Receipt.pdf');
 

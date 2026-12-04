@@ -94,7 +94,19 @@ class SweepStaleThumbnails {
       final indexed = await _documents.query(filter: filter);
       final documents = indexed.valueOrNull;
       if (documents == null) return -1;
-      failures += await _cache.sweepStale(documents);
+      for (final listed in documents) {
+        // Re-read just before deleting: an edit saved after the query would
+        // otherwise make its freshly rendered thumbnail look stale against
+        // the listing's older revision, and the sweep would remove it.
+        final current = await _documents.findById(listed.id);
+        final document = current.valueOrNull;
+        if (document == null) {
+          // Gone or unreadable since the listing; purge or the next sweep
+          // handles it, and deleting against the old revision is never safe.
+          continue;
+        }
+        failures += await _cache.sweepStale([document]);
+      }
     }
     return failures;
   }
