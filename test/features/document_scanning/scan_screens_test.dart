@@ -484,7 +484,14 @@ void main() {
           final accentIcons = find
               .descendant(of: screen, matching: find.byType(Icon))
               .evaluate()
-              .where((element) => IconTheme.of(element).color == accent);
+              // An explicit colour overrides the inherited one, so both forms
+              // are checked.
+              .where(
+                (element) =>
+                    ((element.widget as Icon).color ??
+                        IconTheme.of(element).color) ==
+                    accent,
+              );
           expect(accentIcons, isEmpty);
         },
       );

@@ -86,6 +86,22 @@ void main() {
     expect(find.textContaining('30 days'), findsOneWidget);
   });
 
+  testWidgets('the list keeps clear of an edge-to-edge bottom inset', (
+    tester,
+  ) async {
+    seed();
+    tester.view.padding = const FakeViewPadding(bottom: 48);
+    addTearDown(tester.view.resetPadding);
+    await pump(tester);
+
+    final list = tester.widget<ListView>(find.byType(ListView));
+    expect((list.padding! as EdgeInsets).bottom, greaterThanOrEqualTo(48 / 3));
+    expect(
+      (list.padding! as EdgeInsets).bottom,
+      greaterThan((list.padding! as EdgeInsets).top),
+    );
+  });
+
   testWidgets('permanent deletion requires explicit confirmation', (
     tester,
   ) async {

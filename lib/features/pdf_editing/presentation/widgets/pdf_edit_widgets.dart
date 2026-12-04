@@ -204,23 +204,29 @@ class WatermarkPreview extends StatelessWidget {
                     angle: -0.4,
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: spacing.s),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: tokens.paper,
-                          borderRadius: tokens.radii.pillRadius,
-                        ),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: spacing.m,
-                            vertical: spacing.xs,
+                      // The preview must show the whole watermark: a long
+                      // label scales down to the sheet, a short one keeps
+                      // its full size.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: tokens.paper,
+                            borderRadius: tokens.radii.pillRadius,
                           ),
-                          child: Text(
-                            text.trim().isEmpty ? 'DRAFT' : text.trim(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              color: tokens.ink,
-                              fontWeight: FontWeight.bold,
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: spacing.m,
+                              vertical: spacing.xs,
+                            ),
+                            child: Text(
+                              text.trim().isEmpty ? 'DRAFT' : text.trim(),
+                              maxLines: 1,
+                              softWrap: false,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                color: tokens.ink,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ),

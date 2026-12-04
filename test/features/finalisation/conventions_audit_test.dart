@@ -124,7 +124,9 @@ void main() {
           // by its keyword rather than by a parenthesis.
           if (!staticMutable.hasMatch(line)) continue;
           if (line.contains('(')) continue;
-          if (RegExp(r'\sget\s').hasMatch(line)) continue;
+          // Only the declaration counts: `get` inside a value (a string, an
+          // initialiser) must not excuse a mutable field.
+          if (_declaresStaticGetter(line)) continue;
 
           offenders.add('${file.path}: ${line.trim()}');
         }
@@ -385,4 +387,18 @@ void main() {
       expect(offenders, isEmpty, reason: 'no library doc: $offenders');
     });
   });
+
+  test('only a getter declaration excuses a static line', () {
+    expect(_declaresStaticGetter('  static AppTokens get light =>'), isTrue);
+    expect(
+      _declaresStaticGetter("  static String message = 'please get the file';"),
+      isFalse,
+    );
+    expect(_declaresStaticGetter('  static int getCount = 0;'), isFalse);
+  });
 }
+
+/// Whether [line] declares a static getter, judged by the declaration only:
+/// `get` inside a value (a string, an initialiser) does not count.
+bool _declaresStaticGetter(String line) =>
+    RegExp(r'^\s+static\s+[\w<>?,\s]*?\bget\s+\w').hasMatch(line);

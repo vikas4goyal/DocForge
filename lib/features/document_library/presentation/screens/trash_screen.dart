@@ -62,7 +62,15 @@ class TrashScreen extends StatelessWidget {
               message: 'Items moved to Trash stay recoverable for 30 days.',
             ),
             TrashStatus.ready => ListView.builder(
-              padding: EdgeInsets.symmetric(vertical: context.tokens.spacing.s),
+              // Token spacing plus the bottom system inset: setting padding
+              // replaces ListView's own safe-area padding, and this screen
+              // has no bar below it to absorb an edge-to-edge inset.
+              padding: EdgeInsets.only(
+                top: context.tokens.spacing.s,
+                bottom:
+                    context.tokens.spacing.s +
+                    MediaQuery.paddingOf(context).bottom,
+              ),
               itemCount: state.entries.length,
               itemBuilder: (context, index) {
                 final entry = state.entries[index];
