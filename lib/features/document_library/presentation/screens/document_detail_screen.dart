@@ -5,6 +5,8 @@ import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/document_detail_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/document_detail_state.dart';
@@ -80,7 +82,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               state.document?.title ?? 'Document',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleMedium,
+              style: AppTypography.sectionTitle(context),
             ),
           ),
         ),
@@ -260,10 +262,14 @@ class _Body extends StatelessWidget {
     final document = state.document;
     if (document == null) return const SizedBox.shrink();
 
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
+    final gutter = tokens.spacing.gutterFor(MediaQuery.sizeOf(context).width);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: gutter,
+        vertical: tokens.spacing.l,
+      ),
       children: [
         if (state.isWorking) const LinearProgressIndicator(),
         Semantics(
@@ -273,52 +279,71 @@ class _Body extends StatelessWidget {
             document.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium,
+            style: AppTypography.screenTitle(context),
           ),
         ),
-        const SizedBox(height: 16),
-        _MetadataRow(
-          label: 'Pages',
-          value: DisplayFormatting.pageCount(document.pageCount),
-        ),
-        _MetadataRow(
-          label: 'Size',
-          value: DisplayFormatting.fileSize(document.sizeInBytes),
-        ),
-        _MetadataRow(
-          label: 'Created',
-          value: DisplayFormatting.dateTime(document.createdAt),
-        ),
-        _MetadataRow(
-          label: 'Modified',
-          value: DisplayFormatting.dateTime(document.updatedAt),
-        ),
-        if (document.isArchived)
-          const _MetadataRow(label: 'Status', value: 'Archived'),
-        if (document.contentAvailability != DocumentContentAvailability.local)
-          _MetadataRow(
-            key: LibraryKeys.documentCloudStatus(document.id.value),
-            label: 'iCloud',
-            value: switch (document.contentAvailability) {
-              DocumentContentAvailability.remote =>
-                'Stored in iCloud — downloads when opened',
-              DocumentContentAvailability.downloading => 'Downloading…',
-              DocumentContentAvailability.available =>
-                'Available on this device',
-              DocumentContentAvailability.failed =>
-                'Download failed — open to retry',
-              DocumentContentAvailability.local => 'Not used',
-            },
+        SizedBox(height: tokens.spacing.l),
+        // The facts about the file, grouped on one mist container.
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: tokens.mist,
+            borderRadius: tokens.radii.containerRadius,
           ),
-        if (document.contentAvailability ==
-            DocumentContentAvailability.downloading)
-          Semantics(
-            label: 'Downloading ${document.title} from iCloud',
-            child: LinearProgressIndicator(
-              key: LibraryKeys.documentCloudDownload(document.id.value),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: tokens.spacing.l,
+              vertical: tokens.spacing.m,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _MetadataRow(
+                  label: 'Pages',
+                  value: DisplayFormatting.pageCount(document.pageCount),
+                ),
+                _MetadataRow(
+                  label: 'Size',
+                  value: DisplayFormatting.fileSize(document.sizeInBytes),
+                ),
+                _MetadataRow(
+                  label: 'Created',
+                  value: DisplayFormatting.dateTime(document.createdAt),
+                ),
+                _MetadataRow(
+                  label: 'Modified',
+                  value: DisplayFormatting.dateTime(document.updatedAt),
+                ),
+                if (document.isArchived)
+                  const _MetadataRow(label: 'Status', value: 'Archived'),
+                if (document.contentAvailability !=
+                    DocumentContentAvailability.local)
+                  _MetadataRow(
+                    key: LibraryKeys.documentCloudStatus(document.id.value),
+                    label: 'iCloud',
+                    value: switch (document.contentAvailability) {
+                      DocumentContentAvailability.remote =>
+                        'Stored in iCloud — downloads when opened',
+                      DocumentContentAvailability.downloading => 'Downloading…',
+                      DocumentContentAvailability.available =>
+                        'Available on this device',
+                      DocumentContentAvailability.failed =>
+                        'Download failed — open to retry',
+                      DocumentContentAvailability.local => 'Not used',
+                    },
+                  ),
+                if (document.contentAvailability ==
+                    DocumentContentAvailability.downloading)
+                  Semantics(
+                    label: 'Downloading ${document.title} from iCloud',
+                    child: LinearProgressIndicator(
+                      key: LibraryKeys.documentCloudDownload(document.id.value),
+                    ),
+                  ),
+              ],
             ),
           ),
-        const SizedBox(height: 8),
+        ),
+        SizedBox(height: tokens.spacing.s),
         _FavouriteRow(isFavourite: document.isFavourite),
       ],
     );
@@ -334,10 +359,10 @@ class _MetadataRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: EdgeInsets.symmetric(vertical: tokens.spacing.xs),
       // Merged so a screen reader announces "Pages, 3" as one item rather than
       // two disconnected fragments.
       child: MergeSemantics(
@@ -348,12 +373,12 @@ class _MetadataRow extends StatelessWidget {
               width: 96,
               child: Text(
                 label,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                style: AppTypography.body(
+                  context,
+                )?.copyWith(color: tokens.slate),
               ),
             ),
-            Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
+            Expanded(child: Text(value, style: AppTypography.body(context))),
           ],
         ),
       ),
@@ -433,7 +458,7 @@ class _MovePickerDialogState extends State<_MovePickerDialog> {
                   TextButton(
                     key: LibraryKeys.documentMoveRetry,
                     onPressed: cubit.loadMoveOptions,
-                    child: const Text('Retry'),
+                    child: const Text('Try again'),
                   ),
                 ],
               ),
@@ -473,9 +498,11 @@ class _MovePickerDialogState extends State<_MovePickerDialog> {
                         ),
                       if (state.folderOptions.isEmpty &&
                           widget.currentFolderId == null)
-                        const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: Text('There is no other folder to move to.'),
+                        Padding(
+                          padding: EdgeInsets.all(context.tokens.spacing.m),
+                          child: const Text(
+                            'There is no other folder to move to.',
+                          ),
                         ),
                     ],
                   ),
@@ -548,7 +575,7 @@ class _DuplicateDialogState extends State<_DuplicateDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('Source: ${widget.source.title}'),
-                const SizedBox(height: 12),
+                SizedBox(height: context.tokens.spacing.m),
                 TextField(
                   key: LibraryKeys.documentDuplicateName,
                   controller: controller,
@@ -556,7 +583,7 @@ class _DuplicateDialogState extends State<_DuplicateDialog> {
                   decoration: const InputDecoration(labelText: 'Copy name'),
                   onChanged: cubit.updateDuplicateTitle,
                 ),
-                const SizedBox(height: 12),
+                SizedBox(height: context.tokens.spacing.m),
                 DropdownButtonFormField<String>(
                   key: LibraryKeys.documentDuplicateFolder,
                   initialValue: currentToken,
@@ -605,11 +632,11 @@ class _DuplicateDialogState extends State<_DuplicateDialog> {
                         },
                 ),
                 if (state.duplicateStatus == DuplicateStatus.failure) ...[
-                  const SizedBox(height: 8),
+                  SizedBox(height: context.tokens.spacing.s),
                   Text(state.message ?? 'The copy could not be created.'),
                 ],
                 if (submitting) ...[
-                  const SizedBox(height: 12),
+                  SizedBox(height: context.tokens.spacing.m),
                   const LinearProgressIndicator(),
                 ],
               ],

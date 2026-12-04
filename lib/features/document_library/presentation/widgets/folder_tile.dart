@@ -3,6 +3,8 @@ library;
 
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,7 +33,7 @@ class FolderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
     final hasMenu = onRename != null || onDelete != null;
 
     return Semantics(
@@ -41,16 +43,28 @@ class FolderTile extends StatelessWidget {
         child: ListTile(
           key: LibraryKeys.folderListItem(folder.id.value),
           onTap: onTap,
-          leading: Icon(
-            Icons.folder_outlined,
-            color: theme.colorScheme.primary,
+          // A folder is a container: its glyph sits on a mist r16 tile, the
+          // same shape as the folder cards on the dashboard.
+          leading: DecoratedBox(
+            decoration: BoxDecoration(
+              color: tokens.mist,
+              borderRadius: tokens.radii.containerRadius,
+            ),
+            child: Padding(
+              padding: EdgeInsets.all(tokens.spacing.s),
+              child: Icon(Icons.folder_outlined, color: tokens.slate),
+            ),
           ),
           title: Text(
             folder.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            style: AppTypography.itemTitle(context),
           ),
-          subtitle: Text(DisplayFormatting.documentCount(folder.documentCount)),
+          subtitle: Text(
+            DisplayFormatting.documentCount(folder.documentCount),
+            style: AppTypography.supporting(context),
+          ),
           trailing: hasMenu ? _FolderMenu(this) : null,
         ),
       ),

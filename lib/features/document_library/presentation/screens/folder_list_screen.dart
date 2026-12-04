@@ -4,6 +4,7 @@ library;
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/document_list_state.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/folder_cubit.dart';
@@ -37,15 +38,22 @@ class _FolderListScreenState extends State<FolderListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final status = context.select<FolderCubit, LoadStatus>(
+      (cubit) => cubit.state.status,
+    );
     return Scaffold(
       key: LibraryKeys.folderListScreen,
       appBar: AppBar(title: const Text('Folders')),
-      floatingActionButton: FloatingActionButton.extended(
-        key: LibraryKeys.folderCreateButton,
-        onPressed: () => _create(context),
-        icon: const Icon(Icons.create_new_folder_outlined),
-        label: const Text('New folder'),
-      ),
+      // The screen's one accent. While the list cannot load, Try again is the
+      // thing to do, so the create action steps aside rather than compete.
+      floatingActionButton: status == LoadStatus.failure
+          ? null
+          : FloatingActionButton.extended(
+              key: LibraryKeys.folderCreateButton,
+              onPressed: () => _create(context),
+              icon: const Icon(Icons.create_new_folder_outlined),
+              label: const Text('New folder'),
+            ),
       body: BlocConsumer<FolderCubit, FolderState>(
         listenWhen: (previous, current) =>
             previous.failure != current.failure && current.failure != null,
@@ -61,13 +69,13 @@ class _FolderListScreenState extends State<FolderListScreen> {
           LoadStatus.initial || LoadStatus.loading => const AppLoadingIndicator(
             key: LibraryKeys.folderListLoading,
           ),
-          LoadStatus.empty => AppEmptyState(
+          // No action of its own: the New folder button is already the
+          // screen's one filled action.
+          LoadStatus.empty => const AppEmptyState(
             key: LibraryKeys.folderListEmptyState,
             icon: Icons.folder_outlined,
             title: 'No folders yet',
             message: 'Folders group related documents together.',
-            actionLabel: 'New folder',
-            onAction: () => _create(context),
           ),
           LoadStatus.failure => AppErrorView(
             key: LibraryKeys.folderListErrorView,
@@ -76,6 +84,7 @@ class _FolderListScreenState extends State<FolderListScreen> {
             onRetry: () => context.read<FolderCubit>().load(),
           ),
           LoadStatus.ready => ListView.builder(
+            padding: EdgeInsets.symmetric(vertical: context.tokens.spacing.s),
             itemCount: state.folders.length,
             itemBuilder: (context, index) {
               final folder = state.folders[index];

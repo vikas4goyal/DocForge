@@ -95,3 +95,12 @@ Widget sectionHeaderLongTitle() => AppSectionHeader(
   brightness: Brightness.dark,
 )
 Widget sectionHeaderDark() => const AppSectionHeader(title: 'Recent');
+
+/// A bare sheet with nothing on it yet.
+@Preview(
+  name: 'PaperSheet — empty',
+  group: 'Core / Paper',
+  theme: appPreviewTheme,
+  wrapper: previewSurface,
+)
+Widget paperSheetEmpty() => const PaperSheet(width: 90, height: 120);

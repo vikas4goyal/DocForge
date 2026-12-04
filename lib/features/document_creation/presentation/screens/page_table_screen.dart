@@ -3,6 +3,7 @@ library;
 
 import 'package:doc_scanly/core/contracts/models/page_draft.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_creation/domain/creation_session.dart';
 import 'package:doc_scanly/features/document_creation/presentation/creation_keys.dart';
@@ -87,33 +88,40 @@ class PageTableScreen extends StatelessWidget {
             ),
           ],
         ),
-        floatingActionButton: FloatingActionButton.extended(
-          key: CreationKeys.addPageButton,
-          onPressed: state.isAddingPage ? null : actions.onAddPage,
-          icon: const Icon(Icons.add_a_photo_outlined),
-          label: const Text('Add page'),
-        ),
+        // "Add page" is the screen's one accent action, in every state but
+        // the error view, whose "Try again" is that same action.
+        floatingActionButton: _showsError(state)
+            ? null
+            : FloatingActionButton.extended(
+                key: CreationKeys.addPageButton,
+                onPressed: state.isAddingPage ? null : actions.onAddPage,
+                icon: const Icon(Icons.add_a_photo_outlined),
+                label: const Text('Add page'),
+              ),
         body: switch (state.status) {
-          PageTableStatus.failure when state.failure != null => AppErrorView(
+          _ when _showsError(state) => AppErrorView(
             key: CreationKeys.errorView,
             failure: state.failure ?? const Failure.unexpected(),
             onRetry: actions.onAddPage,
           ),
-          _ when state.isEmpty && !state.isAddingPage => AppEmptyState(
+          _ when state.isEmpty && !state.isAddingPage => const AppEmptyState(
             key: CreationKeys.emptyState,
             icon: Icons.note_add_outlined,
             title: 'No pages yet',
             message:
                 'Add a page from the camera or your photos. '
                 'Each one is cropped and enhanced before it joins the list.',
-            actionLabel: 'Add page',
-            onAction: actions.onAddPage,
+            // No button of its own: the "Add page" action below is the call
+            // to action, and a second filled one would compete with it.
           ),
           _ => _PageList(state: state, actions: actions),
         },
       ),
     );
   }
+
+  static bool _showsError(PageTableState state) =>
+      state.status == PageTableStatus.failure && state.failure != null;
 }
 
 /// The rows, and the progress shown while one is being added.
@@ -133,21 +141,25 @@ class _PageList extends StatelessWidget {
           const LinearProgressIndicator(key: CreationKeys.loadingIndicator),
         Expanded(
           child: ResponsiveLayout(
-            compact: (context) => _rows(cubit),
+            compact: (context) => _rows(context, cubit),
             // The extra width goes to a second column of pages rather than to
             // wider rows: a page is what the user is judging, and a row twice
             // as long shows no more of it.
-            expanded: (context) => _rows(cubit, columns: 2),
+            expanded: (context) => _rows(context, cubit, columns: 2),
           ),
         ),
       ],
     );
   }
 
-  Widget _rows(PageTableCubit cubit, {int columns = 1}) {
+  Widget _rows(BuildContext context, PageTableCubit cubit, {int columns = 1}) {
     final list = ReorderableListView.builder(
       key: CreationKeys.pageList,
-      padding: const EdgeInsets.only(bottom: 96),
+      // Clears the floating "Add page" action so the last row stays reachable.
+      padding: EdgeInsets.only(
+        top: context.tokens.spacing.s,
+        bottom: context.tokens.spacing.xxl * 3,
+      ),
       itemCount: state.pages.length,
       // `onReorderItem` rather than the deprecated `onReorder`: it hands back
       // the index already adjusted for the removed row, which is the

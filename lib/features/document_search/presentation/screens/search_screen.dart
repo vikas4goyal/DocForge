@@ -4,6 +4,8 @@ library;
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_search/domain/search_query.dart';
 import 'package:doc_scanly/features/document_search/presentation/bloc/search_bloc.dart';
@@ -44,6 +46,7 @@ class _SearchScreenState extends State<SearchScreen> {
     return BlocBuilder<SearchBloc, SearchState>(
       builder: (context, state) {
         final bloc = context.read<SearchBloc>();
+        final tokens = context.tokens;
 
         return Scaffold(
           key: SearchKeys.screen,
@@ -54,9 +57,23 @@ class _SearchScreenState extends State<SearchScreen> {
               autofocus: true,
               textInputAction: TextInputAction.search,
               onChanged: (term) => bloc.add(SearchTermChanged(term)),
+              // The theme's mist input, r16. Focus shows as the caret rather
+              // than an accent ring: the field is focused the whole time the
+              // screen is open, and a permanent ring would spend the accent.
               decoration: InputDecoration(
                 hintText: 'Search documents',
-                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: tokens.spacing.l,
+                  vertical: tokens.spacing.m,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: tokens.radii.containerRadius,
+                  borderSide: BorderSide.none,
+                ),
+                prefixIcon: ExcludeSemantics(
+                  child: Icon(Icons.search, color: tokens.slate),
+                ),
                 suffixIcon: state.canClear
                     ? IconButton(
                         key: SearchKeys.clearButton,
@@ -110,12 +127,14 @@ class _Filters extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selectedFolder = state.query.folderId;
+    final spacing = context.tokens.spacing;
+    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
 
     return SizedBox(
       height: 56,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: EdgeInsets.symmetric(horizontal: gutter, vertical: spacing.s),
         children: [
           Semantics(
             button: true,
@@ -138,7 +157,11 @@ class _Filters extends StatelessWidget {
                     ),
                 ],
                 child: Chip(
-                  avatar: const Icon(Icons.folder_outlined, size: 18),
+                  avatar: Icon(
+                    Icons.folder_outlined,
+                    size: 18,
+                    color: context.tokens.slate,
+                  ),
                   label: Text(
                     selectedFolder == null
                         ? 'Any folder'
@@ -155,7 +178,7 @@ class _Filters extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: spacing.s),
           Semantics(
             button: true,
             selected: state.query.modifiedWithin != null,
@@ -163,7 +186,11 @@ class _Filters extends StatelessWidget {
             child: ExcludeSemantics(
               child: ActionChip(
                 key: SearchKeys.filterDate,
-                avatar: const Icon(Icons.event_outlined, size: 18),
+                avatar: Icon(
+                  Icons.event_outlined,
+                  size: 18,
+                  color: context.tokens.slate,
+                ),
                 label: Text(
                   state.query.modifiedWithin == null
                       ? 'Any date'
@@ -247,7 +274,12 @@ class _Results extends StatelessWidget {
         child: ListView.separated(
           key: SearchKeys.resultsList,
           itemCount: state.results.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
+          separatorBuilder: (context, _) {
+            final gutter = context.tokens.spacing.gutterFor(
+              MediaQuery.sizeOf(context).width,
+            );
+            return Divider(height: 1, indent: gutter, endIndent: gutter);
+          },
           itemBuilder: (context, index) => SearchResultRow(
             result: state.results[index],
             onTap: () => onOpenDocument(state.results[index].document.id),
@@ -275,7 +307,6 @@ class SearchResultRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final document = result.document;
 
     final subtitle = DisplayFormatting.documentSubtitle(document);
@@ -287,10 +318,14 @@ class SearchResultRow extends StatelessWidget {
         child: ListTile(
           key: SearchKeys.resultRow(document.id.value),
           onTap: onTap,
-          leading: Icon(
-            Icons.description_outlined,
-            color: theme.colorScheme.primary,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: context.tokens.spacing.gutterFor(
+              MediaQuery.sizeOf(context).width,
+            ),
           ),
+          // Slate from the list tile theme: a result is a row to open, not
+          // the screen's action, so it does not carry the accent.
+          leading: const Icon(Icons.description_outlined),
           title: Text(
             document.title,
             maxLines: 1,
@@ -300,7 +335,7 @@ class SearchResultRow extends StatelessWidget {
             subtitle,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall,
+            style: AppTypography.supporting(context),
           ),
         ),
       ),

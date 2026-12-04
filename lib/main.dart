@@ -123,7 +123,7 @@ class _BootstrapAppState extends State<_BootstrapApp> {
                         const SizedBox(height: 16),
                         FilledButton(
                           onPressed: _retry,
-                          child: const Text('Retry'),
+                          child: const Text('Try again'),
                         ),
                       ],
                     )

@@ -3,6 +3,9 @@ library;
 
 import 'package:doc_scanly/core/contracts/models/trash.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
+import 'package:doc_scanly/core/theme/app_button_styles.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/trash_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/trash_state.dart';
@@ -59,6 +62,7 @@ class TrashScreen extends StatelessWidget {
               message: 'Items moved to Trash stay recoverable for 30 days.',
             ),
             TrashStatus.ready => ListView.builder(
+              padding: EdgeInsets.symmetric(vertical: context.tokens.spacing.s),
               itemCount: state.entries.length,
               itemBuilder: (context, index) {
                 final entry = state.entries[index];
@@ -88,6 +92,7 @@ class TrashScreen extends StatelessWidget {
           ),
           FilledButton(
             key: TrashKeys.emptyConfirm,
+            style: AppButtonStyles.destructive(context),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete permanently'),
           ),
@@ -107,17 +112,37 @@ class _TrashRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<TrashCubit>();
+    final tokens = context.tokens;
     return ListTile(
       key: TrashKeys.row(entry.id.value),
-      leading: Icon(
-        entry.kind == TrashEntryKind.folderTree
-            ? Icons.folder_delete_outlined
-            : Icons.description_outlined,
+      // A folder sits on a mist container; a document on a blank page.
+      leading: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.mist,
+          borderRadius: entry.kind == TrashEntryKind.folderTree
+              ? tokens.radii.containerRadius
+              : tokens.radii.pageRadius,
+        ),
+        child: Padding(
+          padding: EdgeInsets.all(tokens.spacing.s),
+          child: Icon(
+            entry.kind == TrashEntryKind.folderTree
+                ? Icons.folder_delete_outlined
+                : Icons.description_outlined,
+            color: tokens.slate,
+          ),
+        ),
       ),
-      title: Text(entry.displayName),
+      title: Text(
+        entry.displayName,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: AppTypography.itemTitle(context),
+      ),
       subtitle: Text(
         '${entry.inventory.fileCount} files • '
         '${DisplayFormatting.fileSize(entry.inventory.sizeInBytes)} • kept 30 days',
+        style: AppTypography.supporting(context),
       ),
       trailing: busy
           ? const SizedBox.square(
@@ -157,6 +182,7 @@ class _TrashRow extends StatelessWidget {
           ),
           FilledButton(
             key: TrashKeys.purgeConfirm,
+            style: AppButtonStyles.destructive(context),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete permanently'),
           ),

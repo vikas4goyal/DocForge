@@ -177,6 +177,25 @@ Widget enhanceTabletLight() => _screen(_base());
 )
 Widget enhanceTabletDark() => _screen(_base());
 
+/// The failure view in dark mode.
+@Preview(
+  name: 'Enhance — error, dark',
+  group: 'Enhancement',
+  brightness: Brightness.dark,
+  theme: appPreviewTheme,
+)
+Widget enhanceErrorDark() => enhanceError();
+
+/// The controls at double text scale, where the slider labels must wrap
+/// rather than collide with their values.
+@Preview(
+  name: 'Enhance — large text',
+  group: 'Enhancement',
+  textScaleFactor: 2,
+  theme: appPreviewTheme,
+)
+Widget enhanceLargeText() => _screen(_base());
+
 // ---------------------------------------------------------------------------
 // Filter chip
 // ---------------------------------------------------------------------------

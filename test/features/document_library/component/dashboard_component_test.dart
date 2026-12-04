@@ -211,7 +211,7 @@ void main() {
       expect(cubit.state.selectedDocumentIds, [const DocumentId('Two.pdf')]);
 
       store.files.remove('Tax/Two.pdf');
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Try again'));
       await settleComponent(tester);
 
       expect(store.files['Tax/Two.pdf'], 'pdf');

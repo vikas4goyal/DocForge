@@ -3,6 +3,8 @@ library;
 
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/contracts/models/page_draft.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/image_enhancement/domain/enhancement_rules.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/cubit/enhancement_cubit.dart';
@@ -41,10 +43,7 @@ class EnhancementScreen extends StatelessWidget {
         return Scaffold(
           key: EnhanceKeys.screen,
           appBar: AppBar(
-            title: Text(
-              'Enhance',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            title: Text('Enhance', style: AppTypography.sectionTitle(context)),
             // Undo and Reset live here rather than under the controls. Below a
             // column of filters and sliders they sat at the very bottom of the
             // screen — the furthest point from the thing being corrected, and
@@ -162,9 +161,11 @@ class _Controls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final spacing = context.tokens.spacing;
+
     return ListView(
       key: EnhanceKeys.controlsList,
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(spacing.l),
       children: [
         SizedBox(
           height: 48,
@@ -172,7 +173,7 @@ class _Controls extends StatelessWidget {
             key: EnhanceKeys.filterList,
             scrollDirection: Axis.horizontal,
             itemCount: EnhancementFilter.values.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            separatorBuilder: (_, _) => SizedBox(width: spacing.s),
             itemBuilder: (context, index) {
               final filter = EnhancementFilter.values[index];
               return EnhancementFilterChip(
@@ -183,7 +184,7 @@ class _Controls extends StatelessWidget {
             },
           ),
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: spacing.l),
         AdjustmentSlider(
           key: EnhanceKeys.brightnessSlider,
           label: EnhanceSemantics.brightness,

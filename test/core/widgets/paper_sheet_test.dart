@@ -14,16 +14,19 @@ void main() {
         ),
       );
 
+  Container frameOf(WidgetTester tester) => tester.widget<Container>(
+    find.descendant(
+      of: find.byType(PaperSheet),
+      matching: find.byType(Container),
+    ),
+  );
+
   BoxDecoration decorationOf(WidgetTester tester) =>
-      tester
-              .widget<DecoratedBox>(
-                find.descendant(
-                  of: find.byType(PaperSheet),
-                  matching: find.byType(DecoratedBox),
-                ),
-              )
-              .decoration
-          as BoxDecoration;
+      frameOf(tester).decoration! as BoxDecoration;
+
+  Border edgeOf(WidgetTester tester) =>
+      (frameOf(tester).foregroundDecoration! as BoxDecoration).border!
+          as Border;
 
   group('PaperSheet', () {
     testWidgets('is a white page with r4 corners and a hairline', (
@@ -34,10 +37,7 @@ void main() {
       final decoration = decorationOf(tester);
       expect(decoration.color, AppPalette.pageWhite);
       expect(decoration.borderRadius, BorderRadius.circular(4));
-      expect(
-        (decoration.border! as Border).top.color,
-        AppPalette.light.hairline,
-      );
+      expect(edgeOf(tester).top.color, AppPalette.light.hairline);
       expect(tester.getSize(find.byType(PaperSheet)), const Size(60, 80));
     });
 
@@ -63,7 +63,7 @@ void main() {
 
       final decoration = decorationOf(tester);
       expect(decoration.color, AppPalette.light.mist);
-      expect((decoration.border! as Border).top.color, AppPalette.light.accent);
+      expect(edgeOf(tester).top.color, AppPalette.light.accent);
     });
 
     testWidgets('keeps the caller key and honours an aspect ratio', (

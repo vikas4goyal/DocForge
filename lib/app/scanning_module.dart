@@ -9,6 +9,7 @@ import 'package:doc_scanly/core/contracts/page_renderer.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/core/telemetry/app_telemetry.dart';
+import 'package:doc_scanly/core/theme/app_palette.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_scanning/application/usecases/scanning_usecases.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/camera_capability_repository.dart';
@@ -149,12 +150,12 @@ class _UnavailableCameraCapabilities implements CameraCapabilityRepository {
 
 /// The preview surface for a scanner that has no camera behind it.
 ///
-/// A plain dark surface rather than a message: the capture screen already
+/// The camera scrim rather than a message: the capture screen already
 /// renders its own state, and a substituted scanner is only ever in play in a
 /// test, a preview or a golden, where the preview area's contents are not what
 /// is being asserted.
 Widget _unavailableCameraPreview(BuildContext context) =>
-    const ColoredBox(color: Color(0xFF101010));
+    const ColoredBox(color: AppPalette.cameraScrim);
 
 // ── Reusable page editors ────────────────────────────────────────
 //

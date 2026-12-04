@@ -160,6 +160,7 @@ void main() {
     Size size,
     DocumentListState state, {
     Brightness brightness = Brightness.light,
+    double textScale = 1,
   }) async {
     tester.view.physicalSize = size;
     // One logical pixel per physical pixel, so the golden's dimensions are the
@@ -173,6 +174,12 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: brightness == Brightness.dark ? AppTheme.dark : AppTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: BlocProvider<DocumentListCubit>.value(
           value: cubit,
           child: DocumentListScreen(title: 'Documents', onOpenDocument: (_) {}),
@@ -191,6 +198,7 @@ void main() {
     Size size,
     FolderState state, {
     Brightness brightness = Brightness.light,
+    double textScale = 1,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -202,6 +210,12 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: brightness == Brightness.dark ? AppTheme.dark : AppTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: BlocProvider<FolderCubit>.value(
           value: cubit,
           child: FolderListScreen(onOpenFolder: (_) {}),
@@ -218,6 +232,7 @@ void main() {
     Size size,
     DocumentDetailState state, {
     Brightness brightness = Brightness.light,
+    double textScale = 1,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -228,6 +243,12 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: brightness == Brightness.dark ? AppTheme.dark : AppTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: BlocProvider<DocumentDetailCubit>.value(
           value: cubit,
           child: DocumentDetailScreen(onClose: () {}),
@@ -290,6 +311,15 @@ void main() {
       );
     });
 
+    testWidgets('phone, max text scale', (tester) async {
+      await pumpDetail(tester, _phone, detail, textScale: 2);
+
+      await expectLater(
+        find.byType(DocumentDetailScreen),
+        matchesGoldenFile('document_detail_phone_max_text.png'),
+      );
+    });
+
     testWidgets('tablet, light', (tester) async {
       await pumpDetail(tester, _tablet, detail);
 
@@ -325,6 +355,15 @@ void main() {
       await expectLater(
         find.byType(DocumentListScreen),
         matchesGoldenFile('document_list_phone_dark.png'),
+      );
+    });
+
+    testWidgets('phone, max text scale', (tester) async {
+      await pumpList(tester, _phone, documents, textScale: 2);
+
+      await expectLater(
+        find.byType(DocumentListScreen),
+        matchesGoldenFile('document_list_phone_max_text.png'),
       );
     });
 
@@ -420,6 +459,15 @@ void main() {
       await expectLater(
         find.byType(FolderListScreen),
         matchesGoldenFile('folder_list_phone_dark.png'),
+      );
+    });
+
+    testWidgets('phone, max text scale', (tester) async {
+      await pumpFolders(tester, _phone, folders, textScale: 2);
+
+      await expectLater(
+        find.byType(FolderListScreen),
+        matchesGoldenFile('folder_list_phone_max_text.png'),
       );
     });
 

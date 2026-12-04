@@ -44,6 +44,7 @@ import 'package:doc_scanly/features/document_library/presentation/cubit/trash_st
 import 'package:doc_scanly/features/document_library/presentation/screens/dashboard_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/document_detail_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/document_list_screen.dart';
+import 'package:doc_scanly/features/document_library/presentation/screens/folder_detail_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/folder_list_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/trash_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_card.dart';
@@ -647,6 +648,17 @@ Widget documentListTablet() => _list(
   DocumentListState(status: LoadStatus.ready, documents: sampleDocuments(12)),
 );
 
+/// A document list at the largest supported text scale.
+@Preview(
+  name: 'DocumentList — large text',
+  group: 'Library screens',
+  theme: appPreviewTheme,
+  textScaleFactor: 2,
+)
+Widget documentListLargeText() => _list(
+  DocumentListState(status: LoadStatus.ready, documents: sampleDocuments(6)),
+);
+
 /// The archive, which offers no scanning call to action.
 @Preview(
   name: 'DocumentList — archive',
@@ -833,6 +845,112 @@ Widget folderListTablet() => _folderList(
   FolderState(status: LoadStatus.ready, folders: sampleFolders(8)),
 );
 
+/// A long folder list, scrolled past the first screen.
+@Preview(
+  name: 'FolderList — long content',
+  group: 'Library screens',
+  theme: appPreviewTheme,
+)
+Widget folderListLongContent() => _folderList(
+  FolderState(status: LoadStatus.ready, folders: sampleFolders(24)),
+);
+
+/// A folder list at the largest supported text scale.
+@Preview(
+  name: 'FolderList — large text',
+  group: 'Library screens',
+  theme: appPreviewTheme,
+  textScaleFactor: 2,
+)
+Widget folderListLargeText() => _folderList(
+  FolderState(status: LoadStatus.ready, folders: sampleFolders(5)),
+);
+
+// ---------------------------------------------------------------------------
+// Folder detail screen
+// ---------------------------------------------------------------------------
+
+Widget _folderDetail(DocumentListState state) =>
+    BlocProvider<DocumentListCubit>(
+      create: (_) => _PreviewListCubit(state),
+      child: FolderDetailScreen(folderName: 'Receipts', onOpenDocument: (_) {}),
+    );
+
+/// A folder holding a few documents.
+@Preview(
+  name: 'FolderDetail — ready',
+  group: 'Library screens',
+  theme: appPreviewTheme,
+)
+Widget folderDetailReady() => _folderDetail(
+  DocumentListState(
+    status: LoadStatus.ready,
+    filter: DocumentFilter.folder,
+    documents: sampleDocuments(4),
+  ),
+);
+
+/// A folder still loading its documents.
+@Preview(
+  name: 'FolderDetail — loading',
+  group: 'Library screens',
+  theme: appPreviewTheme,
+)
+Widget folderDetailLoading() =>
+    _folderDetail(const DocumentListState(status: LoadStatus.loading));
+
+/// An empty folder.
+@Preview(
+  name: 'FolderDetail — empty',
+  group: 'Library screens',
+  theme: appPreviewTheme,
+)
+Widget folderDetailEmpty() =>
+    _folderDetail(const DocumentListState(status: LoadStatus.empty));
+
+/// A folder whose documents failed to load.
+@Preview(
+  name: 'FolderDetail — error',
+  group: 'Library screens',
+  theme: appPreviewTheme,
+)
+Widget folderDetailError() => _folderDetail(
+  const DocumentListState(
+    status: LoadStatus.failure,
+    failure: Failure.storage(),
+  ),
+);
+
+/// A folder of long-titled documents in dark mode.
+@Preview(
+  name: 'FolderDetail — long content, dark',
+  group: 'Library screens',
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget folderDetailLongContentDark() => _folderDetail(
+  DocumentListState(
+    status: LoadStatus.ready,
+    filter: DocumentFilter.folder,
+    documents: [for (var i = 0; i < 6; i++) longTitleDocument],
+  ),
+);
+
+/// A folder on a tablet, where its documents use several columns.
+@Preview(
+  name: 'FolderDetail — tablet',
+  group: 'Library screens',
+  theme: appPreviewTheme,
+  size: PreviewSize.tablet,
+)
+Widget folderDetailTablet() => _folderDetail(
+  DocumentListState(
+    status: LoadStatus.ready,
+    filter: DocumentFilter.folder,
+    documents: sampleDocuments(9),
+  ),
+);
+
 // ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
@@ -952,6 +1070,16 @@ Widget dashboardTabletLight() => _dashboard(_dashboardState());
   brightness: Brightness.dark,
 )
 Widget dashboardTabletDark() => _dashboard(_dashboardState());
+
+/// The dashboard at the largest supported text scale, on a phone.
+@Preview(
+  name: 'Dashboard — large text',
+  group: 'Library',
+  size: PreviewSize.phone,
+  theme: appPreviewTheme,
+  textScaleFactor: 2,
+)
+Widget dashboardLargeText() => _dashboard(_dashboardState());
 
 /// The dashboard in selection mode, where the toolbar offers Move.
 DashboardState _selectingState() {
@@ -1245,3 +1373,46 @@ Widget trashPhoneLight() => trashReady();
   brightness: Brightness.dark,
 )
 Widget trashTabletDark() => trashReady();
+
+/// Trash on a dark phone.
+@Preview(
+  name: 'Trash — phone, dark',
+  group: 'Library',
+  size: PreviewSize.phone,
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget trashPhoneDark() => trashReady();
+
+/// Trash on a light tablet.
+@Preview(
+  name: 'Trash — tablet, light',
+  group: 'Library',
+  size: PreviewSize.tablet,
+  theme: appPreviewTheme,
+)
+Widget trashTabletLight() => trashReady();
+
+/// Trash holding many entries, some with long names.
+@Preview(name: 'Trash — long content', group: 'Library', theme: appPreviewTheme)
+Widget trashLongContent() => _trashScreen(
+  TrashState(
+    status: TrashStatus.ready,
+    entries: [
+      for (var i = 0; i < 12; i++)
+        _trashEntry.copyWith(
+          id: TrashId('preview-trash-$i'),
+          kind: i.isEven ? TrashEntryKind.folderTree : TrashEntryKind.document,
+        ),
+    ],
+  ),
+);
+
+/// Trash at the largest supported text scale.
+@Preview(
+  name: 'Trash — large text',
+  group: 'Library',
+  theme: appPreviewTheme,
+  textScaleFactor: 2,
+)
+Widget trashLargeText() => trashReady();

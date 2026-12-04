@@ -4,7 +4,10 @@ library;
 import 'dart:io';
 
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
+import 'package:doc_scanly/core/widgets/paper_sheet.dart';
 import 'package:doc_scanly/features/document_scanning/domain/scan_session.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_cubits.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_states.dart';
@@ -90,42 +93,53 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
+
     return BlocBuilder<PageReviewCubit, PageReviewState>(
       builder: (context, state) => Center(
         key: ScanKeys.reviewEmptyState,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(spacing.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const ExcludeSemantics(
-                child: Icon(Icons.photo_library_outlined, size: 48),
+              ExcludeSemantics(
+                child: Icon(
+                  Icons.photo_library_outlined,
+                  size: 48,
+                  color: tokens.slate,
+                ),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: spacing.l),
               Text(
                 'No pages left',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Capture a new page, or leave without saving.',
+                style: AppTypography.sectionTitle(context),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
+              SizedBox(height: spacing.s),
+              Text(
+                'Capture a new page, or leave without saving.',
+                style: AppTypography.body(
+                  context,
+                )?.copyWith(color: tokens.slate),
+                textAlign: TextAlign.center,
+              ),
+              SizedBox(height: spacing.xl),
               if (state.canUndo) ...[
                 FilledButton.tonal(
                   key: ScanKeys.reviewUndoButton,
                   onPressed: context.read<PageReviewCubit>().undoDelete,
                   child: const Text('Undo delete'),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: spacing.s),
               ],
               FilledButton(
                 key: ScanKeys.addPagesButton,
                 onPressed: onAddPages,
                 child: const Text('Capture a page'),
               ),
-              const SizedBox(height: 8),
+              SizedBox(height: spacing.s),
               TextButton(
                 key: ScanKeys.reviewExitButton,
                 onPressed: onExit,
@@ -155,7 +169,12 @@ class _PageList extends StatelessWidget {
   Widget build(BuildContext context) {
     return ReorderableListView.builder(
       key: ScanKeys.pageList,
-      padding: const EdgeInsets.only(bottom: 96),
+      // Clear of the extended Add pages button, so the last row's actions
+      // are never under it.
+      padding: EdgeInsets.only(
+        top: context.tokens.spacing.s,
+        bottom: context.tokens.spacing.xxl * 3,
+      ),
       itemCount: state.pages.length,
       // onReorderItem rather than the deprecated onReorder: the older callback
       // reports the destination as an insertion point in the *pre-removal*
@@ -300,7 +319,7 @@ class _Thumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     final path = page.thumbnailPath ?? page.imagePath;
 
-    return SizedBox(
+    return PaperSheet(
       width: 48,
       height: 64,
       child: RotatedBox(
@@ -310,10 +329,18 @@ class _Thumbnail extends StatelessWidget {
         child: Image.file(
           File(path),
           fit: BoxFit.cover,
+          // Mist until the first frame lands, so a thumbnail still decoding
+          // does not flash as a blank white page.
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+              wasSynchronouslyLoaded || frame != null
+              ? child
+              : ColoredBox(color: context.tokens.mist),
           // A capture that cannot be decoded still has a row the user can
           // delete; a thrown error here would take the whole screen down.
           errorBuilder: (context, error, stackTrace) =>
-              const ColoredBox(color: Colors.black12),
+              // Mist rather than white, so an undecodable capture does not
+              // read as a blank page.
+              ColoredBox(color: context.tokens.mist),
         ),
       ),
     );

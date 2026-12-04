@@ -36,12 +36,22 @@ Document _document(String title) => Document(
 );
 
 void main() {
-  Widget host(DashboardState state, Brightness brightness) {
+  Widget host(
+    DashboardState state,
+    Brightness brightness, {
+    double textScale = 1,
+  }) {
     final cubit = _SeededCubit(state);
     addTearDown(cubit.close);
 
     return MaterialApp(
       theme: brightness == Brightness.dark ? AppTheme.dark : AppTheme.light,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
       home: BlocProvider<DashboardCubit>.value(
         value: cubit,
         child: DashboardScreen(
@@ -49,6 +59,10 @@ void main() {
             onOpenDocument: (_) {},
             onCreateFolder: (_) {},
             onImportPdf: () {},
+            // Wired, so the collection chips render enabled as in the app.
+            onOpenFavourites: () {},
+            onOpenArchive: () {},
+            onOpenTrash: () {},
           ),
         ),
       ),
@@ -117,6 +131,15 @@ void main() {
       await expectLater(
         find.byType(DashboardScreen),
         matchesGoldenFile('dashboard_phone_small.png'),
+      );
+    });
+
+    testWidgets('phone, max text scale', (tester) async {
+      await pumpAt(tester, host(base, Brightness.light, textScale: 2), _phone);
+
+      await expectLater(
+        find.byType(DashboardScreen),
+        matchesGoldenFile('dashboard_phone_max_text.png'),
       );
     });
 

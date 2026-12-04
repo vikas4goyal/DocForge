@@ -8,6 +8,8 @@ library;
 
 import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/failures/result.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/document_library/domain/folder_move_rules.dart';
 import 'package:doc_scanly/features/document_library/domain/move_destination.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
@@ -65,7 +67,7 @@ class _LibraryMoveDestinationSheetState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final spacing = context.tokens.spacing;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
     return ConstrainedBox(
       key: LibraryKeys.moveDestinationSheet,
@@ -75,10 +77,13 @@ class _LibraryMoveDestinationSheetState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            padding: EdgeInsets.fromLTRB(spacing.xl, 0, spacing.xl, spacing.s),
             child: Semantics(
               header: true,
-              child: Text(widget.title, style: theme.textTheme.titleLarge),
+              child: Text(
+                widget.title,
+                style: AppTypography.sectionTitle(context),
+              ),
             ),
           ),
           Flexible(
@@ -87,9 +92,9 @@ class _LibraryMoveDestinationSheetState
               builder: (context, snapshot) {
                 final result = snapshot.data;
                 if (result == null) {
-                  return const Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(
+                  return Padding(
+                    padding: EdgeInsets.all(spacing.xxl),
+                    child: const Center(
                       child: CircularProgressIndicator(
                         key: LibraryKeys.moveDestinationLoading,
                       ),
@@ -112,7 +117,13 @@ class _LibraryMoveDestinationSheetState
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+            padding: EdgeInsets.fromLTRB(
+              spacing.xl,
+              spacing.s,
+              spacing.xl,
+              spacing.l,
+            ),
+            // The sheet's one accent: confirming the chosen destination.
             child: FilledButton(
               key: LibraryKeys.moveDestinationConfirm,
               style: FilledButton.styleFrom(
@@ -163,13 +174,16 @@ class _List extends StatelessWidget {
           ),
         if (!hasFolders)
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.tokens.spacing.xl,
+              vertical: context.tokens.spacing.s,
+            ),
             child: Text(
               'No folders yet. Create one from the library to file '
               'documents in it.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+              style: AppTypography.body(
+                context,
+              )?.copyWith(color: context.tokens.slate),
             ),
           ),
       ],
@@ -198,7 +212,7 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
     final reason = _reason(destination.refusal);
     final depth = destination.isRoot ? 0 : destination.folders.length - 1;
     final label = destination.isRoot
@@ -223,8 +237,8 @@ class _Row extends StatelessWidget {
         // Indentation shows nesting without repeating the parent's name on
         // every row; the full path is still announced.
         contentPadding: EdgeInsetsDirectional.only(
-          start: 24 + 16.0 * depth.clamp(0, 6),
-          end: 24,
+          start: tokens.spacing.xl + tokens.spacing.l * depth.clamp(0, 6),
+          end: tokens.spacing.xl,
         ),
         leading: Icon(
           destination.isRoot ? Icons.home_outlined : Icons.folder_outlined,
@@ -238,7 +252,7 @@ class _Row extends StatelessWidget {
             ? null
             : Text(reason, maxLines: 2, overflow: TextOverflow.ellipsis),
         trailing: selected
-            ? Icon(Icons.check_rounded, color: theme.colorScheme.primary)
+            ? Icon(Icons.check_rounded, color: tokens.accent)
             : null,
         onTap: () => onChoose(destination),
       ),
@@ -254,12 +268,16 @@ class _Failure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(24),
+    padding: EdgeInsets.all(context.tokens.spacing.xl),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(message, textAlign: TextAlign.center),
-        const SizedBox(height: 12),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: AppTypography.body(context),
+        ),
+        SizedBox(height: context.tokens.spacing.m),
         OutlinedButton(
           key: LibraryKeys.moveDestinationRetry,
           style: OutlinedButton.styleFrom(minimumSize: const Size(88, 48)),

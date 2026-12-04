@@ -1,6 +1,8 @@
 /// The building blocks of the import flow.
 library;
 
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
 import 'package:doc_scanly/features/document_import/presentation/import_keys.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,6 +40,11 @@ class ImportSourceTile extends StatelessWidget {
       // reader reading the label and then the visible text after it.
       excludeSemantics: true,
       child: ListTile(
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: context.tokens.spacing.gutterFor(
+            MediaQuery.sizeOf(context).width,
+          ),
+        ),
         leading: Icon(_icon),
         title: Text(source.label),
         enabled: onTap != null,
@@ -89,17 +96,19 @@ class _ImportPasswordPromptState extends State<ImportPasswordPrompt> {
 
   @override
   Widget build(BuildContext context) {
+    final spacing = context.tokens.spacing;
+
     return Padding(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(spacing.xl),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             'This PDF is password-protected.',
-            style: Theme.of(context).textTheme.titleMedium,
+            style: AppTypography.sectionTitle(context),
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: spacing.l),
           TextField(
             key: ImportKeys.passwordField,
             controller: _controller,
@@ -113,7 +122,7 @@ class _ImportPasswordPromptState extends State<ImportPasswordPrompt> {
             ),
             onSubmitted: widget.onSubmit,
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: spacing.l),
           FilledButton(
             key: ImportKeys.passwordSubmitButton,
             onPressed: () => widget.onSubmit(_controller.text),

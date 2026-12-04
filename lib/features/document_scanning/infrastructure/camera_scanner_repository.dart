@@ -11,6 +11,7 @@ import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/permissions/permission_service.dart';
+import 'package:doc_scanly/core/theme/app_palette.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/scanner_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -98,7 +99,9 @@ class CameraScannerRepository implements ScannerRepository {
   Widget buildPreview(BuildContext context) {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
-      return const ColoredBox(color: Color(0xFF101010));
+      // The camera scrim over the capture screen's dark surround: the same
+      // dark the live image will replace, so nothing flashes in between.
+      return const ColoredBox(color: AppPalette.cameraScrim);
     }
 
     return CameraPreview(controller);

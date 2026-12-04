@@ -5,6 +5,7 @@
 library;
 
 import 'package:doc_scanly/core/contracts/models/document.dart';
+import 'package:doc_scanly/core/theme/app_button_styles.dart';
 import 'package:doc_scanly/features/document_library/domain/library_rules.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:material_ui/material_ui.dart';
@@ -147,6 +148,7 @@ Future<bool> confirmPermanentRemoval(
           excludeSemantics: true,
           child: FilledButton(
             key: LibraryKeys.documentDeleteConfirmButton,
+            style: AppButtonStyles.destructive(context),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Delete'),
           ),
@@ -205,6 +207,7 @@ Future<FolderDeletionStrategy?> askFolderDeletionStrategy(
           excludeSemantics: true,
           child: FilledButton(
             key: LibraryKeys.folderDeleteWithDocuments,
+            style: AppButtonStyles.destructive(context),
             onPressed: () => Navigator.of(
               context,
             ).pop(FolderDeletionStrategy.deleteDocuments),

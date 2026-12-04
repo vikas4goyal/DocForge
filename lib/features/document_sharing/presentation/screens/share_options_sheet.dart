@@ -1,6 +1,8 @@
 /// The sheet offering every way a document can leave the application.
 library;
 
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_sharing/domain/share_content.dart';
 import 'package:doc_scanly/features/document_sharing/presentation/cubit/share_cubit.dart';
@@ -58,7 +60,8 @@ class _Options extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<ShareCubit>();
-    final theme = Theme.of(context);
+    final spacing = context.tokens.spacing;
+    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
 
     String label(ShareAction action, ShareFormat format) =>
         ShareRules.optionSemanticsLabel(
@@ -77,20 +80,26 @@ class _Options extends StatelessWidget {
             liveRegion: true,
             child: Padding(
               key: ShareKeys.exportDone,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Text(confirmation),
+              padding: EdgeInsets.fromLTRB(gutter, spacing.m, gutter, 0),
+              child: _Notice(
+                icon: Icons.check_circle_outline,
+                text: confirmation,
+              ),
             ),
           ),
         if (state.status == ShareStatus.cancelled)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Text('Export cancelled. No file was written.'),
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, spacing.m, gutter, 0),
+            child: const _Notice(
+              icon: Icons.info_outline,
+              text: 'Export cancelled. No file was written.',
+            ),
           ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          padding: EdgeInsets.fromLTRB(gutter, spacing.l, gutter, spacing.s),
           child: Text(
             state.title.isEmpty ? 'Share' : state.title,
-            style: theme.textTheme.titleMedium,
+            style: AppTypography.sectionTitle(context),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -109,7 +118,7 @@ class _Options extends StatelessWidget {
           semanticsLabel: label(ShareAction.share, ShareFormat.images),
           onTap: cubit.shareImages,
         ),
-        const Divider(height: 1),
+        Divider(height: spacing.l, indent: gutter, endIndent: gutter),
         ShareOptionTile(
           key: ShareKeys.printButton,
           label: 'Print',
@@ -124,8 +133,38 @@ class _Options extends StatelessWidget {
           semanticsLabel: label(ShareAction.export, ShareFormat.pdf),
           onTap: cubit.export,
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: spacing.s),
       ],
+    );
+  }
+}
+
+/// A one-line status above the options, on a mist container.
+class _Notice extends StatelessWidget {
+  const _Notice({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.mist,
+        borderRadius: tokens.radii.containerRadius,
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(tokens.spacing.m),
+        child: Row(
+          children: [
+            ExcludeSemantics(child: Icon(icon, color: tokens.slate)),
+            SizedBox(width: tokens.spacing.m),
+            Expanded(child: Text(text, style: AppTypography.body(context))),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -142,7 +181,7 @@ class _Preparing extends StatelessWidget {
 
     return Padding(
       key: ShareKeys.progressIndicator,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.symmetric(vertical: context.tokens.spacing.s),
       child: AppProgressIndicator(
         completed: progress?.completed ?? 0,
         total: progress?.total ?? 0,
@@ -170,7 +209,7 @@ class _Failure extends StatelessWidget {
 
     return Padding(
       key: ShareKeys.errorView,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.symmetric(vertical: context.tokens.spacing.s),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

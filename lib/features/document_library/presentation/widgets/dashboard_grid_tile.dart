@@ -3,6 +3,8 @@ library;
 
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_state.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_dashboard_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
@@ -39,7 +41,7 @@ class DashboardDocumentGridTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
     final semantics =
         '${DisplayFormatting.documentSemanticsLabel(document)}, '
         '${DisplayFormatting.fileSize(document.sizeInBytes)}, '
@@ -50,14 +52,14 @@ class DashboardDocumentGridTile extends StatelessWidget {
       selected: selected,
       label: semantics,
       child: ExcludeSemantics(
+        // Paper until selected; selection is one of the accent's few jobs,
+        // so a selected card takes the mist fill and the accent edge.
         child: Material(
-          color: selected
-              ? theme.colorScheme.primaryContainer.withValues(alpha: 0.34)
-              : Colors.transparent,
+          color: selected ? tokens.mist : Colors.transparent,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: tokens.radii.containerRadius,
             side: BorderSide(
-              color: selected ? theme.colorScheme.primary : Colors.transparent,
+              color: selected ? tokens.accent : Colors.transparent,
               width: selected ? 2 : 1,
             ),
           ),
@@ -67,7 +69,7 @@ class DashboardDocumentGridTile extends StatelessWidget {
             onTap: onTap,
             onLongPress: onLongPress,
             child: Padding(
-              padding: const EdgeInsets.all(6),
+              padding: EdgeInsets.all(tokens.spacing.s),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -86,19 +88,19 @@ class DashboardDocumentGridTile extends StatelessWidget {
                         if (document.contentAvailability !=
                             DocumentContentAvailability.local)
                           Positioned(
-                            right: 4,
-                            bottom: 4,
+                            right: tokens.spacing.xs,
+                            bottom: tokens.spacing.xs,
                             // Over the preview so tile geometry is unchanged,
                             // and ignoring pointers so its tooltip cannot take
                             // the long press that starts selection.
                             child: IgnorePointer(
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: theme.colorScheme.surface,
+                                  color: tokens.mist,
                                   shape: BoxShape.circle,
                                 ),
                                 child: Padding(
-                                  padding: const EdgeInsets.all(3),
+                                  padding: EdgeInsets.all(tokens.spacing.xs),
                                   child: DocumentCloudStatusIcon(
                                     document: document,
                                   ),
@@ -109,29 +111,25 @@ class DashboardDocumentGridTile extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 9),
+                  SizedBox(height: tokens.spacing.s),
                   Text(
                     document.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      height: 1.15,
-                    ),
+                    style: _title(context),
                   ),
-                  const SizedBox(height: 5),
+                  SizedBox(height: tokens.spacing.xs),
                   Text(
                     DisplayFormatting.date(document.updatedAt),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: _metadata(theme),
+                    style: _metadata(context),
                   ),
-                  const SizedBox(height: 2),
                   Text(
                     DisplayFormatting.fileSize(document.sizeInBytes),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: _metadata(theme),
+                    style: _metadata(context),
                   ),
                 ],
               ),
@@ -174,7 +172,7 @@ class DashboardFolderGridTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
     final modified = folder.modifiedAt == null
         ? 'Modified date unavailable'
         : DisplayFormatting.date(folder.modifiedAt!);
@@ -186,13 +184,13 @@ class DashboardFolderGridTile extends StatelessWidget {
       child: ExcludeSemantics(
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: tokens.radii.containerRadius,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             key: DashboardKeys.folderTile(folder.name),
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.all(6),
+              padding: EdgeInsets.all(tokens.spacing.s),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -200,20 +198,17 @@ class DashboardFolderGridTile extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
+                        // A folder is a container, not a page: mist at r16,
+                        // tonal rather than outlined.
                         DecoratedBox(
                           decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: theme.colorScheme.outlineVariant,
-                            ),
+                            color: tokens.mist,
+                            borderRadius: tokens.radii.containerRadius,
                           ),
                           child: Icon(
                             Icons.folder_rounded,
                             size: 72,
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.82,
-                            ),
+                            color: tokens.slate,
                           ),
                         ),
                         Align(
@@ -255,29 +250,25 @@ class DashboardFolderGridTile extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 9),
+                  SizedBox(height: tokens.spacing.s),
                   Text(
                     folder.name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      height: 1.15,
-                    ),
+                    style: _title(context),
                   ),
-                  const SizedBox(height: 5),
+                  SizedBox(height: tokens.spacing.xs),
                   Text(
                     modified,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: _metadata(theme),
+                    style: _metadata(context),
                   ),
-                  const SizedBox(height: 2),
                   Text(
                     DisplayFormatting.documentCount(folder.documentCount),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: _metadata(theme),
+                    style: _metadata(context),
                   ),
                 ],
               ),
@@ -289,9 +280,12 @@ class DashboardFolderGridTile extends StatelessWidget {
   }
 }
 
-TextStyle? _metadata(ThemeData theme) => theme.textTheme.labelSmall?.copyWith(
-  color: theme.colorScheme.onSurfaceVariant,
-  height: 1.15,
-);
+// Line heights are tightened so two title lines and two metadata lines still
+// fit the grid's fixed card extent at large text scales.
+TextStyle? _title(BuildContext context) =>
+    AppTypography.itemTitle(context)?.copyWith(height: 1.15);
+
+TextStyle? _metadata(BuildContext context) =>
+    AppTypography.supporting(context)?.copyWith(height: 1.15);
 
 enum _FolderGridAction { rename, move, trash }

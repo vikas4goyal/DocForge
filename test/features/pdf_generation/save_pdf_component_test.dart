@@ -177,6 +177,10 @@ void main() {
     tester,
   ) async {
     await pump(tester);
+    // Scrolled to first, as a user would: the form is taller than the
+    // 800x600 test viewport.
+    await tester.ensureVisible(find.byKey(PdfKeys.saveSetPassword));
+    await tester.pump();
     await tester.tap(find.byKey(PdfKeys.saveSetPassword));
     await tester.pumpAndSettle();
 
@@ -198,6 +202,10 @@ void main() {
     expect(find.byKey(PdfKeys.savePasswordEnabled), findsOneWidget);
     expect(find.text('alpha'), findsNothing);
 
+    // Scrolled to first, as a user would: the form is taller than the
+    // 800x600 test viewport.
+    await tester.ensureVisible(find.byKey(PdfKeys.saveRemovePassword));
+    await tester.pump();
     await tester.tap(find.byKey(PdfKeys.saveRemovePassword));
     await tester.pumpAndSettle();
     expect(harness.cubit.state.passwordEnabled, isFalse);
@@ -208,6 +216,10 @@ void main() {
   ) async {
     await pump(tester);
 
+    // Scrolled to first, as a user would: the form is taller than the
+    // 800x600 test viewport.
+    await tester.ensureVisible(find.byKey(PdfKeys.savePreviewButton));
+    await tester.pump();
     await tester.tap(find.byKey(PdfKeys.savePreviewButton));
     await tester.pumpAndSettle();
 
@@ -222,6 +234,10 @@ void main() {
     harness.repository.hold = true;
     await pump(tester);
 
+    // Scrolled to first, as a user would: the form is taller than the
+    // 800x600 test viewport.
+    await tester.ensureVisible(find.byKey(PdfKeys.savePreviewButton));
+    await tester.pump();
     await tester.tap(find.byKey(PdfKeys.savePreviewButton));
     await tester.pump();
     expect(find.byKey(PdfKeys.jobProgressDialog), findsOneWidget);
@@ -267,6 +283,10 @@ void main() {
   ) async {
     await pump(tester);
 
+    // Scrolled to first, as a user would: the form is taller than the
+    // 800x600 test viewport.
+    await tester.ensureVisible(find.byKey(PdfKeys.saveConfirmButton));
+    await tester.pump();
     await tester.tap(find.byKey(PdfKeys.saveConfirmButton));
     await tester.runAsync(() async {
       for (

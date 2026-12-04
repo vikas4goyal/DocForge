@@ -175,6 +175,25 @@ Widget savePdfEmpty() => _save(
 )
 Widget savePdfOverridesTabletDark() => savePdfOverrides();
 
+/// The default state on a dark phone.
+@Preview(
+  name: 'Save PDF — phone, dark',
+  group: 'PDF generation',
+  theme: appPreviewTheme,
+  size: PreviewSize.phone,
+  brightness: Brightness.dark,
+)
+Widget savePdfPhoneDark() => savePdfDefault();
+
+/// The default state on a light tablet.
+@Preview(
+  name: 'Save PDF — tablet, light',
+  group: 'PDF generation',
+  theme: appPreviewTheme,
+  size: PreviewSize.tablet,
+)
+Widget savePdfTabletLight() => savePdfDefault();
+
 /// Page-quality override dialog.
 @Preview(
   name: 'Save PDF — page dialog',

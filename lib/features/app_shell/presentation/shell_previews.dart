@@ -108,3 +108,58 @@ Widget shellDark() => _shell(AppTab.dashboard, _destination('Dashboard'));
   size: PreviewSize.tablet,
 )
 Widget shellTablet() => _shell(AppTab.dashboard, _destination('Dashboard'));
+
+/// The native iOS shell on a dark phone.
+@Preview(
+  name: 'Shell — iOS phone, dark',
+  group: 'Shell',
+  size: PreviewSize.phone,
+  brightness: Brightness.dark,
+  theme: appPreviewTheme,
+)
+Widget shellIosPhoneDark() => _platformShell(
+  TargetPlatform.iOS,
+  AppTab.dashboard,
+  _destination('Dashboard'),
+);
+
+/// The native iOS shell on a light tablet.
+@Preview(
+  name: 'Shell — iOS tablet',
+  group: 'Shell',
+  size: PreviewSize.tablet,
+  theme: appPreviewTheme,
+)
+Widget shellIosTablet() => _platformShell(
+  TargetPlatform.iOS,
+  AppTab.dashboard,
+  _destination('Dashboard'),
+);
+
+/// The Material shell on a dark phone with Settings selected.
+@Preview(
+  name: 'Shell — Android phone, settings, dark',
+  group: 'Shell',
+  size: PreviewSize.phone,
+  brightness: Brightness.dark,
+  theme: appPreviewTheme,
+)
+Widget shellAndroidPhoneSettingsDark() => _platformShell(
+  TargetPlatform.android,
+  AppTab.settings,
+  _destination('Settings'),
+);
+
+/// The shell at the largest supported text scale.
+///
+/// Destination labels grow with the text scale; the bar must grow with them
+/// rather than clip or overflow.
+@Preview(
+  name: 'Shell — max text scale',
+  group: 'Shell',
+  size: PreviewSize.phone,
+  textScaleFactor: 2,
+  theme: appPreviewTheme,
+)
+Widget shellMaxTextScale() =>
+    _shell(AppTab.dashboard, _destination('Dashboard'));

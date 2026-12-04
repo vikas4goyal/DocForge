@@ -4,10 +4,13 @@ library;
 import 'dart:async';
 
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/document_scanning/domain/scan_session.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_cubits.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_states.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
+import 'package:doc_scanly/features/document_scanning/presentation/widgets/on_scrim_spinner.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/widgets/scan_error_views.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +21,17 @@ import 'package:material_ui/material_ui.dart';
 /// controller, which a widget test cannot create — and a screen that reached
 /// for one directly could not be tested or previewed at all.
 typedef CameraPreviewBuilder = Widget Function(BuildContext context);
+
+/// The opaque surround of the live preview and its controls.
+///
+/// The palette has no opaque camera colour, only the translucent
+/// [AppTokens.cameraScrim] meant for controls laid over the image. The frame
+/// around the viewfinder is the same dark in both themes — the preview is a
+/// live image of unknown brightness, and a paper surround would bleed through
+/// the scrim and make the two themes frame the same photo differently — so it
+/// is the scrim at full opacity.
+Color _cameraSurround(AppTokens tokens) =>
+    tokens.cameraScrim.withValues(alpha: 1);
 
 /// Captures pages with the device camera.
 ///
@@ -89,92 +103,105 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
           ).showSnackBar(SnackBar(content: Text(state.message ?? '')));
         }
       },
-      builder: (context, state) => Scaffold(
-        key: ScanKeys.cameraScreen,
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          backgroundColor: Colors.black,
-          foregroundColor: Colors.white,
-          title: _PageCounter(count: state.pageCount),
-          leading: IconButton(
-            key: ScanKeys.captureCancelButton,
-            tooltip: 'Cancel scanning',
-            onPressed: () async {
-              await context.read<ScanCaptureCubit>().abandon();
-              widget.onCancelled();
-            },
-            icon: const Icon(Icons.close),
-          ),
-          actions: [
-            if (state.status == ScanCaptureStatus.ready)
-              _TorchToggle(isOn: state.torchOn),
-          ],
-        ),
-        body: switch (state.status) {
-          ScanCaptureStatus.failure when state.isPermissionDenied =>
-            ScanPermissionDeniedView(
-              permanentlyDenied: state.isPermanentlyDenied,
-              onOpenSettings: widget.onOpenSettings,
-              onRetry: () => context.read<ScanCaptureCubit>().start(),
+      builder: (context, state) {
+        final tokens = context.tokens;
+        // The blocking failure views are ordinary themed screens with nothing
+        // behind them; only a running camera gets the dark camera chrome.
+        final cameraChrome = state.status != ScanCaptureStatus.failure;
+        final surround = cameraChrome ? _cameraSurround(tokens) : null;
+        final onSurround = cameraChrome ? tokens.cameraOnScrim : null;
+
+        return Scaffold(
+          key: ScanKeys.cameraScreen,
+          backgroundColor: surround,
+          appBar: AppBar(
+            backgroundColor: surround,
+            foregroundColor: onSurround,
+            // No tonal tint when content scrolls beneath: the camera chrome is
+            // one flat surround.
+            surfaceTintColor: Colors.transparent,
+            title: _PageCounter(count: state.pageCount, colour: onSurround),
+            leading: IconButton(
+              key: ScanKeys.captureCancelButton,
+              tooltip: 'Cancel scanning',
+              onPressed: () async {
+                await context.read<ScanCaptureCubit>().abandon();
+                widget.onCancelled();
+              },
+              icon: const Icon(Icons.close),
             ),
-          ScanCaptureStatus.failure => ScanCameraErrorView(
-            failure: state.failure ?? cameraUnavailableFailure,
-            onRetry: () => context.read<ScanCaptureCubit>().start(),
-            onImportInstead: widget.onImportInstead,
+            actions: [
+              if (state.status == ScanCaptureStatus.ready)
+                _TorchToggle(isOn: state.torchOn),
+            ],
           ),
-          ScanCaptureStatus.idle || ScanCaptureStatus.preparing => const Center(
-            child: CircularProgressIndicator.adaptive(),
-          ),
-          ScanCaptureStatus.ready || ScanCaptureStatus.capturing => Stack(
-            fit: StackFit.expand,
-            children: [
-              widget.previewBuilder(context),
-              Positioned(
-                top: 12,
-                left: 12,
-                right: 12,
-                child: Center(
-                  child: Semantics(
-                    label: state.resolutionLabel,
-                    liveRegion: true,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Padding(
-                        key: ScanKeys.cameraResolutionStatus,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
+          body: switch (state.status) {
+            ScanCaptureStatus.failure when state.isPermissionDenied =>
+              ScanPermissionDeniedView(
+                permanentlyDenied: state.isPermanentlyDenied,
+                onOpenSettings: widget.onOpenSettings,
+                onRetry: () => context.read<ScanCaptureCubit>().start(),
+              ),
+            ScanCaptureStatus.failure => ScanCameraErrorView(
+              failure: state.failure ?? cameraUnavailableFailure,
+              onRetry: () => context.read<ScanCaptureCubit>().start(),
+              onImportInstead: widget.onImportInstead,
+            ),
+            ScanCaptureStatus.idle || ScanCaptureStatus.preparing =>
+              const Center(child: OnScrimSpinner()),
+            ScanCaptureStatus.ready || ScanCaptureStatus.capturing => Stack(
+              fit: StackFit.expand,
+              children: [
+                widget.previewBuilder(context),
+                Positioned(
+                  top: tokens.spacing.m,
+                  left: tokens.spacing.m,
+                  right: tokens.spacing.m,
+                  child: Center(
+                    child: Semantics(
+                      label: state.resolutionLabel,
+                      liveRegion: true,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.cameraScrim,
+                          borderRadius: tokens.radii.containerRadius,
                         ),
-                        child: Text(
-                          state.resolutionLabel.replaceAll(', ', ' • '),
-                          style: const TextStyle(color: Colors.white),
+                        child: Padding(
+                          key: ScanKeys.cameraResolutionStatus,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.spacing.m,
+                            vertical: tokens.spacing.xs,
+                          ),
+                          child: Text(
+                            state.resolutionLabel.replaceAll(', ', ' • '),
+                            style: AppTypography.supporting(
+                              context,
+                            )?.copyWith(color: tokens.cameraOnScrim),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (state.status == ScanCaptureStatus.capturing)
-                const Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: LinearProgressIndicator(minHeight: 3),
+                if (state.status == ScanCaptureStatus.capturing)
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: LinearProgressIndicator(minHeight: 3),
+                  ),
+              ],
+            ),
+          },
+          bottomNavigationBar: state.status == ScanCaptureStatus.failure
+              ? null
+              : _CaptureControls(
+                  state: state,
+                  onFinished: widget.onFinished,
+                  onPageCaptured: widget.onPageCaptured,
                 ),
-            ],
-          ),
-        },
-        bottomNavigationBar: state.status == ScanCaptureStatus.failure
-            ? null
-            : _CaptureControls(
-                state: state,
-                onFinished: widget.onFinished,
-                onPageCaptured: widget.onPageCaptured,
-              ),
-      ),
+        );
+      },
     );
   }
 }
@@ -194,13 +221,17 @@ class _CaptureControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<ScanCaptureCubit>();
+    final tokens = context.tokens;
 
     return ColoredBox(
-      color: Colors.black,
+      color: _cameraSurround(tokens),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+          padding: EdgeInsets.symmetric(
+            vertical: tokens.spacing.l,
+            horizontal: tokens.spacing.xl,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -257,14 +288,30 @@ class _ShutterButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
     return Semantics(
       button: true,
       enabled: enabled,
       label: ScanSemantics.capturePage,
       child: ExcludeSemantics(
+        // The one accent control on the screen: everything else over the
+        // camera is drawn in the on-scrim colour, so the eye lands here.
         child: IconButton.filled(
           key: ScanKeys.shutterButton,
           onPressed: enabled ? onPressed : null,
+          style: IconButton.styleFrom(
+            backgroundColor: tokens.accent,
+            foregroundColor: tokens.onAccent,
+            // Disabled stays legible against the dark surround rather than
+            // taking the theme's disabled colours, which assume paper.
+            disabledBackgroundColor: tokens.cameraOnScrim.withValues(
+              alpha: 0.12,
+            ),
+            disabledForegroundColor: tokens.cameraOnScrim.withValues(
+              alpha: 0.38,
+            ),
+          ),
           iconSize: 40,
           // Comfortably beyond the 48dp minimum: the shutter is the control
           // the user reaches for one-handed while holding a page steady.
@@ -293,7 +340,9 @@ class _BatchModeToggle extends StatelessWidget {
           key: ScanKeys.batchModeToggle,
           onPressed: () =>
               context.read<ScanCaptureCubit>().setBatchMode(enabled: !enabled),
-          color: enabled ? Theme.of(context).colorScheme.primary : Colors.white,
+          // On-scrim in both states — the filled and outlined icons carry the
+          // state — so the shutter stays the only accent on the screen.
+          color: context.tokens.cameraOnScrim,
           constraints: const BoxConstraints(
             minWidth: AppTheme.minimumTouchTarget,
             minHeight: AppTheme.minimumTouchTarget,
@@ -321,6 +370,7 @@ class _TorchToggle extends StatelessWidget {
         child: IconButton(
           key: ScanKeys.flashToggle,
           onPressed: () => context.read<ScanCaptureCubit>().setTorch(on: !isOn),
+          color: context.tokens.cameraOnScrim,
           constraints: const BoxConstraints(
             minWidth: AppTheme.minimumTouchTarget,
             minHeight: AppTheme.minimumTouchTarget,
@@ -349,7 +399,8 @@ class _DoneButton extends StatelessWidget {
         child: IconButton(
           key: ScanKeys.doneButton,
           onPressed: enabled ? onPressed : null,
-          color: Colors.white,
+          color: context.tokens.cameraOnScrim,
+          disabledColor: context.tokens.cameraOnScrim.withValues(alpha: 0.38),
           constraints: const BoxConstraints(
             minWidth: AppTheme.minimumTouchTarget,
             minHeight: AppTheme.minimumTouchTarget,
@@ -363,9 +414,12 @@ class _DoneButton extends StatelessWidget {
 
 /// How many pages have been captured so far.
 class _PageCounter extends StatelessWidget {
-  const _PageCounter({required this.count});
+  const _PageCounter({required this.count, this.colour});
 
   final int count;
+
+  /// The text colour; null takes the app bar's own.
+  final Color? colour;
 
   @override
   Widget build(BuildContext context) {
@@ -380,7 +434,7 @@ class _PageCounter extends StatelessWidget {
         child: Text(
           key: ScanKeys.pageCounter,
           '$count',
-          style: const TextStyle(color: Colors.white),
+          style: AppTypography.sectionTitle(context)?.copyWith(color: colour),
         ),
       ),
     );

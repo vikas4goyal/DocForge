@@ -19,6 +19,8 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/previews/fakes/fake_cubit.dart';
 import 'package:doc_scanly/core/previews/fakes/fake_page_renderer.dart';
 import 'package:doc_scanly/core/previews/preview_scaffold.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_scanning/application/usecases/scanning_usecases.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/scanner_repository.dart';
@@ -90,10 +92,15 @@ const _skewedQuad = PageQuad(
 );
 
 /// Stands in for the live camera preview.
-Widget _previewPlaceholder(BuildContext context) => const ColoredBox(
-  color: Color(0xFF202020),
+Widget _previewPlaceholder(BuildContext context) => ColoredBox(
+  color: context.tokens.cameraScrim,
   child: Center(
-    child: Text('Camera preview', style: TextStyle(color: Colors.white54)),
+    child: Text(
+      'Camera preview',
+      style: AppTypography.supporting(
+        context,
+      )?.copyWith(color: context.tokens.cameraOnScrim),
+    ),
   ),
 );
 
@@ -314,6 +321,40 @@ Widget captureTablet() => _capture(
   ),
 );
 
+/// The capture screen in dark mode: the camera chrome is the same dark, and
+/// only the theme around it changes.
+@Preview(
+  name: 'Capture — dark',
+  group: 'Scanning',
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget captureReadyDark() => _capture(
+  const ScanCaptureState.initial().copyWith(
+    status: ScanCaptureStatus.ready,
+    pageCount: 2,
+  ),
+);
+
+/// The capture screen on a tablet in dark mode.
+@Preview(
+  name: 'Capture — tablet, dark',
+  group: 'Scanning',
+  theme: appPreviewTheme,
+  size: PreviewSize.tablet,
+  brightness: Brightness.dark,
+)
+Widget captureTabletDark() => captureTablet();
+
+/// The camera error on the themed surface in dark mode.
+@Preview(
+  name: 'Capture — camera error, dark',
+  group: 'Scanning',
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget captureCameraErrorDark() => captureCameraError();
+
 // ---------------------------------------------------------------------------
 // Error views in isolation
 // ---------------------------------------------------------------------------
@@ -430,6 +471,25 @@ Widget reviewDark() => _review(_capturedPages(4));
 )
 Widget reviewTablet() => _review(_capturedPages(6));
 
+/// The review screen on a tablet in dark mode.
+@Preview(
+  name: 'Review — tablet, dark',
+  group: 'Scanning',
+  theme: appPreviewTheme,
+  size: PreviewSize.tablet,
+  brightness: Brightness.dark,
+)
+Widget reviewTabletDark() => _review(_capturedPages(6));
+
+/// The empty review screen in dark mode.
+@Preview(
+  name: 'Review — empty, dark',
+  group: 'Scanning',
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget reviewEmptyDark() => _review(const []);
+
 /// The review screen at the largest supported text scale.
 @Preview(
   name: 'Review — large text',
@@ -491,3 +551,36 @@ Widget cropDark() => _crop(_croppedDraft());
   size: PreviewSize.tablet,
 )
 Widget cropTablet() => _crop(_croppedDraft());
+
+/// The crop screen on a tablet in dark mode.
+@Preview(
+  name: 'Crop — tablet, dark',
+  group: 'Scanning',
+  theme: appPreviewTheme,
+  size: PreviewSize.tablet,
+  brightness: Brightness.dark,
+)
+Widget cropTabletDark() => _crop(_croppedDraft());
+
+/// The crop controls at double text scale.
+@Preview(
+  name: 'Crop — large text',
+  group: 'Scanning',
+  theme: appPreviewTheme,
+  textScaleFactor: 2,
+)
+Widget cropLargeText() => _crop(_croppedDraft());
+
+/// A [CropCubit] frozen part-way through applying a crop.
+class _PreviewCropCubit extends CropCubit with SeededCubit<CropState> {
+  _PreviewCropCubit(PageDraft page) : super(page, const FakePageRenderer()) {
+    seed(state.copyWith(status: CropStatus.applying));
+  }
+}
+
+/// A crop being applied — this screen's loading state.
+@Preview(name: 'Crop — applying', group: 'Scanning', theme: appPreviewTheme)
+Widget cropWorking() => BlocProvider<CropCubit>(
+  create: (_) => _PreviewCropCubit(_croppedDraft()),
+  child: CropScreen(onNext: (_) {}, onCancelled: () {}),
+);

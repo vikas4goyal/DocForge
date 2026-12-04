@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/failures/result.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/widgets/paper_sheet.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -110,7 +112,10 @@ class _DocumentThumbnailState extends State<DocumentThumbnail> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
+    // Nothing will ever be drawn on a protected or source-less preview, so it
+    // shows the blank (mist) sheet rather than an empty white page.
+    final blank = widget.document.isProtected || widget.thumbnails == null;
 
     return Semantics(
       image: true,
@@ -120,28 +125,18 @@ class _DocumentThumbnailState extends State<DocumentThumbnail> {
           key: LibraryKeys.documentThumbnail(widget.document.id.value),
           width: widget.width,
           height: widget.height,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest,
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(5),
-              child: _content(context, theme),
-            ),
-          ),
+          child: PaperSheet(blank: blank, child: _content(context, tokens)),
         ),
       ),
     );
   }
 
-  Widget _content(BuildContext context, ThemeData theme) {
-    if (widget.document.isProtected) return _protectedPlaceholder(theme);
+  Widget _content(BuildContext context, AppTokens tokens) {
+    if (widget.document.isProtected) return _protectedPlaceholder(tokens);
     final cached = _cachedPath;
-    if (cached != null) return _image(context, theme, cached);
+    if (cached != null) return _image(context, tokens, cached);
     final request = _request;
-    if (request == null) return _placeholder(theme);
+    if (request == null) return _placeholder(tokens);
 
     return FutureBuilder<Result<String>>(
       future: request,
@@ -159,13 +154,13 @@ class _DocumentThumbnailState extends State<DocumentThumbnail> {
         }
 
         final path = snapshot.data?.valueOrNull;
-        if (path == null) return _placeholder(theme);
-        return _image(context, theme, path);
+        if (path == null) return _placeholder(tokens);
+        return _image(context, tokens, path);
       },
     );
   }
 
-  Widget _image(BuildContext context, ThemeData theme, String path) {
+  Widget _image(BuildContext context, AppTokens tokens, String path) {
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     return Image.file(
       File(path),
@@ -175,19 +170,19 @@ class _DocumentThumbnailState extends State<DocumentThumbnail> {
       // Keeps the previous frame while a rebuilt row re-resolves the same
       // file, so scrolling back to a row never flashes the placeholder.
       gaplessPlayback: true,
-      errorBuilder: (context, error, stackTrace) => _placeholder(theme),
+      errorBuilder: (context, error, stackTrace) => _placeholder(tokens),
     );
   }
 
-  Widget _placeholder(ThemeData theme) => Center(
-    child: Icon(
-      Icons.picture_as_pdf_outlined,
-      size: 24,
-      color: theme.colorScheme.primary,
+  /// A failed or missing preview: the PDF glyph on the mist face, so it never
+  /// reads as a genuinely blank first page.
+  Widget _placeholder(AppTokens tokens) => ColoredBox(
+    color: tokens.mist,
+    child: Center(
+      child: Icon(Icons.picture_as_pdf_outlined, size: 24, color: tokens.slate),
     ),
   );
 
-  Widget _protectedPlaceholder(ThemeData theme) => Center(
-    child: Icon(Icons.lock_outline, size: 24, color: theme.colorScheme.primary),
-  );
+  Widget _protectedPlaceholder(AppTokens tokens) =>
+      Center(child: Icon(Icons.lock_outline, size: 24, color: tokens.slate));
 }

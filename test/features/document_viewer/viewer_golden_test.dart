@@ -11,7 +11,11 @@
 library;
 
 import 'package:doc_scanly/core/failures/failure.dart';
+import 'package:doc_scanly/core/theme/app_palette.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
+import 'package:doc_scanly/core/widgets/paper_sheet.dart';
 import 'package:doc_scanly/features/document_viewer/infrastructure/repositories/pdfrx_renderer.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/cubit/viewer_cubit.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/cubit/viewer_state.dart';
@@ -38,11 +42,23 @@ Widget goldenSurface(
   required ValueChanged<int> onPageChanged,
 }) => ColoredBox(
   key: ViewerKeys.pageView,
-  color: const Color(0xFFE8E8E8),
-  child: Center(
-    child: Text(
-      'Page $page',
-      style: const TextStyle(color: Color(0xFF303030), fontSize: 24),
+  color: context.tokens.paper,
+  child: Padding(
+    padding: EdgeInsets.all(context.tokens.spacing.l),
+    child: Center(
+      child: PaperSheet(
+        aspectRatio: 1 / 1.414,
+        child: Center(
+          child: Text(
+            'Page $page',
+            // The page face is white in every theme, so its text is the
+            // light theme's ink rather than the current one.
+            style: AppTypography.sectionTitle(
+              context,
+            )?.copyWith(color: AppPalette.light.ink),
+          ),
+        ),
+      ),
     ),
   ),
 );

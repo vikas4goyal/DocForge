@@ -54,9 +54,15 @@ class PaperSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final radius = tokens.radii.pageRadius;
-    Widget sheet = DecoratedBox(
+    // The edge is painted in front of the content: a rendered page fills the
+    // sheet edge to edge and would otherwise hide the hairline and the
+    // selection outline.
+    Widget sheet = Container(
       decoration: BoxDecoration(
         color: blank ? tokens.mist : tokens.pageWhite,
+        borderRadius: radius,
+      ),
+      foregroundDecoration: BoxDecoration(
         borderRadius: radius,
         border: Border.all(
           color: selected ? tokens.accent : tokens.hairline,

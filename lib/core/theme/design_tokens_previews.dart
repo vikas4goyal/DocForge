@@ -5,10 +5,12 @@
 /// wrongly here it reads wrongly everywhere.
 library;
 
+import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/previews/preview_scaffold.dart';
 import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_section_header.dart';
+import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/core/widgets/paper_sheet.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:material_ui/material_ui.dart';
@@ -181,9 +183,9 @@ class DesignTokensGallery extends StatelessWidget {
   }
 }
 
-/// The gallery on a phone, light.
+/// The gallery on a phone, light: the default review surface.
 @Preview(
-  name: 'Design tokens — phone, light',
+  name: 'Design tokens — default, phone, light',
   group: 'Core / Design tokens',
   size: PreviewSize.phone,
   theme: appPreviewTheme,
@@ -218,3 +220,51 @@ Widget designTokensTabletLight() => const DesignTokensGallery();
   brightness: Brightness.dark,
 )
 Widget designTokensTabletDark() => const DesignTokensGallery();
+
+/// The gallery at twice the text size, to check the type roles wrap.
+@Preview(
+  name: 'Design tokens — long content, large text',
+  group: 'Core / Design tokens',
+  size: PreviewSize.phone,
+  theme: appPreviewTheme,
+  textScaleFactor: 2,
+)
+Widget designTokensLargeText() => const DesignTokensGallery();
+
+/// The shared loading view on the tokens.
+@Preview(
+  name: 'Design tokens — loading state',
+  group: 'Core / Design tokens',
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget designTokensLoading() => const Scaffold(
+  body: AppProgressIndicator(completed: 2, total: 5, label: 'Preparing pages'),
+);
+
+/// The shared empty view on the tokens: one accent action.
+@Preview(
+  name: 'Design tokens — empty state',
+  group: 'Core / Design tokens',
+  theme: appPreviewTheme,
+)
+Widget designTokensEmpty() => Scaffold(
+  body: AppEmptyState(
+    title: 'No documents yet',
+    message: 'Scan a page or import a PDF to start your library.',
+    icon: Icons.description_outlined,
+    actionLabel: 'Scan a document',
+    onAction: () {},
+  ),
+);
+
+/// The shared error view on the tokens: what failed, and the fix.
+@Preview(
+  name: 'Design tokens — error state',
+  group: 'Core / Design tokens',
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget designTokensError() => Scaffold(
+  body: AppErrorView(failure: const Failure.storage(), onRetry: () {}),
+);

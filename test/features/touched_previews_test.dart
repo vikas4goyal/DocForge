@@ -23,7 +23,15 @@ import 'package:doc_scanly/features/document_creation/presentation/creation_prev
 import 'package:doc_scanly/features/document_library/presentation/library_previews.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/scan_previews.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/viewer_previews.dart';
+import 'package:doc_scanly/features/image_enhancement/presentation/enhancement_previews.dart'
+    as enhance;
 import 'package:doc_scanly/features/onboarding/presentation/screens/onboarding_previews.dart';
+import 'package:doc_scanly/features/pdf_editing/presentation/compress_pdf_previews.dart'
+    as compress;
+import 'package:doc_scanly/features/pdf_editing/presentation/pdf_edit_previews.dart'
+    as edit;
+import 'package:doc_scanly/features/pdf_generation/presentation/save_pdf_previews.dart'
+    as save_pdf;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -272,11 +280,170 @@ void main() {
       'designTokensTabletLight': designTokensTabletLight,
       'designTokensTabletDark': designTokensTabletDark,
       'paperSheetDefault': paperSheetDefault,
+      'paperSheetEmpty': paperSheetEmpty,
+      'designTokensLargeText': designTokensLargeText,
+      'designTokensLoading': designTokensLoading,
+      'designTokensEmpty': designTokensEmpty,
+      'designTokensError': designTokensError,
       'paperSheetLoading': paperSheetLoading,
       'paperSheetProtected': paperSheetProtected,
       'paperSheetError': paperSheetError,
       'sectionHeaderLongTitle': sectionHeaderLongTitle,
       'sectionHeaderDark': sectionHeaderDark,
+    }.entries) {
+      testWidgets(entry.key, (tester) => rendersCleanly(tester, entry.value));
+    }
+  });
+
+  group('enhance previews render', () {
+    for (final entry in <String, Widget Function()>{
+      'enhance.enhanceDefault': enhance.enhanceDefault,
+      'enhance.enhanceFilterApplied': enhance.enhanceFilterApplied,
+      'enhance.enhanceAdjustments': enhance.enhanceAdjustments,
+      'enhance.enhanceLoading': enhance.enhanceLoading,
+      'enhance.enhanceError': enhance.enhanceError,
+      'enhance.enhanceStorageFull': enhance.enhanceStorageFull,
+      'enhance.enhancePhoneLight': enhance.enhancePhoneLight,
+      'enhance.enhancePhoneDark': enhance.enhancePhoneDark,
+      'enhance.enhanceTabletLight': enhance.enhanceTabletLight,
+      'enhance.enhanceTabletDark': enhance.enhanceTabletDark,
+      'enhance.enhanceErrorDark': enhance.enhanceErrorDark,
+      'enhance.enhanceLargeText': enhance.enhanceLargeText,
+      'enhance.filterChipDefault': enhance.filterChipDefault,
+      'enhance.filterChipSelected': enhance.filterChipSelected,
+      'enhance.filterChipDisabled': enhance.filterChipDisabled,
+      'enhance.filterChipLongContent': enhance.filterChipLongContent,
+      'enhance.adjustmentSliderDefault': enhance.adjustmentSliderDefault,
+      'enhance.adjustmentSliderRange': enhance.adjustmentSliderRange,
+      'enhance.adjustmentSliderOneSided': enhance.adjustmentSliderOneSided,
+      'enhance.adjustmentSliderDisabled': enhance.adjustmentSliderDisabled,
+      'enhance.adjustmentSliderLongContent':
+          enhance.adjustmentSliderLongContent,
+      'enhance.enhancementPreviewEmpty': enhance.enhancementPreviewEmpty,
+      'enhance.enhancementPreviewDefault': enhance.enhancementPreviewDefault,
+      'enhance.enhancementPreviewRendering':
+          enhance.enhancementPreviewRendering,
+      'enhance.enhancementPreviewDark': enhance.enhancementPreviewDark,
+    }.entries) {
+      testWidgets(entry.key, (tester) => rendersCleanly(tester, entry.value));
+    }
+  });
+
+  group('compress previews render', () {
+    for (final entry in <String, Widget Function()>{
+      'compress.compressPdfDefault': compress.compressPdfDefault,
+      'compress.compressPdfLow': compress.compressPdfLow,
+      'compress.compressPdfFull': compress.compressPdfFull,
+      'compress.compressPdfMixed': compress.compressPdfMixed,
+      'compress.compressPdfCalculating': compress.compressPdfCalculating,
+      'compress.compressPdfError': compress.compressPdfError,
+      'compress.compressPdfEmpty': compress.compressPdfEmpty,
+      'compress.compressPdfLongContent': compress.compressPdfLongContent,
+      'compress.compressPdfPhoneDark': compress.compressPdfPhoneDark,
+      'compress.compressPdfTabletLight': compress.compressPdfTabletLight,
+      'compress.compressPageDialog': compress.compressPageDialog,
+      'compress.compressPassThroughDialog': compress.compressPassThroughDialog,
+      'compress.compressDestinationDialog': compress.compressDestinationDialog,
+      'compress.compressNoBenefitDialog': compress.compressNoBenefitDialog,
+      'compress.compressProgressDialog': compress.compressProgressDialog,
+    }.entries) {
+      testWidgets(entry.key, (tester) => rendersCleanly(tester, entry.value));
+    }
+  });
+
+  group('edit previews render', () {
+    for (final entry in <String, Widget Function()>{
+      'edit.editorDefault': edit.editorDefault,
+      'edit.editorLoading': edit.editorLoading,
+      'edit.editorEmpty': edit.editorEmpty,
+      'edit.editorError': edit.editorError,
+      'edit.editorWorking': edit.editorWorking,
+      'edit.editorSelected': edit.editorSelected,
+      'edit.editorLongContent': edit.editorLongContent,
+      'edit.editorProtected': edit.editorProtected,
+      'edit.editorPhoneLight': edit.editorPhoneLight,
+      'edit.editorPhoneDark': edit.editorPhoneDark,
+      'edit.editorTabletLight': edit.editorTabletLight,
+      'edit.editorTabletDark': edit.editorTabletDark,
+      'edit.pageTileDefault': edit.pageTileDefault,
+      'edit.pageTileSelected': edit.pageTileSelected,
+      'edit.pageTileSelectedDark': edit.pageTileSelectedDark,
+      'edit.pageTileDisabled': edit.pageTileDisabled,
+      'edit.pageTileLongContent': edit.pageTileLongContent,
+      'edit.watermarkDefault': edit.watermarkDefault,
+      'edit.watermarkDefaultDark': edit.watermarkDefaultDark,
+      'edit.watermarkEmpty': edit.watermarkEmpty,
+      'edit.watermarkLongContent': edit.watermarkLongContent,
+      'edit.metadataDefault': edit.metadataDefault,
+      'edit.metadataProtected': edit.metadataProtected,
+      'edit.metadataLongContent': edit.metadataLongContent,
+      'edit.mergeOrderDefault': edit.mergeOrderDefault,
+      'edit.mergeOrderEmpty': edit.mergeOrderEmpty,
+      'edit.mergeOrderLongContent': edit.mergeOrderLongContent,
+    }.entries) {
+      testWidgets(entry.key, (tester) => rendersCleanly(tester, entry.value));
+    }
+  });
+
+  group('save_pdf previews render', () {
+    for (final entry in <String, Widget Function()>{
+      'save_pdf.savePdfDefault': save_pdf.savePdfDefault,
+      'save_pdf.savePdfLow': save_pdf.savePdfLow,
+      'save_pdf.savePdfFull': save_pdf.savePdfFull,
+      'save_pdf.savePdfCalculating': save_pdf.savePdfCalculating,
+      'save_pdf.savePdfError': save_pdf.savePdfError,
+      'save_pdf.savePdfOverrides': save_pdf.savePdfOverrides,
+      'save_pdf.savePdfProtected': save_pdf.savePdfProtected,
+      'save_pdf.savePdfLongContent': save_pdf.savePdfLongContent,
+      'save_pdf.savePdfEmpty': save_pdf.savePdfEmpty,
+      'save_pdf.savePdfOverridesTabletDark':
+          save_pdf.savePdfOverridesTabletDark,
+      'save_pdf.savePdfPhoneDark': save_pdf.savePdfPhoneDark,
+      'save_pdf.savePdfTabletLight': save_pdf.savePdfTabletLight,
+      'save_pdf.savePdfPageDialog': save_pdf.savePdfPageDialog,
+      'save_pdf.savePdfPasswordDialog': save_pdf.savePdfPasswordDialog,
+      'save_pdf.savePdfProgressDialog': save_pdf.savePdfProgressDialog,
+      'save_pdf.temporaryPdfPreview': save_pdf.temporaryPdfPreview,
+    }.entries) {
+      testWidgets(entry.key, (tester) => rendersCleanly(tester, entry.value));
+    }
+  });
+
+  group('UI refresh previews render', () {
+    for (final entry in <String, Widget Function()>{
+      'rowPhoneDark': rowPhoneDark,
+      'rowTabletLight': rowTabletLight,
+      'savePhoneDark': savePhoneDark,
+      'saveTabletLight': saveTabletLight,
+      'documentListLargeText': documentListLargeText,
+      'folderListLongContent': folderListLongContent,
+      'folderListLargeText': folderListLargeText,
+      'folderDetailReady': folderDetailReady,
+      'folderDetailLoading': folderDetailLoading,
+      'folderDetailEmpty': folderDetailEmpty,
+      'folderDetailError': folderDetailError,
+      'folderDetailLongContentDark': folderDetailLongContentDark,
+      'folderDetailTablet': folderDetailTablet,
+      'dashboardLargeText': dashboardLargeText,
+      'trashPhoneDark': trashPhoneDark,
+      'trashTabletLight': trashTabletLight,
+      'trashLongContent': trashLongContent,
+      'trashLargeText': trashLargeText,
+      'captureReadyDark': captureReadyDark,
+      'captureTabletDark': captureTabletDark,
+      'captureCameraErrorDark': captureCameraErrorDark,
+      'reviewTabletDark': reviewTabletDark,
+      'reviewEmptyDark': reviewEmptyDark,
+      'cropTabletDark': cropTabletDark,
+      'cropLargeText': cropLargeText,
+      'cropWorking': cropWorking,
+      'shellIosPhoneDark': shellIosPhoneDark,
+      'shellIosTablet': shellIosTablet,
+      'shellAndroidPhoneSettingsDark': shellAndroidPhoneSettingsDark,
+      'shellMaxTextScale': shellMaxTextScale,
+      'settingsMaxTextScale': settingsMaxTextScale,
+      'settingsGroupLight': settingsGroupLight,
+      'settingsGroupDark': settingsGroupDark,
     }.entries) {
       testWidgets(entry.key, (tester) => rendersCleanly(tester, entry.value));
     }

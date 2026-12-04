@@ -247,7 +247,7 @@ class _SavePdfRouteScreenState extends State<SavePdfRouteScreen> {
     if (cubit == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Save PDF')),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AppLoadingIndicator(),
       );
     }
     return SavePdfScreen(

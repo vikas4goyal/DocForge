@@ -119,9 +119,12 @@ void main() {
 
       for (final file in _sources()) {
         for (final line in file.readAsStringSync().split('\n')) {
-          // A static *method* is fine; only a static field is state.
+          // A static *method* or *getter* is fine; only a static field is
+          // state. A getter can wrap onto the next line, so it is recognised
+          // by its keyword rather than by a parenthesis.
           if (!staticMutable.hasMatch(line)) continue;
           if (line.contains('(')) continue;
+          if (RegExp(r'\sget\s').hasMatch(line)) continue;
 
           offenders.add('${file.path}: ${line.trim()}');
         }

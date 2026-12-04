@@ -2,6 +2,9 @@
 library;
 
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
+import 'package:doc_scanly/core/widgets/paper_sheet.dart';
 import 'package:doc_scanly/features/pdf_editing/domain/pdf_edit_rules.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/pdf_edit_keys.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,7 +51,8 @@ class PdfPageTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
 
     return Semantics(
       button: true,
@@ -61,47 +65,48 @@ class PdfPageTile extends StatelessWidget {
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
+        borderRadius: tokens.radii.pageRadius,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: isSelected
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.outlineVariant,
-                  width: isSelected ? 3 : 1,
-                ),
-              ),
+            // The page reads as paper: r4, hairline, and the accent edge only
+            // when selected.
+            PaperSheet(
+              selected: isSelected,
               child: thumbnailBuilder(context, index),
             ),
             Positioned(
-              left: 4,
-              bottom: 4,
+              left: spacing.xs,
+              bottom: spacing.xs,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surface.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(4),
+                  color: tokens.mist,
+                  borderRadius: tokens.radii.pillRadius,
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: spacing.s,
+                    vertical: spacing.xs / 2,
                   ),
                   child: Text(
                     '${index + 1}',
-                    style: theme.textTheme.labelSmall,
+                    style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ),
               ),
             ),
             if (isSelected)
               Positioned(
-                right: 4,
-                top: 4,
-                child: Icon(
-                  Icons.check_circle,
-                  color: theme.colorScheme.primary,
+                right: spacing.xs,
+                top: spacing.xs,
+                // A paper disc behind the check keeps the accent legible on
+                // the white page face in both themes.
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.paper,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.check_circle, color: tokens.accent),
                 ),
               ),
           ],
@@ -161,62 +166,78 @@ class WatermarkPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
 
     return Container(
       key: PdfEditKeys.watermarkPreview,
       height: 240,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(12),
+        color: tokens.mist,
+        border: Border.all(color: tokens.hairline),
+        borderRadius: tokens.radii.containerRadius,
       ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ?page,
-          if (page == null)
-            Center(
-              child: Icon(
-                Icons.picture_as_pdf_outlined,
-                size: 56,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ColoredBox(color: theme.colorScheme.surface.withValues(alpha: 0.12)),
-          Center(
-            child: Transform.rotate(
-              angle: -0.4,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
+      // The page is a paper sheet centred on the mist container, so the
+      // preview reads as "this page, watermarked" rather than as a card.
+      child: Center(
+        child: Padding(
+          padding: EdgeInsets.all(spacing.l),
+          child: PaperSheet(
+            aspectRatio: _pageAspectRatio,
+            blank: page == null,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ?page,
+                if (page == null)
+                  Center(
+                    child: Icon(
+                      Icons.picture_as_pdf_outlined,
+                      size: 48,
+                      color: tokens.slate,
                     ),
-                    child: Text(
-                      text.trim().isEmpty ? 'DRAFT' : text.trim(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        color: theme.colorScheme.onSurface,
-                        fontWeight: FontWeight.bold,
+                  ),
+                ColoredBox(color: tokens.paper.withValues(alpha: 0.12)),
+                Center(
+                  child: Transform.rotate(
+                    angle: -0.4,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: spacing.s),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.paper,
+                          borderRadius: tokens.radii.pillRadius,
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: spacing.m,
+                            vertical: spacing.xs,
+                          ),
+                          child: Text(
+                            text.trim().isEmpty ? 'DRAFT' : text.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              color: tokens.ink,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
+
+  /// Width over height of a portrait page (close to A4 and US Letter).
+  static const double _pageAspectRatio = 0.72;
 }
 
 /// The document's metadata, as the metadata view shows it.
@@ -300,7 +321,7 @@ class MergeOrderList extends StatelessWidget {
       onReorderItem: onReorder,
       itemBuilder: (context, index) => ListTile(
         key: ValueKey('merge_item_$index'),
-        leading: Text('${index + 1}'),
+        leading: Text('${index + 1}', style: AppTypography.supporting(context)),
         title: Text(
           titles[index],
           maxLines: 1,

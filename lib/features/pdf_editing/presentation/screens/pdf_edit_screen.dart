@@ -3,7 +3,11 @@ library;
 
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
+import 'package:doc_scanly/core/theme/app_button_styles.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
+import 'package:doc_scanly/core/widgets/paper_sheet.dart';
 import 'package:doc_scanly/features/pdf_editing/domain/pdf_edit_rules.dart';
 import 'package:doc_scanly/features/pdf_editing/domain/pdf_operation_workflow.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_cubit.dart';
@@ -80,7 +84,7 @@ class PdfEditScreen extends StatelessWidget {
                 initialOperation?.label ?? state.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium,
+                style: AppTypography.sectionTitle(context),
               ),
             ),
             leading: CloseButton(onPressed: onClose),
@@ -214,7 +218,7 @@ class PdfEditScreen extends StatelessWidget {
           children: [
             if (result case PdfInPlaceOperationResult(:final message?))
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: EdgeInsets.only(bottom: context.tokens.spacing.s),
                 child: Text(message),
               ),
             for (final document in documents)
@@ -262,6 +266,7 @@ class PdfEditScreen extends StatelessWidget {
           ),
           FilledButton(
             key: PdfEditKeys.deleteConfirmButton,
+            style: AppButtonStyles.destructive(dialogContext),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('Delete'),
           ),
@@ -407,7 +412,7 @@ class _ManagePagesScreenState extends State<_ManagePagesScreen> {
     if (_editing) {
       return ReorderableListView.builder(
         key: PdfEditKeys.pageList,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: _listPadding(context),
         itemCount: _pageOrder.length,
         onReorderItem: (oldIndex, newIndex) => setState(() {
           final page = _pageOrder.removeAt(oldIndex);
@@ -423,10 +428,18 @@ class _ManagePagesScreenState extends State<_ManagePagesScreen> {
 
     return ListView.builder(
       key: PdfEditKeys.pageList,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: _listPadding(context),
       itemCount: widget.state.pageCount,
       itemBuilder: (context, index) =>
           _pageRow(context, position: index, pageIndex: index),
+    );
+  }
+
+  EdgeInsets _listPadding(BuildContext context) {
+    final spacing = context.tokens.spacing;
+    return EdgeInsets.symmetric(
+      horizontal: spacing.gutterFor(MediaQuery.sizeOf(context).width),
+      vertical: spacing.s,
     );
   }
 
@@ -435,23 +448,28 @@ class _ManagePagesScreenState extends State<_ManagePagesScreen> {
     required int position,
     required int pageIndex,
   }) {
+    final spacing = context.tokens.spacing;
     return Semantics(
       key: ValueKey('managed-page-$pageIndex'),
       label: 'Page ${position + 1} of ${widget.state.pageCount}',
       container: true,
       explicitChildNodes: true,
       child: Card(
-        margin: const EdgeInsets.only(bottom: 8),
+        margin: EdgeInsets.only(bottom: spacing.s),
         child: ListTile(
           key: PdfEditKeys.page(pageIndex),
-          contentPadding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-          leading: SizedBox(
-            width: 56,
-            height: 76,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: widget.thumbnailBuilder(context, pageIndex),
-            ),
+          contentPadding: EdgeInsets.fromLTRB(
+            spacing.m,
+            spacing.s,
+            spacing.s,
+            spacing.s,
+          ),
+          // The page rail: each thumbnail is a paper sheet on the mist row.
+          // 40×56 keeps page proportions inside the tile's 56dp leading cap.
+          leading: PaperSheet(
+            width: 40,
+            height: 56,
+            child: widget.thumbnailBuilder(context, pageIndex),
           ),
           title: Text('Page ${position + 1}'),
           subtitle: _editing ? const Text('Drag to rearrange') : null,
@@ -501,9 +519,9 @@ class _ManagePagesScreenState extends State<_ManagePagesScreen> {
                     ReorderableDragStartListener(
                       key: PdfEditKeys.pageDragHandle(pageIndex),
                       index: position,
-                      child: const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Icon(Icons.drag_handle),
+                      child: Padding(
+                        padding: EdgeInsets.all(spacing.m),
+                        child: const Icon(Icons.drag_handle),
                       ),
                     ),
                   ],
@@ -577,6 +595,7 @@ class _ManagePagesScreenState extends State<_ManagePagesScreen> {
           ),
           FilledButton(
             key: PdfEditKeys.deleteConfirmButton,
+            style: AppButtonStyles.destructive(dialogContext),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Delete'),
           ),
@@ -658,34 +677,45 @@ class _Editor extends StatelessWidget {
     PdfEditCubit cubit, {
     required int columns,
   }) {
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
+    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
     return CustomScrollView(
       slivers: [
         if (state.compression != null)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(state.compression!.message),
+              padding: EdgeInsets.fromLTRB(gutter, spacing.l, gutter, 0),
+              child: Text(
+                state.compression!.message,
+                style: AppTypography.body(context),
+              ),
             ),
           ),
         if (state.passwordRejected)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: EdgeInsets.fromLTRB(gutter, spacing.s, gutter, 0),
               child: Text(
                 'That password did not work.',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                style: AppTypography.body(
+                  context,
+                )?.copyWith(color: tokens.danger),
               ),
             ),
           ),
         SliverPadding(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.symmetric(
+            horizontal: gutter,
+            vertical: spacing.l,
+          ),
           sliver: SliverGrid.builder(
             key: PdfEditKeys.pageGrid,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
               childAspectRatio: 0.72,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
+              mainAxisSpacing: spacing.m,
+              crossAxisSpacing: spacing.m,
             ),
             itemCount: state.pageCount,
             itemBuilder: (context, index) => PdfPageTile(
@@ -698,7 +728,7 @@ class _Editor extends StatelessWidget {
             ),
           ),
         ),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        SliverToBoxAdapter(child: SizedBox(height: spacing.xl)),
       ],
     );
   }
@@ -712,23 +742,26 @@ class _FocusedCompress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final spacing = context.tokens.spacing;
+    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.fromLTRB(gutter, spacing.xl, gutter, spacing.xl),
       children: [
         Text(
           'Make this PDF smaller',
-          style: Theme.of(context).textTheme.titleMedium,
+          style: AppTypography.sectionTitle(context),
         ),
-        const SizedBox(height: 8),
-        const Text(
+        SizedBox(height: spacing.s),
+        Text(
           'DocScanly will create a smaller version when compression helps. '
           'Choose whether to keep the original or replace it.',
+          style: AppTypography.body(context),
         ),
         if (state.compression case final compression?) ...[
-          const SizedBox(height: 16),
-          Text(compression.message),
+          SizedBox(height: spacing.l),
+          Text(compression.message, style: AppTypography.body(context)),
         ],
-        const SizedBox(height: 24),
+        SizedBox(height: spacing.xl),
         FilledButton.icon(
           key: PdfEditKeys.compressCopyButton,
           icon: const Icon(Icons.compress),
@@ -749,7 +782,7 @@ class _FocusedCompress extends StatelessWidget {
             }
           },
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: spacing.m),
         OutlinedButton.icon(
           key: PdfEditKeys.compressButton,
           icon: const Icon(Icons.find_replace_outlined),
@@ -812,15 +845,15 @@ class _FocusedSplitState extends State<_FocusedSplit> {
     final pageCount = widget.state.pageCount;
     final boundary = int.tryParse(_boundary.text) ?? 0;
     final validBoundary = PdfEditRules.canSplit(boundary, pageCount: pageCount);
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
+    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
 
     return Scaffold(
       key: PdfEditKeys.pageNamingScreen,
       appBar: AppBar(
         leading: CloseButton(onPressed: widget.onClose),
-        title: Text(
-          'Split PDF',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
+        title: Text('Split PDF', style: AppTypography.sectionTitle(context)),
         actions: [
           IconButton(
             key: PdfEditKeys.splitConfirmButton,
@@ -831,13 +864,13 @@ class _FocusedSplitState extends State<_FocusedSplit> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: EdgeInsets.fromLTRB(gutter, spacing.l, gutter, spacing.xxl),
         children: [
           Text(
             'Choose where to split and name both PDFs.',
-            style: Theme.of(context).textTheme.bodyLarge,
+            style: AppTypography.body(context),
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: spacing.xl),
           TextField(
             key: PdfEditKeys.splitBoundaryField,
             controller: _boundary,
@@ -848,26 +881,26 @@ class _FocusedSplitState extends State<_FocusedSplit> {
             ),
             onChanged: (_) => setState(() => _error = null),
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: spacing.xl),
           Text(
             validBoundary ? 'PDF 1 · Pages 1–$boundary' : 'PDF 1',
-            style: Theme.of(context).textTheme.labelLarge,
+            style: AppTypography.itemTitle(context),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: spacing.s),
           TextField(
             key: PdfEditKeys.splitFirstNameField,
             controller: _first,
             decoration: const InputDecoration(hintText: 'Enter a name'),
             onChanged: (_) => setState(() => _error = null),
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: spacing.xl),
           Text(
             validBoundary
                 ? 'PDF 2 · Pages ${boundary + 1}–$pageCount'
                 : 'PDF 2',
-            style: Theme.of(context).textTheme.labelLarge,
+            style: AppTypography.itemTitle(context),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: spacing.s),
           TextField(
             key: PdfEditKeys.splitSecondNameField,
             controller: _second,
@@ -875,13 +908,14 @@ class _FocusedSplitState extends State<_FocusedSplit> {
             onChanged: (_) => setState(() => _error = null),
           ),
           if (_error case final message?) ...[
-            const SizedBox(height: 12),
+            SizedBox(height: spacing.m),
             Text(
               message,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              style: AppTypography.body(
+                context,
+              )?.copyWith(color: tokens.danger),
             ),
           ],
-          const SizedBox(height: 28),
         ],
       ),
     );
@@ -942,9 +976,11 @@ class _WatermarkToolState extends State<_WatermarkTool> {
 
   @override
   Widget build(BuildContext context) {
+    final spacing = context.tokens.spacing;
+    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
     // Scrollable because the keyboard leaves less room than the form needs.
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: gutter, vertical: spacing.l),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -956,12 +992,12 @@ class _WatermarkToolState extends State<_WatermarkTool> {
             // which is what makes it a preview rather than a sample.
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: spacing.l),
           WatermarkPreview(
             text: _controller.text,
             page: widget.thumbnailBuilder(context, 0),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: spacing.xl),
           FilledButton(
             key: PdfEditKeys.watermarkCopyButton,
             onPressed: PdfEditRules.isValidWatermark(_controller.text)
@@ -986,7 +1022,7 @@ class _WatermarkToolState extends State<_WatermarkTool> {
                 : null,
             child: const Text('Save watermarked copy'),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: spacing.m),
           OutlinedButton(
             key: PdfEditKeys.watermarkConfirmButton,
             onPressed: PdfEditRules.isValidWatermark(_controller.text)
@@ -1044,8 +1080,11 @@ class _PasswordToolState extends State<_PasswordTool> {
     final cubit = context.read<PdfEditCubit>();
     final isProtected = widget.state.document?.isProtected ?? false;
 
+    final spacing = context.tokens.spacing;
+    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: gutter, vertical: spacing.l),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1061,7 +1100,7 @@ class _PasswordToolState extends State<_PasswordTool> {
             ),
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: spacing.xl),
           if (isProtected)
             FilledButton(
               key: PdfEditKeys.removePasswordButton,
@@ -1118,7 +1157,7 @@ class _Working extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       key: PdfEditKeys.progress,
-      padding: const EdgeInsets.all(8),
+      padding: EdgeInsets.all(context.tokens.spacing.s),
       child: AppProgressIndicator(
         completed: 0,
         total: 0,
@@ -1140,7 +1179,7 @@ class _Failure extends StatelessWidget {
 
     return Padding(
       key: PdfEditKeys.errorView,
-      padding: const EdgeInsets.all(8),
+      padding: EdgeInsets.all(context.tokens.spacing.s),
       child: AppErrorView(
         failure: state.failure!,
         // Every recovery returns to the editor, whichever one the failure calls
@@ -1198,12 +1237,10 @@ Future<PdfSplitDraft?> _collectSplitDraft(
               ),
               if (error != null)
                 Padding(
-                  padding: const EdgeInsets.only(top: 8),
+                  padding: EdgeInsets.only(top: context.tokens.spacing.s),
                   child: Text(
                     error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                    style: TextStyle(color: context.tokens.danger),
                   ),
                 ),
             ],
@@ -1317,12 +1354,10 @@ Future<PdfMergeDraft?> _collectMergeDraft(
                 ),
                 if (error != null)
                   Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: EdgeInsets.only(top: context.tokens.spacing.s),
                     child: Text(
                       error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                      style: TextStyle(color: context.tokens.danger),
                     ),
                   ),
               ],

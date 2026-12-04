@@ -1,6 +1,8 @@
 /// The unlock screen.
 library;
 
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/app_security/domain/app_lock.dart';
 import 'package:doc_scanly/features/app_security/presentation/cubit/app_lock_cubit.dart';
 import 'package:doc_scanly/features/app_security/presentation/security_keys.dart';
@@ -57,14 +59,15 @@ class _UnlockScreenState extends State<UnlockScreen> {
   Widget build(BuildContext context) {
     return BlocBuilder<AppLockCubit, AppLockState>(
       builder: (context, state) {
-        final theme = Theme.of(context);
+        final tokens = context.tokens;
+        final spacing = tokens.spacing;
         final cubit = context.read<AppLockCubit>();
 
         return Scaffold(
           key: SecurityKeys.unlockScreen,
           body: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(32),
+              padding: EdgeInsets.all(spacing.xxl),
               child: ConstrainedBox(
                 // Width-limited rather than stretched: on a tablet a centred
                 // column reads as a lock screen, and a full-width one reads as
@@ -74,26 +77,37 @@ class _UnlockScreenState extends State<UnlockScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     ExcludeSemantics(
-                      child: Icon(
-                        Icons.lock_outline,
-                        size: 56,
-                        color: theme.colorScheme.primary,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.mist,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.all(spacing.xl),
+                          child: Icon(
+                            Icons.lock_outline,
+                            size: 48,
+                            color: tokens.ink,
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    SizedBox(height: spacing.xl),
                     Text(
                       AppLockRules.unlockTitle,
-                      style: theme.textTheme.headlineSmall,
+                      style: AppTypography.screenTitle(context),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(height: spacing.m),
                     Text(
                       AppLockRules.unlockInstruction,
-                      style: theme.textTheme.bodyMedium,
+                      style: AppTypography.body(
+                        context,
+                      )?.copyWith(color: tokens.slate),
                       textAlign: TextAlign.center,
                     ),
                     if (state.message != null) ...[
-                      const SizedBox(height: 24),
+                      SizedBox(height: spacing.xl),
                       Semantics(
                         key: SecurityKeys.unlockMessage,
                         // A live region, so a screen reader announces a
@@ -102,14 +116,14 @@ class _UnlockScreenState extends State<UnlockScreen> {
                         liveRegion: true,
                         child: Text(
                           state.message!,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.error,
-                          ),
+                          style: AppTypography.body(
+                            context,
+                          )?.copyWith(color: tokens.danger),
                           textAlign: TextAlign.center,
                         ),
                       ),
                     ],
-                    const SizedBox(height: 32),
+                    SizedBox(height: spacing.xxl),
                     if (state.isAuthenticating)
                       const CircularProgressIndicator(
                         key: SecurityKeys.authenticatingIndicator,
@@ -128,7 +142,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
                       ),
                     if (state.needsDeviceSetup &&
                         widget.onOpenSettings != null) ...[
-                      const SizedBox(height: 12),
+                      SizedBox(height: spacing.m),
                       // Offered *instead of* a retry, not alongside it: nothing
                       // the user does here can succeed until they enrol
                       // something, so a retry button would be inert.

@@ -110,12 +110,13 @@ abstract final class AppTheme {
         ).titleLarge,
       ),
 
-      // The one accent per screen: only a filled button carries it.
+      // The one accent per screen: only a filled button carries it. The
+      // colour comes from `primary` (pinned to the accent) rather than being
+      // set here, because a theme-level background would also paint
+      // `FilledButton.tonal` solid accent instead of its quieter container.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: touch,
-          backgroundColor: palette.accent,
-          foregroundColor: palette.onAccent,
           shape: RoundedRectangleBorder(borderRadius: radii.pillRadius),
         ),
       ),

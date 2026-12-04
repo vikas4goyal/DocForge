@@ -4,6 +4,7 @@ import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_store.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/bulk_document_lifecycle.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/library_display_density_usecases.dart';
 import 'package:doc_scanly/features/document_library/domain/library_display_density.dart';
@@ -134,7 +135,8 @@ void main() {
       find.byKey(DashboardKeys.searchField),
     );
     final border = field.decoration!.border! as OutlineInputBorder;
-    expect(border.borderRadius, BorderRadius.circular(13));
+    // The search input is a mist container, so it takes the container radius.
+    expect(border.borderRadius, const AppRadii().containerRadius);
 
     await tester.enterText(find.byKey(DashboardKeys.searchField), 'policy');
     await tester.pumpAndSettle();

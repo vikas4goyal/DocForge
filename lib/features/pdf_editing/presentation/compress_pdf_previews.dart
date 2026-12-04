@@ -163,6 +163,26 @@ Widget compressPdfLongContent() => _screen(
   ),
 );
 
+/// Default 80% state on a dark phone.
+@Preview(
+  name: 'Compress PDF — phone, dark',
+  group: 'PDF editing',
+  theme: appPreviewTheme,
+  size: PreviewSize.phone,
+  brightness: Brightness.dark,
+)
+Widget compressPdfPhoneDark() => _screen(_state());
+
+/// Default 80% state on a light tablet.
+@Preview(
+  name: 'Compress PDF — tablet, light',
+  group: 'PDF editing',
+  theme: appPreviewTheme,
+  size: PreviewSize.tablet,
+  brightness: Brightness.light,
+)
+Widget compressPdfTabletLight() => _screen(_state());
+
 /// Page-quality override dialog.
 @Preview(
   name: 'Compress — page dialog',

@@ -366,6 +366,23 @@ Widget pageTileSelected() => PdfPageTile(
   onTap: () {},
 );
 
+/// A selected page on the dark theme, where the white page face meets the
+/// dark chrome.
+@Preview(
+  name: 'PdfPageTile — selected, dark',
+  group: 'PDF editing',
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+  wrapper: previewSurface,
+)
+Widget pageTileSelectedDark() => PdfPageTile(
+  index: 1,
+  pageCount: 6,
+  isSelected: true,
+  thumbnailBuilder: _thumbnail,
+  onTap: () {},
+);
+
 /// A page with no handler — the disabled state.
 @Preview(
   name: 'PdfPageTile — disabled',
@@ -407,6 +424,16 @@ Widget pageTileLongContent() => PdfPageTile(
   wrapper: previewSurface,
 )
 Widget watermarkDefault() => const WatermarkPreview(text: 'DRAFT');
+
+/// A typical watermark on the dark theme.
+@Preview(
+  name: 'WatermarkPreview — default, dark',
+  group: 'PDF editing',
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+  wrapper: previewSurface,
+)
+Widget watermarkDefaultDark() => const WatermarkPreview(text: 'DRAFT');
 
 /// Nothing typed yet — the empty state, which shows a placeholder.
 @Preview(

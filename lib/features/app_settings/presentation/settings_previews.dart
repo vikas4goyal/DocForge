@@ -175,6 +175,19 @@ Widget settingsLongContent() => _screen(
   ),
 );
 
+/// Settings at the largest supported text scale.
+///
+/// Titles and values wrap rather than clip; every row stays reachable by
+/// scrolling.
+@Preview(
+  name: 'Settings — max text scale',
+  group: 'Settings',
+  size: PreviewSize.phone,
+  textScaleFactor: 2,
+  theme: appPreviewTheme,
+)
+Widget settingsMaxTextScale() => _screen(_ready);
+
 /// Settings on a phone, light.
 @Preview(
   name: 'Settings — phone, light',
@@ -659,3 +672,43 @@ Widget namingPreviewDefault() =>
 Widget namingPreviewLongContent() => const NamingPatternPreview(
   example: 'Quarterly consulting invoice 2026-03-14 09.05.42',
 );
+
+Widget _settingsGroup() => ListView(
+  children: [
+    SettingsGroup(
+      children: [
+        SettingsValueTile(
+          title: 'Ask each time',
+          value: 'Choose a destination whenever you export',
+          onTap: () {},
+        ),
+        SettingsSwitchTile(
+          title: 'App lock',
+          value: true,
+          subtitle: 'Require authentication to open DocScanly',
+          onChanged: (_) {},
+        ),
+      ],
+    ),
+  ],
+);
+
+/// A settings group on the light paper background.
+@Preview(
+  name: 'SettingsGroup — light',
+  group: 'Settings',
+  brightness: Brightness.light,
+  theme: appPreviewTheme,
+  wrapper: previewSurface,
+)
+Widget settingsGroupLight() => _settingsGroup();
+
+/// A settings group on the dark paper background.
+@Preview(
+  name: 'SettingsGroup — dark',
+  group: 'Settings',
+  brightness: Brightness.dark,
+  theme: appPreviewTheme,
+  wrapper: previewSurface,
+)
+Widget settingsGroupDark() => _settingsGroup();

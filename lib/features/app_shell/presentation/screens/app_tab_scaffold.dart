@@ -2,6 +2,7 @@
 library;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/features/app_shell/presentation/shell_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,6 +22,10 @@ enum AppTab {
 /// previously selected destination selected underneath. A Create tab that
 /// stayed selected after the user backed out would leave the bar highlighting
 /// a screen that is not there (`design.md` D10).
+///
+/// Visually, Create is the one accent pill in the whole bar (the design's
+/// single bold move); the selected destination sits on the accent-container
+/// indicator and unselected destinations recede in slate.
 class AppTabScaffold extends StatelessWidget {
   /// Creates the scaffold.
   const AppTabScaffold({
@@ -77,8 +82,12 @@ class _CupertinoAppTabBar extends StatelessWidget {
   final ValueChanged<AppTab> onTabSelected;
   final VoidCallback onCreate;
 
+  /// The largest text scale the bar's labels follow.
+  static const _maxLabelScale = 1.5;
+
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     final mediaQuery = MediaQuery.of(context);
     final bottomInset = mediaQuery.viewPadding.bottom;
 
@@ -87,72 +96,81 @@ class _CupertinoAppTabBar extends StatelessWidget {
     // pinned to the top of the complete visible bar. Give the bar the same
     // total height but let its full-width tap regions and visual groups use
     // that height, keeping them optically centred with clearance below.
-    return MediaQuery(
-      data: mediaQuery.copyWith(
-        viewPadding: EdgeInsets.fromLTRB(
-          mediaQuery.viewPadding.left,
-          mediaQuery.viewPadding.top,
-          mediaQuery.viewPadding.right,
-          0,
+    // Like the native UITabBar, the labels grow only a little with the text
+    // scale; the full-size name is still announced by each item's semantics.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: _maxLabelScale,
+      child: MediaQuery(
+        data: mediaQuery.copyWith(
+          viewPadding: EdgeInsets.fromLTRB(
+            mediaQuery.viewPadding.left,
+            mediaQuery.viewPadding.top,
+            mediaQuery.viewPadding.right,
+            0,
+          ),
         ),
-      ),
-      child: CupertinoTabBar(
-        height: 50 + bottomInset,
-        // Create is an action, not navigation state. Keeping the selected index
-        // on 0 or 2 prevents it from looking selected after a cancelled scan.
-        currentIndex: tab == AppTab.dashboard ? 0 : 2,
-        activeColor: CupertinoColors.activeBlue.resolveFrom(context),
-        iconSize: 25,
-        onTap: (index) {
-          switch (index) {
-            case 0:
-              onTabSelected(AppTab.dashboard);
-            case 1:
-              onCreate();
-            case 2:
-              onTabSelected(AppTab.settings);
-          }
-        },
-        items: const [
-          BottomNavigationBarItem(
-            icon: _CupertinoTabItem(
-              icon: CupertinoIcons.folder,
-              label: 'Dashboard',
-              key: ShellKeys.dashboardTab,
-              semanticsLabel: ShellSemantics.dashboardTab,
+        child: CupertinoTabBar(
+          height: 50 + bottomInset,
+          // Create is an action, not navigation state. Keeping the selected index
+          // on 0 or 2 prevents it from looking selected after a cancelled scan.
+          currentIndex: tab == AppTab.dashboard ? 0 : 2,
+          backgroundColor: tokens.paper,
+          activeColor: tokens.ink,
+          inactiveColor: tokens.slate,
+          border: Border(top: BorderSide(color: tokens.hairline)),
+          iconSize: 25,
+          onTap: (index) {
+            switch (index) {
+              case 0:
+                onTabSelected(AppTab.dashboard);
+              case 1:
+                onCreate();
+              case 2:
+                onTabSelected(AppTab.settings);
+            }
+          },
+          items: const [
+            BottomNavigationBarItem(
+              icon: _CupertinoTabItem(
+                icon: CupertinoIcons.folder,
+                label: 'Dashboard',
+                key: ShellKeys.dashboardTab,
+                semanticsLabel: ShellSemantics.dashboardTab,
+              ),
+              activeIcon: _CupertinoTabItem(
+                icon: CupertinoIcons.folder_fill,
+                label: 'Dashboard',
+                key: ShellKeys.dashboardTab,
+                semanticsLabel: ShellSemantics.dashboardTab,
+                selected: true,
+              ),
             ),
-            activeIcon: _CupertinoTabItem(
-              icon: CupertinoIcons.folder_fill,
-              label: 'Dashboard',
-              key: ShellKeys.dashboardTab,
-              semanticsLabel: ShellSemantics.dashboardTab,
-              selected: true,
+            BottomNavigationBarItem(
+              icon: _CupertinoTabItem(
+                icon: CupertinoIcons.add,
+                label: 'Create',
+                key: ShellKeys.createTab,
+                semanticsLabel: ShellSemantics.createButton,
+                accent: true,
+              ),
             ),
-          ),
-          BottomNavigationBarItem(
-            icon: _CupertinoTabItem(
-              icon: CupertinoIcons.add_circled,
-              label: 'Create',
-              key: ShellKeys.createTab,
-              semanticsLabel: ShellSemantics.createButton,
+            BottomNavigationBarItem(
+              icon: _CupertinoTabItem(
+                icon: CupertinoIcons.gear,
+                label: 'Settings',
+                key: ShellKeys.settingsTab,
+                semanticsLabel: ShellSemantics.settingsTab,
+              ),
+              activeIcon: _CupertinoTabItem(
+                icon: CupertinoIcons.gear_solid,
+                label: 'Settings',
+                key: ShellKeys.settingsTab,
+                semanticsLabel: ShellSemantics.settingsTab,
+                selected: true,
+              ),
             ),
-          ),
-          BottomNavigationBarItem(
-            icon: _CupertinoTabItem(
-              icon: CupertinoIcons.gear,
-              label: 'Settings',
-              key: ShellKeys.settingsTab,
-              semanticsLabel: ShellSemantics.settingsTab,
-            ),
-            activeIcon: _CupertinoTabItem(
-              icon: CupertinoIcons.gear_solid,
-              label: 'Settings',
-              key: ShellKeys.settingsTab,
-              semanticsLabel: ShellSemantics.settingsTab,
-              selected: true,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -171,6 +189,7 @@ class _CupertinoTabItem extends StatelessWidget {
     required this.semanticsLabel,
     super.key,
     this.selected = false,
+    this.accent = false,
   });
 
   final IconData icon;
@@ -178,18 +197,107 @@ class _CupertinoTabItem extends StatelessWidget {
   final String semanticsLabel;
   final bool selected;
 
+  /// Whether this item is the Create action, drawn as the accent pill.
+  final bool accent;
+
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: semanticsLabel,
-    selected: selected,
-    button: true,
-    excludeSemantics: true,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [Icon(icon), const SizedBox(height: 2), Text(label)],
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final scheme = Theme.of(context).colorScheme;
+    // Every item gets the same pill-shaped box so icons and labels line up
+    // across the bar; only its fill differs.
+    final Color fill;
+    final Color? iconColour;
+    if (accent) {
+      fill = tokens.accent;
+      iconColour = tokens.onAccent;
+    } else if (selected) {
+      fill = scheme.secondaryContainer;
+      iconColour = scheme.onSecondaryContainer;
+    } else {
+      fill = Colors.transparent;
+      iconColour = null;
+    }
+    return Semantics(
+      label: semanticsLabel,
+      selected: selected,
+      button: true,
+      excludeSemantics: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _Pill(
+            colour: fill,
+            padding: EdgeInsets.symmetric(
+              horizontal: tokens.spacing.m,
+              vertical: tokens.spacing.xs / 2,
+            ),
+            child: Icon(icon, color: iconColour),
+          ),
+          SizedBox(height: tokens.spacing.xs / 2),
+          // One line, always: a wrapped label would lift its icon above its
+          // neighbours' and break the bar's single baseline.
+          Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A pill-shaped fill behind a tab icon.
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.colour,
+    required this.padding,
+    required this.child,
+  });
+
+  final Color colour;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: colour,
+      borderRadius: context.tokens.radii.pillRadius,
     ),
+    child: Padding(padding: padding, child: child),
   );
+}
+
+/// The Create action on the Material bar: the bar's single accent pill.
+///
+/// It occupies the same footprint as the selection indicator, so the three
+/// destinations stay evenly weighted while Create alone carries the accent.
+class _CreatePill extends StatelessWidget {
+  const _CreatePill({required this.semanticsLabel, super.key});
+
+  final String semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Semantics(
+      label: semanticsLabel,
+      button: true,
+      excludeSemantics: true,
+      child: _Pill(
+        colour: tokens.accent,
+        padding: EdgeInsets.symmetric(
+          horizontal: tokens.spacing.l,
+          vertical: tokens.spacing.xs,
+        ),
+        child: Icon(Icons.add, color: tokens.onAccent),
+      ),
+    );
+  }
 }
 
 /// Renders the native Material 3 Android navigation treatment.
@@ -204,9 +312,24 @@ class _MaterialAppTabBar extends StatelessWidget {
   final ValueChanged<AppTab> onTabSelected;
   final VoidCallback onCreate;
 
+  /// Material 3's own navigation-bar height, used when the theme sets none.
+  static const _defaultBarHeight = 80.0;
+
   @override
   Widget build(BuildContext context) {
+    // The bar's height is fixed by default, so a label that wraps at a large
+    // text scale would spill past its bottom edge. Grow the bar by the extra
+    // height two scaled label lines need instead of clipping them.
+    final labelSize =
+        Theme.of(context).textTheme.labelMedium?.fontSize ??
+        context.tokens.spacing.m;
+    final growth =
+        MediaQuery.textScalerOf(context).scale(labelSize) - labelSize;
+    final baseHeight =
+        NavigationBarTheme.of(context).height ?? _defaultBarHeight;
+
     return NavigationBar(
+      height: baseHeight + 2 * growth.clamp(0, double.infinity),
       selectedIndex: tab == AppTab.dashboard ? 0 : 2,
       onDestinationSelected: (index) {
         switch (index) {
@@ -234,8 +357,7 @@ class _MaterialAppTabBar extends StatelessWidget {
           label: 'Dashboard',
         ),
         NavigationDestination(
-          icon: _TabIcon(
-            icon: Icons.add_circle_outline,
+          icon: _CreatePill(
             key: ShellKeys.createTab,
             semanticsLabel: ShellSemantics.createButton,
           ),
