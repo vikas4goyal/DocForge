@@ -217,6 +217,10 @@ void main() {
       final document = (result as Success<Document>).value;
       expect(document.pageCount, 7);
       expect(document.sizeInBytes, '%PDF-1.7 body'.length);
+      expect(
+        document.contentModifiedAt,
+        Document.contentStamp(document.createdAt),
+      );
       expect(document.title, 'Invoice');
       // Published into the library, addressed by a library-relative path
       // rather than a device one.

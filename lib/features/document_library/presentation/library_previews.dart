@@ -26,6 +26,9 @@ import 'package:doc_scanly/features/document_library/application/usecases/docume
 import 'package:doc_scanly/features/document_library/application/usecases/document_queries.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/folder_usecases.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/trash_usecases.dart';
+import 'package:doc_scanly/features/document_library/domain/bulk_document_action.dart';
+import 'package:doc_scanly/features/document_library/domain/folder_move_rules.dart';
+import 'package:doc_scanly/features/document_library/domain/move_destination.dart';
 import 'package:doc_scanly/features/document_library/domain/repositories/document_file_store.dart';
 import 'package:doc_scanly/features/document_library/domain/repositories/library_repositories.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_cubit.dart';
@@ -46,6 +49,7 @@ import 'package:doc_scanly/features/document_library/presentation/screens/trash_
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_card.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/folder_tile.dart';
+import 'package:doc_scanly/features/document_library/presentation/widgets/library_move_destination_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -450,7 +454,9 @@ Widget documentCardCloudFailed() => previewSurface(
 Widget documentThumbnailLoading() => previewSurface(
   DocumentThumbnail(
     document: sampleDocument,
-    loadThumbnail: (_, _) => Completer<Result<String>>().future,
+    thumbnails: DocumentThumbnailSource(
+      load: (_, _) => Completer<Result<String>>().future,
+    ),
   ),
 );
 
@@ -464,7 +470,73 @@ Widget documentThumbnailLoading() => previewSurface(
 Widget documentThumbnailFallback() => previewSurface(
   DocumentThumbnail(
     document: sampleDocument,
-    loadThumbnail: (_, _) async => const Result<String>.failure(Failure.pdf()),
+    thumbnails: DocumentThumbnailSource(
+      load: (_, _) async => const Result<String>.failure(Failure.pdf()),
+    ),
+  ),
+);
+
+/// A cover whose preview was cached on an earlier launch.
+///
+/// Peeks a cache hit, so it paints on the first frame without a loader. The
+/// fixture path deliberately does not exist — previews touch no files — so the
+/// image's own error fallback is what renders; the point is the absent loader.
+@Preview(
+  name: 'DocumentThumbnail — cached first frame',
+  group: 'Library',
+  theme: appPreviewTheme,
+)
+Widget documentThumbnailCached() => previewSurface(
+  DocumentThumbnail(
+    document: sampleDocument,
+    thumbnails: DocumentThumbnailSource(
+      load: (_, _) => Completer<Result<String>>().future,
+      peek: (_, _) => '/preview-fixture/thumbnail.jpg',
+    ),
+  ),
+);
+
+/// A cover with no thumbnail source at all: the stable placeholder.
+@Preview(
+  name: 'DocumentThumbnail — empty',
+  group: 'Library',
+  theme: appPreviewTheme,
+)
+Widget documentThumbnailEmpty() =>
+    previewSurface(DocumentThumbnail(document: sampleDocument));
+
+/// A protected document's cover, which never renders page content.
+@Preview(
+  name: 'DocumentThumbnail — protected',
+  group: 'Library',
+  theme: appPreviewTheme,
+)
+Widget documentThumbnailProtected() => previewSurface(
+  DocumentThumbnail(
+    document: sampleDocument.copyWith(isProtected: true),
+    thumbnails: DocumentThumbnailSource(
+      load: (_, _) => Completer<Result<String>>().future,
+    ),
+  ),
+);
+
+/// A large cover for a long-titled document, as the dashboard grid uses.
+@Preview(
+  name: 'DocumentThumbnail — long content dark',
+  group: 'Library',
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget documentThumbnailLongContent() => previewSurface(
+  DocumentThumbnail(
+    document: sampleDocument.copyWith(
+      title: 'Quarterly reconciliation of supplier invoices and receipts 2026',
+    ),
+    width: 120,
+    height: 160,
+    thumbnails: DocumentThumbnailSource(
+      load: (_, _) async => const Result<String>.failure(Failure.pdf()),
+    ),
   ),
 );
 
@@ -777,7 +849,9 @@ class _SeededDashboardCubit extends DashboardCubit
 Widget _dashboard(DashboardState state) => BlocProvider<DashboardCubit>(
   create: (_) => _SeededDashboardCubit(state),
   child: DashboardScreen(
-    loadThumbnail: (_, _) async => const Result<String>.failure(Failure.pdf()),
+    thumbnails: DocumentThumbnailSource(
+      load: (_, _) async => const Result<String>.failure(Failure.pdf()),
+    ),
     actions: DashboardActions(
       onOpenDocument: (_) {},
       onCreateFolder: (_) {},
@@ -878,6 +952,207 @@ Widget dashboardTabletLight() => _dashboard(_dashboardState());
   brightness: Brightness.dark,
 )
 Widget dashboardTabletDark() => _dashboard(_dashboardState());
+
+/// The dashboard in selection mode, where the toolbar offers Move.
+DashboardState _selectingState() {
+  final state = _dashboardState();
+  return state.copyWith(
+    selectionMode: true,
+    selectedDocumentIds: [
+      for (final document in state.documents.take(2)) document.id,
+    ],
+  );
+}
+
+/// Selection mode: Move sits beside Archive and Trash.
+@Preview(
+  name: 'Dashboard — selecting, phone, light',
+  group: 'Library',
+  size: PreviewSize.phone,
+  theme: appPreviewTheme,
+)
+Widget dashboardSelectingPhoneLight() => _dashboard(_selectingState());
+
+/// Selection mode on a phone, dark.
+@Preview(
+  name: 'Dashboard — selecting, phone, dark',
+  group: 'Library',
+  size: PreviewSize.phone,
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget dashboardSelectingPhoneDark() => _dashboard(_selectingState());
+
+/// Selection mode on a tablet, light.
+@Preview(
+  name: 'Dashboard — selecting, tablet, light',
+  group: 'Library',
+  size: PreviewSize.tablet,
+  theme: appPreviewTheme,
+)
+Widget dashboardSelectingTabletLight() => _dashboard(_selectingState());
+
+/// Selection mode on a tablet, dark.
+@Preview(
+  name: 'Dashboard — selecting, tablet, dark',
+  group: 'Library',
+  size: PreviewSize.tablet,
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget dashboardSelectingTabletDark() => _dashboard(_selectingState());
+
+/// A bulk Move where one document collided and stays selected for retry.
+@Preview(
+  name: 'Dashboard — move partly failed',
+  group: 'Library',
+  theme: appPreviewTheme,
+)
+Widget dashboardMovePartialFailure() {
+  final state = _selectingState();
+  final failed = state.selectedDocumentIds.first;
+  return _dashboard(
+    state.copyWith(
+      selectedDocumentIds: [failed],
+      bulkStatus: DashboardBulkStatus.partialFailure,
+      bulkAction: DashboardBulkAction.move,
+      bulkMoveDestination: const ['Folder 0'],
+      bulkOutcome: BulkDocumentOutcome(
+        failed: [
+          BulkDocumentFailure(
+            documentId: failed,
+            failure: const Failure.validation(
+              issue: ValidationIssue.duplicateDocumentName,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Move destination sheet
+// ---------------------------------------------------------------------------
+
+const _moveDestinations = [
+  MoveDestination(folders: []),
+  MoveDestination(folders: ['Invoices']),
+  MoveDestination(folders: ['Invoices', '2026']),
+  MoveDestination(folders: ['Receipts'], refusal: FolderMoveRefusal.nameTaken),
+  MoveDestination(folders: ['Tax'], refusal: FolderMoveRefusal.intoItself),
+  MoveDestination(
+    folders: ['Tax', 'Quarter 3'],
+    refusal: FolderMoveRefusal.intoItself,
+  ),
+  MoveDestination(folders: ['Work']),
+];
+
+Widget _moveSheet(MoveDestinationLoader load, {String title = 'Move Tax'}) =>
+    Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: Material(
+          elevation: 1,
+          child: LibraryMoveDestinationSheet(title: title, load: load),
+        ),
+      ),
+    );
+
+Future<Result<List<MoveDestination>>> _loaded() async =>
+    const Result.success(_moveDestinations);
+
+/// The picker for a folder move: itself and its subfolders are disabled.
+@Preview(
+  name: 'MoveDestinationSheet — default',
+  group: 'Library',
+  theme: appPreviewTheme,
+)
+Widget moveDestinationSheetDefault() => _moveSheet(_loaded);
+
+/// While the library tree is being listed.
+@Preview(
+  name: 'MoveDestinationSheet — loading',
+  group: 'Library',
+  theme: appPreviewTheme,
+)
+Widget moveDestinationSheetLoading() =>
+    _moveSheet(() => Completer<Result<List<MoveDestination>>>().future);
+
+/// A library with no folders yet: only Root is offered.
+@Preview(
+  name: 'MoveDestinationSheet — empty',
+  group: 'Library',
+  theme: appPreviewTheme,
+)
+Widget moveDestinationSheetEmpty() => _moveSheet(
+  () async => const Result.success([MoveDestination(folders: [])]),
+  title: 'Move 3 documents',
+);
+
+/// The tree could not be read; Try again lists it again.
+@Preview(
+  name: 'MoveDestinationSheet — error',
+  group: 'Library',
+  theme: appPreviewTheme,
+)
+Widget moveDestinationSheetError() =>
+    _moveSheet(() async => const Result.failure(Failure.storage()));
+
+/// Deep paths and long names, with large text.
+@Preview(
+  name: 'MoveDestinationSheet — long content',
+  group: 'Library',
+  theme: appPreviewTheme,
+  textScaleFactor: 2,
+)
+Widget moveDestinationSheetLongContent() => _moveSheet(
+  () async => const Result.success([
+    MoveDestination(folders: []),
+    MoveDestination(
+      folders: [
+        'Household paperwork and receipts',
+        '2026',
+        'Quarter 3',
+        'September utilities and insurance renewals',
+      ],
+    ),
+    MoveDestination(
+      folders: ['A folder whose name goes on for quite some time'],
+      refusal: FolderMoveRefusal.nameTaken,
+    ),
+  ]),
+  title: 'Move a document with a long name into another folder',
+);
+
+/// The picker on a phone, dark.
+@Preview(
+  name: 'MoveDestinationSheet — phone, dark',
+  group: 'Library',
+  size: PreviewSize.phone,
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget moveDestinationSheetPhoneDark() => _moveSheet(_loaded);
+
+/// The picker on a tablet, light.
+@Preview(
+  name: 'MoveDestinationSheet — tablet, light',
+  group: 'Library',
+  size: PreviewSize.tablet,
+  theme: appPreviewTheme,
+)
+Widget moveDestinationSheetTabletLight() => _moveSheet(_loaded);
+
+/// The picker on a tablet, dark.
+@Preview(
+  name: 'MoveDestinationSheet — tablet, dark',
+  group: 'Library',
+  size: PreviewSize.tablet,
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget moveDestinationSheetTabletDark() => _moveSheet(_loaded);
 
 // ---------------------------------------------------------------------------
 // Trash

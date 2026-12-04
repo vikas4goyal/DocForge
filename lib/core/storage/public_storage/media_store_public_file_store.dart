@@ -345,6 +345,32 @@ class MediaStorePublicFileStore implements PublicFileStore {
   }
 
   @override
+  Future<Result<void>> moveFolder(List<String> from, List<String> toParent) {
+    if (from.isEmpty || _nestedFoldersUnsupported) {
+      // With the flat fallback there are no real folders to relocate; with an
+      // empty source the request would move the whole library into itself.
+      return Future.value(
+        const Result<void>.failure(
+          Failure.validation(
+            issue: ValidationIssue.illegalName,
+            debugDetail: 'folder cannot be moved on this device',
+          ),
+        ),
+      );
+    }
+    // The native side renames the directory and then re-points every indexed
+    // row's RELATIVE_PATH, the same mechanism Trash uses for a folder tree.
+    // It does not rewrite file contents, so DATE_MODIFIED — and with it the
+    // documents' content revisions — are unaffected.
+    return _guard(
+      () => channel.moveFolder(
+        _relativePathFor(from),
+        _relativePathFor([...toParent, from.last]),
+      ),
+    );
+  }
+
+  @override
   Future<Result<String>> writeFile(LibraryPath path, String sourcePath) =>
       _guardValue(() async {
         final folders = _effectiveFolders(path.folders);

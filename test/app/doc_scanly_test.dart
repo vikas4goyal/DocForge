@@ -618,6 +618,10 @@ class _CountingPublicFileStore implements PublicFileStore {
       _inner.renameFolder(folders, newName);
 
   @override
+  Future<Result<void>> moveFolder(List<String> from, List<String> toParent) =>
+      _inner.moveFolder(from, toParent);
+
+  @override
   Future<Result<String>> writeFile(LibraryPath path, String sourcePath) =>
       _inner.writeFile(path, sourcePath);
 

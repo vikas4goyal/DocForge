@@ -215,6 +215,7 @@ void main() {
       expect(updated.updatedAt, DateTime.utc(2026, 6, 1, 12));
       expect(updated.createdAt, document.createdAt);
       expect(updated.sizeInBytes, File(pathOf(document)).lengthSync());
+      expect(updated.contentModifiedAt, isNotNull);
     });
 
     test('leaves the document unchanged when the engine fails', () async {

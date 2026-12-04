@@ -13,6 +13,7 @@ import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/time/clock.dart';
+import 'package:doc_scanly/features/document_library/domain/folder_move_rules.dart';
 import 'package:doc_scanly/features/document_library/domain/repositories/library_repositories.dart';
 
 /// Creates a folder inside the library.
@@ -188,5 +189,145 @@ class DeleteLibraryFolder {
     }
 
     return const Result<void>.success(null);
+  }
+}
+
+/// Brings the index back in step with the library folder after a failure.
+///
+/// Injected as a function so this use case does not depend on the whole
+/// reconciliation pass; composition passes a forced reconcile.
+typedef LibraryIndexRepair = Future<void> Function();
+
+/// Moves a folder, with everything beneath it, into another folder.
+///
+/// Enforces [FolderMoveRules]: the root never moves, a folder never moves into
+/// itself or its own subtree, a move to the current parent is refused as a
+/// no-op, and a same-named folder at the destination is never merged or
+/// overwritten. The directory moves first and the index second, the order
+/// [CreateLibraryFolder] and [RenameLibraryFolder] use, so the index never
+/// describes a location the files have not reached.
+class MoveLibraryFolder {
+  /// Creates the use case.
+  const MoveLibraryFolder(
+    this._store,
+    this._folders,
+    this._documents, {
+    this._repairIndex,
+  });
+
+  final PublicFileStore _store;
+  final FolderRepository _folders;
+  final DocumentRepository _documents;
+  final LibraryIndexRepair? _repairIndex;
+
+  /// Moves the folder at [source] beneath [destinationParent].
+  ///
+  /// An empty [destinationParent] is the library root. Returns the folder's
+  /// new path segments.
+  ///
+  /// Fails with `Failure.validation` carrying the refusal's issue (see
+  /// [FolderMoveRefusal.issue]) before anything is touched; with the store's
+  /// failure when listing the destination or moving fails — after asking
+  /// [_repairIndex] to re-read the library, so the index matches whatever the
+  /// platform actually did. No file is ever deleted by this operation.
+  Future<Result<List<String>>> call(
+    List<String> source,
+    List<String> destinationParent,
+  ) async {
+    if (source.isEmpty) {
+      return Result<List<String>>.failure(
+        Failure.validation(issue: FolderMoveRefusal.root.issue),
+      );
+    }
+
+    final listed = await _store.list(destinationParent);
+    if (listed case Failed(:final failure)) {
+      return Result<List<String>>.failure(failure);
+    }
+    final siblings = [
+      for (final entry in listed.valueOrNull!)
+        if (entry.isFolder) entry.name,
+    ];
+    final refusal = FolderMoveRules.check(
+      source,
+      destinationParent,
+      destinationFolderNames: siblings,
+    );
+    if (refusal != null) {
+      return Result<List<String>>.failure(
+        Failure.validation(issue: refusal.issue),
+      );
+    }
+
+    final moved = await _store.moveFolder(source, destinationParent);
+    if (moved case Failed(:final failure)) {
+      // A platform failure can leave part of the tree moved (MediaStore
+      // re-points rows one by one). Re-reading the library is what makes the
+      // index describe the files where they actually are now.
+      await _repairIndex?.call();
+      return Result<List<String>>.failure(failure);
+    }
+
+    final target = [...destinationParent, source.last];
+    await _repathDocuments(source, target);
+    await _repathFolders(source, target);
+    return Result<List<String>>.success(List.unmodifiable(target));
+  }
+
+  /// Re-points every active and archived document beneath [source].
+  ///
+  /// Only the location changes: the record keeps its identity, its folder
+  /// assignment and its content revision, which is what keeps the document's
+  /// cached thumbnail valid.
+  Future<void> _repathDocuments(
+    List<String> source,
+    List<String> target,
+  ) async {
+    for (final filter in const [DocumentFilter.all, DocumentFilter.archived]) {
+      final indexed = await _documents.query(filter: filter);
+      for (final document in indexed.valueOrNull ?? const <Document>[]) {
+        final folders = document.libraryPath.folders;
+        if (!FolderMoveRules.isAtOrBelow(folders, source)) continue;
+
+        final moved = LibraryPath.raw(
+          folders: List.unmodifiable([
+            ...target,
+            ...folders.sublist(source.length),
+          ]),
+          fileName: document.fileName,
+        );
+        // The iCloud byte path usually mirrors the library path; when it did,
+        // keep it in step so a download reads the file where it now is.
+        final cloudPath = document.cloudRelativePath;
+        await _documents.save(
+          document.copyWith(
+            libraryPath: moved,
+            cloudRelativePath: cloudPath == document.relativePath
+                ? moved.relative
+                : cloudPath,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Re-points the moved folder's record and every descendant folder record.
+  Future<void> _repathFolders(List<String> source, List<String> target) async {
+    final all = await _folders.all();
+    for (final folder in all.valueOrNull ?? const <Folder>[]) {
+      final relative = folder.relativePath.trim();
+      if (relative.isEmpty) continue;
+      final segments = relative.split('/');
+      if (!FolderMoveRules.isAtOrBelow(segments, source)) continue;
+
+      await _folders.save(
+        folder.copyWith(
+          relativePath: [
+            ...target,
+            ...segments.sublist(source.length),
+          ].join('/'),
+        ),
+      );
+    }
   }
 }

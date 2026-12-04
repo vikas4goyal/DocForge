@@ -56,6 +56,12 @@ enum ValidationIssue {
 
   /// A destructive bulk action was submitted without its reviewed confirmation.
   bulkActionNotConfirmed,
+
+  /// A folder move targeted the folder itself or one of its own subfolders.
+  folderMoveIntoItself,
+
+  /// A move targeted the location the item is already in.
+  alreadyAtDestination,
 }
 
 /// Every way an operation in DocScanly can fail.

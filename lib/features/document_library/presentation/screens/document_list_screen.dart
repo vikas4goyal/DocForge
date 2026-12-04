@@ -34,7 +34,7 @@ class DocumentListScreen extends StatefulWidget {
     this.emptyMessage,
     this.onScan,
     this.actions,
-    this.loadThumbnail,
+    this.thumbnails,
   });
 
   /// Title shown in the app bar.
@@ -59,7 +59,7 @@ class DocumentListScreen extends StatefulWidget {
   final List<Widget>? actions;
 
   /// Lazily resolves first-page previews for visible document rows.
-  final DocumentThumbnailLoader? loadThumbnail;
+  final DocumentThumbnailSource? thumbnails;
 
   @override
   State<DocumentListScreen> createState() => _DocumentListScreenState();
@@ -129,7 +129,7 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
             state: state,
             controller: _scrollController,
             onOpenDocument: widget.onOpenDocument,
-            loadThumbnail: widget.loadThumbnail,
+            thumbnails: widget.thumbnails,
           ),
         },
       ),
@@ -143,13 +143,13 @@ class _DocumentList extends StatelessWidget {
     required this.state,
     required this.controller,
     required this.onOpenDocument,
-    required this.loadThumbnail,
+    required this.thumbnails,
   });
 
   final DocumentListState state;
   final ScrollController controller;
   final void Function(DocumentId id) onOpenDocument;
-  final DocumentThumbnailLoader? loadThumbnail;
+  final DocumentThumbnailSource? thumbnails;
 
   @override
   Widget build(BuildContext context) {
@@ -201,7 +201,7 @@ class _DocumentList extends StatelessWidget {
         final document = state.documents[index];
         return DocumentCard(
           document: document,
-          loadThumbnail: loadThumbnail,
+          thumbnails: thumbnails,
           onTap: () => onOpenDocument(document.id),
           onToggleFavourite: state.filter == DocumentFilter.archived
               ? null

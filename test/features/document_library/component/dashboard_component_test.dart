@@ -1,16 +1,28 @@
 /// Tier 2 — the compact dashboard over its real Cubit and storage boundaries.
 library;
 
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
+import 'package:doc_scanly/core/storage/public_storage/document_file_resolver.dart';
 import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_store.dart';
+import 'package:doc_scanly/core/time/clock.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/bulk_document_lifecycle.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/document_lifecycle.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/document_queries.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/document_thumbnails.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/library_folder_usecases.dart';
+import 'package:doc_scanly/features/document_library/infrastructure/datasource/derived_thumbnail_cache.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_dashboard_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/dashboard_screen.dart';
+import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,17 +55,37 @@ void main() {
     return document;
   }
 
-  Future<void> pumpDashboard(WidgetTester tester) async {
-    cubit = DashboardCubit(store: store, index: documents);
+  Future<void> pumpDashboard(
+    WidgetTester tester, {
+    DocumentThumbnailSource? thumbnails,
+  }) async {
+    final folders = FakeFolderRepository();
+    final move = MoveDocument(
+      documents,
+      FixedClock(DateTime.utc(2026, 9)),
+      store,
+      folders,
+    );
+    cubit = DashboardCubit(
+      store: store,
+      index: documents,
+      bulkMoveDocuments: BulkMoveDocuments(move.toFolder),
+      moveLibraryFolder: MoveLibraryFolder(store, folders, documents),
+      loadMoveDestinations: LoadMoveDestinations(store),
+    );
     addTearDown(cubit.close);
 
     await pumpComponent(
       tester,
       DashboardScreen(
-        loadThumbnail: (document, pageNumber) async {
-          thumbnailRequests.add('${document.id.value}:$pageNumber');
-          return const Result<String>.failure(Failure.pdf());
-        },
+        thumbnails:
+            thumbnails ??
+            DocumentThumbnailSource(
+              load: (document, pageNumber) async {
+                thumbnailRequests.add('${document.id.value}:$pageNumber');
+                return const Result<String>.failure(Failure.pdf());
+              },
+            ),
         actions: DashboardActions(
           onOpenDocument: (_) {},
           onCreateFolder: (_) {},
@@ -119,4 +151,192 @@ void main() {
     expectVisible(DashboardKeys.breadcrumbRoot);
     expect(find.text('Invoices'), findsOneWidget);
   });
+
+  group('moving', () {
+    Future<void> tapKey(WidgetTester tester, Key key) async {
+      await tester.ensureVisible(find.byKey(key));
+      await tester.tap(find.byKey(key));
+      await settleComponent(tester);
+    }
+
+    Future<void> selectAll(WidgetTester tester) async {
+      await tapKey(tester, DashboardKeys.selectButton);
+      await tapKey(tester, DashboardKeys.selectAll);
+    }
+
+    Future<void> openFolderMenu(WidgetTester tester, String name) async {
+      await tapKey(tester, DashboardKeys.folderMenu(name));
+      await tester.tap(find.byKey(DashboardKeys.folderMove));
+      await settleComponent(tester);
+    }
+
+    testWidgets('bulk Move files every selected document in one action', (
+      tester,
+    ) async {
+      seed('One.pdf', 1);
+      seed('Two.pdf', 2);
+      store.folderPaths.add('Tax');
+      await pumpDashboard(tester);
+
+      await selectAll(tester);
+      await tapKey(tester, DashboardKeys.bulkMove);
+      expectVisible(LibraryKeys.moveDestinationSheet);
+      await tapKey(tester, LibraryKeys.moveDestination('Tax'));
+      await tapKey(tester, LibraryKeys.moveDestinationConfirm);
+
+      expect(store.files.keys, containsAll(['Tax/One.pdf', 'Tax/Two.pdf']));
+      expectNotVisible(DashboardKeys.selectionToolbar);
+      expect(find.byKey(DashboardKeys.documentTile('One.pdf')), findsNothing);
+    });
+
+    testWidgets('a collision stays selected, names Move, and retries', (
+      tester,
+    ) async {
+      seed('One.pdf', 1);
+      seed('Two.pdf', 2);
+      store
+        ..folderPaths.add('Tax')
+        ..files['Tax/Two.pdf'] = 'other';
+      await pumpDashboard(tester);
+
+      await selectAll(tester);
+      await tapKey(tester, DashboardKeys.bulkMove);
+      await tapKey(tester, LibraryKeys.moveDestination('Tax'));
+      await tapKey(tester, LibraryKeys.moveDestinationConfirm);
+
+      expectVisible(DashboardKeys.bulkPartialFailure);
+      expect(find.textContaining('could not be moved'), findsOneWidget);
+      expect(find.textContaining('already in this folder'), findsOneWidget);
+      expect(cubit.state.selectedDocumentIds, [const DocumentId('Two.pdf')]);
+
+      store.files.remove('Tax/Two.pdf');
+      await tester.tap(find.text('Retry'));
+      await settleComponent(tester);
+
+      expect(store.files['Tax/Two.pdf'], 'pdf');
+      expectNotVisible(DashboardKeys.selectionToolbar);
+    });
+
+    testWidgets('inside a folder, selected documents move to Root', (
+      tester,
+    ) async {
+      seed('Tax/Receipt.pdf', 1);
+      await pumpDashboard(tester);
+      await cubit.openFolder('Tax');
+      await settleComponent(tester);
+
+      await selectAll(tester);
+      await tapKey(tester, DashboardKeys.bulkMove);
+      await tapKey(tester, LibraryKeys.moveDestinationRoot);
+      await tapKey(tester, LibraryKeys.moveDestinationConfirm);
+
+      expect(store.files.keys, contains('Receipt.pdf'));
+      expect(
+        documents.documents[const DocumentId('Tax/Receipt.pdf')]!.relativePath,
+        'Receipt.pdf',
+      );
+    });
+
+    testWidgets('a folder moves into a sibling from its menu', (tester) async {
+      seed('Tax/Receipt.pdf', 1);
+      store.folderPaths.add('Archive');
+      await pumpDashboard(tester);
+
+      await openFolderMenu(tester, 'Tax');
+      // The folder itself is never a destination.
+      final self = tester.widget<ListTile>(
+        find.byKey(LibraryKeys.moveDestination('Tax')),
+      );
+      expect(self.enabled, isFalse);
+      await tapKey(tester, LibraryKeys.moveDestination('Archive'));
+      await tapKey(tester, LibraryKeys.moveDestinationConfirm);
+
+      expect(store.files.keys, contains('Archive/Tax/Receipt.pdf'));
+      expect(find.text('Moved Tax to Archive'), findsOneWidget);
+      expect(find.byKey(DashboardKeys.folderTile('Tax')), findsNothing);
+    });
+
+    testWidgets('a nested folder moves to Root', (tester) async {
+      seed('Archive/Tax/Receipt.pdf', 1);
+      await pumpDashboard(tester);
+      await cubit.openFolder('Archive');
+      await settleComponent(tester);
+
+      await openFolderMenu(tester, 'Tax');
+      await tapKey(tester, LibraryKeys.moveDestinationRoot);
+      await tapKey(tester, LibraryKeys.moveDestinationConfirm);
+
+      expect(store.files.keys, contains('Tax/Receipt.pdf'));
+      expect(store.folderPaths, isNot(contains('Archive/Tax')));
+    });
+
+    testWidgets('a store failure is reported on the folder move key', (
+      tester,
+    ) async {
+      seed('Tax/Receipt.pdf', 1);
+      store
+        ..folderPaths.add('Archive')
+        ..failures['moveFolder'] = const Failure.storage();
+      await pumpDashboard(tester);
+
+      await openFolderMenu(tester, 'Tax');
+      await tapKey(tester, LibraryKeys.moveDestination('Archive'));
+      await tapKey(tester, LibraryKeys.moveDestinationConfirm);
+
+      expectVisible(DashboardKeys.folderMoveFailure);
+      expect(store.files.keys, contains('Tax/Receipt.pdf'));
+    });
+  });
+
+  testWidgets(
+    'a thumbnail cached on an earlier launch shows with no loader or PDF read',
+    (tester) async {
+      final document = seed('Tax/Receipt.pdf', 3);
+      seed('Invoice.pdf', 4);
+      final directory = Directory.systemTemp.createTempSync('dash_thumbs_');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final cache = DerivedThumbnailCache(
+        cacheDirectory: directory,
+        render: (_, {required pageNumber, required width, password}) async =>
+            Result<Uint8List>.success(Uint8List.fromList([1, 2, 3])),
+      );
+      // The previous launch rendered and cached both previews.
+      await tester.runAsync(() async {
+        for (final indexed in documents.documents.values) {
+          await cache.thumbnailFor(indexed, filePath: '/unused.pdf');
+        }
+      });
+      final resolver = _CountingResolver();
+      final load = LoadDocumentPageThumbnail(cache, resolver);
+
+      await pumpDashboard(
+        tester,
+        thumbnails: DocumentThumbnailSource(load: load.call, peek: load.peek),
+      );
+
+      expect(
+        find.byKey(LibraryKeys.documentThumbnail(document.id.value)),
+        findsWidgets,
+      );
+      expect(
+        find.byKey(LibraryKeys.documentThumbnailLoading(document.id.value)),
+        findsNothing,
+      );
+      expect(resolver.calls, 0);
+    },
+  );
+}
+
+class _CountingResolver implements DocumentFileResolver {
+  int calls = 0;
+
+  @override
+  Future<Result<String>> pathFor(Document document) async {
+    calls++;
+    return const Result<String>.failure(Failure.notFound());
+  }
+
+  @override
+  Future<Result<void>> release(Document document) async =>
+      const Result<void>.success(null);
 }

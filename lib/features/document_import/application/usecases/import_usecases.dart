@@ -309,6 +309,7 @@ class ImportPdf {
       title: title,
       createdAt: now,
       updatedAt: now,
+      contentModifiedAt: Document.contentStamp(now),
       pageCount: inspected.valueOrNull!,
       // Measured from the staged copy rather than the source, so the figure on
       // the record is what was actually written.

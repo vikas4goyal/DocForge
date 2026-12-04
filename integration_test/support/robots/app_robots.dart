@@ -186,6 +186,87 @@ class DashboardRobot extends Robot {
     await waitUntilGone(DashboardKeys.selectionToolbar);
   });
 
+  /// Waits until [documentId]'s thumbnail image has actually been rendered.
+  ///
+  /// Stricter than [waitForDocumentThumbnail], whose frame is on screen while
+  /// the render is still in flight.
+  Future<void> waitForRenderedThumbnail(String documentId) =>
+      step('rendering the thumbnail for $documentId', () async {
+        final frame = find.byKey(LibraryKeys.documentThumbnail(documentId));
+        final image = find.descendant(of: frame, matching: find.byType(Image));
+        for (var attempt = 0; attempt < 300; attempt++) {
+          if (image.evaluate().isNotEmpty) return;
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        fail('The thumbnail for $documentId never rendered.');
+      });
+
+  /// Waits for [documentId]'s thumbnail, failing if a loader ever shows.
+  ///
+  /// Checked on every frame, because the regression this guards against is a
+  /// loader that flashes for a frame or two before the cached image appears.
+  Future<void> expectThumbnailWithoutLoader(String documentId) =>
+      step('showing the cached thumbnail for $documentId', () async {
+        final loader = find.byKey(
+          LibraryKeys.documentThumbnailLoading(documentId),
+        );
+        final image = find.descendant(
+          of: find.byKey(LibraryKeys.documentThumbnail(documentId)),
+          matching: find.byType(Image),
+        );
+        for (var frame = 0; frame < 300; frame++) {
+          expect(
+            loader,
+            findsNothing,
+            reason: 'A cached thumbnail must not show a loader (frame $frame).',
+          );
+          if (image.evaluate().isNotEmpty) return;
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        fail('The thumbnail for $documentId never appeared.');
+      });
+
+  /// Picks [folders] in the open destination sheet and confirms.
+  ///
+  /// An empty [folders] is the library root.
+  Future<void> chooseDestination(List<String> folders) => step(
+    'choosing ${folders.isEmpty ? 'Root' : folders.join('/')} as destination',
+    () async {
+      await waitFor(LibraryKeys.moveDestinationSheet);
+      await pumpUntilAnyOf(tester, [
+        LibraryKeys.moveDestinationRoot,
+        LibraryKeys.moveDestinationRetry,
+      ]);
+      final row = folders.isEmpty
+          ? LibraryKeys.moveDestinationRoot
+          : LibraryKeys.moveDestination(folders.join('__'));
+      await tester.ensureVisible(find.byKey(row));
+      await tap(row);
+      await tap(LibraryKeys.moveDestinationConfirm);
+      await waitUntilGone(LibraryKeys.moveDestinationSheet);
+    },
+  );
+
+  /// Moves the current selection into [folders] in one action.
+  Future<void> bulkMove(List<String> folders) =>
+      step('moving the selection', () async {
+        await tap(DashboardKeys.bulkMove);
+        await chooseDestination(folders);
+        await waitUntilGone(DashboardKeys.selectionToolbar);
+      });
+
+  /// Moves the folder [name], shown in the open folder, into [folders].
+  Future<void> moveFolder(String name, List<String> folders) =>
+      step('moving folder $name', () async {
+        await tap(DashboardKeys.folderMenu(name));
+        await tap(DashboardKeys.folderMove);
+        await chooseDestination(folders);
+        if (find.byKey(DashboardKeys.folderMoveFailure).evaluate().isNotEmpty) {
+          fail('Moving folder $name failed.');
+        }
+        await waitUntilGone(DashboardKeys.folderTile(name));
+      });
+
   /// Waits for the visible document's bounded first-page preview surface.
   Future<void> waitForDocumentThumbnail(String documentId) => step(
     'loading the dashboard thumbnail for $documentId',

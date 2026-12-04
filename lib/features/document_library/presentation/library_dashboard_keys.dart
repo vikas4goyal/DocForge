@@ -47,6 +47,9 @@ abstract final class DashboardKeys {
   /// Confirms the reviewed bulk Trash flow.
   static const bulkTrashConfirm = Key('dashboard_bulk_trash_confirm');
 
+  /// Opens the destination picker for moving the selected documents.
+  static const bulkMove = Key('dashboard_bulk_move');
+
   /// Leaves selection without a mutation.
   static const selectionCancel = Key('dashboard_selection_cancel');
 
@@ -123,6 +126,12 @@ abstract final class DashboardKeys {
 
   /// Rename action in an open folder menu.
   static const folderRename = Key('dashboard_folder_rename');
+
+  /// Move-into-another-folder action in an open folder menu.
+  static const folderMove = Key('dashboard_folder_move');
+
+  /// Reports that a folder could not be moved, naming why.
+  static const folderMoveFailure = Key('dashboard_folder_move_failure');
 
   /// Move-to-Trash action in an open folder menu.
   static const folderTrash = Key('dashboard_folder_trash');

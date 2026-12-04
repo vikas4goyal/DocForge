@@ -697,6 +697,11 @@ Future<Widget> buildDocScanly({
 
   // Wrapped outside the app, so the re-lock happens whatever route the user was
   // on when the phone went into a pocket.
+  // Local to this composition, not global: the sweep is a once-per-launch
+  // chore, deferred until after the first reconcile so it neither competes
+  // with first-frame thumbnail work nor sweeps against a stale index.
+  var sweptThumbnails = false;
+
   return AppLockObserver(
     key: SecurityKeys.appLockObserver,
     gate: lockGate,
@@ -713,6 +718,10 @@ Future<Widget> buildDocScanly({
         // Only on a real change: this runs on every resume, and a reload puts
         // Home back into its loading state.
         if (await reconcileLibrary()) routeObserver.libraryChanged();
+        if (!sweptThumbnails) {
+          sweptThumbnails = true;
+          unawaited(library.sweepStaleThumbnails());
+        }
       },
       externalTriggers: usesICloudAuthority
           ? cloudStorage!.cloud.identityChanges

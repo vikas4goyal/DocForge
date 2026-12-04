@@ -85,4 +85,66 @@ void main() {
 
     expect(calls, [ids[1]]);
   });
+
+  group('BulkMoveDocuments', () {
+    test('moves every document to the chosen destination in order', () async {
+      final visited = <String>[];
+      final outcome = await BulkMoveDocuments((id, folders) async {
+        visited.add('${id.value}->${folders.join('/')}');
+        return Result<Document>.success(sampleDocument.copyWith(id: id));
+      })(BulkDocumentRequest(documentIds: ids, destinationFolders: ['Tax']));
+
+      expect(visited, ['one->Tax', 'two->Tax', 'three->Tax']);
+      expect(outcome.succeeded, ids);
+      expect(outcome.isComplete, isTrue);
+    });
+
+    test('an empty destination is the library root', () async {
+      final destinations = <List<String>>[];
+      await BulkMoveDocuments((id, folders) async {
+        destinations.add(folders);
+        return Result<Document>.success(sampleDocument);
+      })(BulkDocumentRequest(documentIds: [ids.first], destinationFolders: []));
+
+      expect(destinations.single, isEmpty);
+    });
+
+    test('a collision fails that document alone', () async {
+      final outcome = await BulkMoveDocuments((id, folders) async {
+        return id == ids[1]
+            ? const Result<Document>.failure(
+                Failure.validation(
+                  issue: ValidationIssue.duplicateDocumentName,
+                ),
+              )
+            : Result<Document>.success(sampleDocument.copyWith(id: id));
+      })(BulkDocumentRequest(documentIds: ids, destinationFolders: ['Tax']));
+
+      expect(outcome.succeeded, [ids[0], ids[2]]);
+      expect(outcome.failed.single.documentId, ids[1]);
+      expect(
+        (outcome.failed.single.failure as ValidationFailure).issue,
+        ValidationIssue.duplicateDocumentName,
+      );
+    });
+
+    test('refuses a request with no chosen destination', () async {
+      var calls = 0;
+      final outcome = await BulkMoveDocuments((id, folders) async {
+        calls++;
+        return Result<Document>.success(sampleDocument);
+      })(BulkDocumentRequest(documentIds: ids));
+
+      expect(calls, 0);
+      expect(outcome.failed, hasLength(3));
+      expect(
+        outcome.failed.every(
+          (failure) =>
+              (failure.failure as ValidationFailure).issue ==
+              ValidationIssue.bulkActionNotConfirmed,
+        ),
+        isTrue,
+      );
+    });
+  });
 }

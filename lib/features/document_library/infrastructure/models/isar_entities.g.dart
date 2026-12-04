@@ -32,78 +32,83 @@ const DocumentEntitySchema = CollectionSchema(
       name: r'contentAvailability',
       type: IsarType.string,
     ),
-    r'createdAt': PropertySchema(
+    r'contentModifiedAt': PropertySchema(
       id: 3,
+      name: r'contentModifiedAt',
+      type: IsarType.dateTime,
+    ),
+    r'createdAt': PropertySchema(
+      id: 4,
       name: r'createdAt',
       type: IsarType.dateTime,
     ),
     r'fileName': PropertySchema(
-      id: 4,
+      id: 5,
       name: r'fileName',
       type: IsarType.string,
     ),
     r'folderPath': PropertySchema(
-      id: 5,
+      id: 6,
       name: r'folderPath',
       type: IsarType.string,
     ),
     r'folderUuid': PropertySchema(
-      id: 6,
+      id: 7,
       name: r'folderUuid',
       type: IsarType.string,
     ),
     r'isArchived': PropertySchema(
-      id: 7,
+      id: 8,
       name: r'isArchived',
       type: IsarType.bool,
     ),
     r'isFavourite': PropertySchema(
-      id: 8,
+      id: 9,
       name: r'isFavourite',
       type: IsarType.bool,
     ),
     r'isProtected': PropertySchema(
-      id: 9,
+      id: 10,
       name: r'isProtected',
       type: IsarType.bool,
     ),
     r'pageCount': PropertySchema(
-      id: 10,
+      id: 11,
       name: r'pageCount',
       type: IsarType.long,
     ),
     r'schemaVersion': PropertySchema(
-      id: 11,
+      id: 12,
       name: r'schemaVersion',
       type: IsarType.long,
     ),
     r'sizeInBytes': PropertySchema(
-      id: 12,
+      id: 13,
       name: r'sizeInBytes',
       type: IsarType.long,
     ),
-    r'title': PropertySchema(id: 13, name: r'title', type: IsarType.string),
+    r'title': PropertySchema(id: 14, name: r'title', type: IsarType.string),
     r'titleWords': PropertySchema(
-      id: 14,
+      id: 15,
       name: r'titleWords',
       type: IsarType.stringList,
     ),
     r'trashUuid': PropertySchema(
-      id: 15,
+      id: 16,
       name: r'trashUuid',
       type: IsarType.string,
     ),
     r'trashedAt': PropertySchema(
-      id: 16,
+      id: 17,
       name: r'trashedAt',
       type: IsarType.dateTime,
     ),
     r'updatedAt': PropertySchema(
-      id: 17,
+      id: 18,
       name: r'updatedAt',
       type: IsarType.dateTime,
     ),
-    r'uuid': PropertySchema(id: 18, name: r'uuid', type: IsarType.string),
+    r'uuid': PropertySchema(id: 19, name: r'uuid', type: IsarType.string),
   },
 
   estimateSize: _documentEntityEstimateSize,
@@ -272,22 +277,23 @@ void _documentEntitySerialize(
   writer.writeString(offsets[0], object.cloudRelativePath);
   writer.writeString(offsets[1], object.cloudResourceIdentifier);
   writer.writeString(offsets[2], object.contentAvailability);
-  writer.writeDateTime(offsets[3], object.createdAt);
-  writer.writeString(offsets[4], object.fileName);
-  writer.writeString(offsets[5], object.folderPath);
-  writer.writeString(offsets[6], object.folderUuid);
-  writer.writeBool(offsets[7], object.isArchived);
-  writer.writeBool(offsets[8], object.isFavourite);
-  writer.writeBool(offsets[9], object.isProtected);
-  writer.writeLong(offsets[10], object.pageCount);
-  writer.writeLong(offsets[11], object.schemaVersion);
-  writer.writeLong(offsets[12], object.sizeInBytes);
-  writer.writeString(offsets[13], object.title);
-  writer.writeStringList(offsets[14], object.titleWords);
-  writer.writeString(offsets[15], object.trashUuid);
-  writer.writeDateTime(offsets[16], object.trashedAt);
-  writer.writeDateTime(offsets[17], object.updatedAt);
-  writer.writeString(offsets[18], object.uuid);
+  writer.writeDateTime(offsets[3], object.contentModifiedAt);
+  writer.writeDateTime(offsets[4], object.createdAt);
+  writer.writeString(offsets[5], object.fileName);
+  writer.writeString(offsets[6], object.folderPath);
+  writer.writeString(offsets[7], object.folderUuid);
+  writer.writeBool(offsets[8], object.isArchived);
+  writer.writeBool(offsets[9], object.isFavourite);
+  writer.writeBool(offsets[10], object.isProtected);
+  writer.writeLong(offsets[11], object.pageCount);
+  writer.writeLong(offsets[12], object.schemaVersion);
+  writer.writeLong(offsets[13], object.sizeInBytes);
+  writer.writeString(offsets[14], object.title);
+  writer.writeStringList(offsets[15], object.titleWords);
+  writer.writeString(offsets[16], object.trashUuid);
+  writer.writeDateTime(offsets[17], object.trashedAt);
+  writer.writeDateTime(offsets[18], object.updatedAt);
+  writer.writeString(offsets[19], object.uuid);
 }
 
 DocumentEntity _documentEntityDeserialize(
@@ -300,23 +306,24 @@ DocumentEntity _documentEntityDeserialize(
   object.cloudRelativePath = reader.readStringOrNull(offsets[0]);
   object.cloudResourceIdentifier = reader.readStringOrNull(offsets[1]);
   object.contentAvailability = reader.readStringOrNull(offsets[2]);
-  object.createdAt = reader.readDateTime(offsets[3]);
-  object.fileName = reader.readString(offsets[4]);
-  object.folderPath = reader.readString(offsets[5]);
-  object.folderUuid = reader.readStringOrNull(offsets[6]);
+  object.contentModifiedAt = reader.readDateTimeOrNull(offsets[3]);
+  object.createdAt = reader.readDateTime(offsets[4]);
+  object.fileName = reader.readString(offsets[5]);
+  object.folderPath = reader.readString(offsets[6]);
+  object.folderUuid = reader.readStringOrNull(offsets[7]);
   object.id = id;
-  object.isArchived = reader.readBool(offsets[7]);
-  object.isFavourite = reader.readBool(offsets[8]);
-  object.isProtected = reader.readBool(offsets[9]);
-  object.pageCount = reader.readLong(offsets[10]);
-  object.schemaVersion = reader.readLong(offsets[11]);
-  object.sizeInBytes = reader.readLong(offsets[12]);
-  object.title = reader.readString(offsets[13]);
-  object.titleWords = reader.readStringList(offsets[14]) ?? [];
-  object.trashUuid = reader.readStringOrNull(offsets[15]);
-  object.trashedAt = reader.readDateTimeOrNull(offsets[16]);
-  object.updatedAt = reader.readDateTime(offsets[17]);
-  object.uuid = reader.readString(offsets[18]);
+  object.isArchived = reader.readBool(offsets[8]);
+  object.isFavourite = reader.readBool(offsets[9]);
+  object.isProtected = reader.readBool(offsets[10]);
+  object.pageCount = reader.readLong(offsets[11]);
+  object.schemaVersion = reader.readLong(offsets[12]);
+  object.sizeInBytes = reader.readLong(offsets[13]);
+  object.title = reader.readString(offsets[14]);
+  object.titleWords = reader.readStringList(offsets[15]) ?? [];
+  object.trashUuid = reader.readStringOrNull(offsets[16]);
+  object.trashedAt = reader.readDateTimeOrNull(offsets[17]);
+  object.updatedAt = reader.readDateTime(offsets[18]);
+  object.uuid = reader.readString(offsets[19]);
   return object;
 }
 
@@ -334,36 +341,38 @@ P _documentEntityDeserializeProp<P>(
     case 2:
       return (reader.readStringOrNull(offset)) as P;
     case 3:
-      return (reader.readDateTime(offset)) as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 4:
-      return (reader.readString(offset)) as P;
+      return (reader.readDateTime(offset)) as P;
     case 5:
       return (reader.readString(offset)) as P;
     case 6:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readString(offset)) as P;
     case 7:
-      return (reader.readBool(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 8:
       return (reader.readBool(offset)) as P;
     case 9:
       return (reader.readBool(offset)) as P;
     case 10:
-      return (reader.readLong(offset)) as P;
+      return (reader.readBool(offset)) as P;
     case 11:
       return (reader.readLong(offset)) as P;
     case 12:
       return (reader.readLong(offset)) as P;
     case 13:
-      return (reader.readString(offset)) as P;
+      return (reader.readLong(offset)) as P;
     case 14:
-      return (reader.readStringList(offset) ?? []) as P;
+      return (reader.readString(offset)) as P;
     case 15:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readStringList(offset) ?? []) as P;
     case 16:
-      return (reader.readDateTimeOrNull(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 17:
-      return (reader.readDateTime(offset)) as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 18:
+      return (reader.readDateTime(offset)) as P;
+    case 19:
       return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -1628,6 +1637,79 @@ extension DocumentEntityQueryFilter
         FilterCondition.greaterThan(
           property: r'contentAvailability',
           value: '',
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterFilterCondition>
+  contentModifiedAtIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'contentModifiedAt'),
+      );
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterFilterCondition>
+  contentModifiedAtIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'contentModifiedAt'),
+      );
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterFilterCondition>
+  contentModifiedAtEqualTo(DateTime? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'contentModifiedAt', value: value),
+      );
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterFilterCondition>
+  contentModifiedAtGreaterThan(DateTime? value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'contentModifiedAt',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterFilterCondition>
+  contentModifiedAtLessThan(DateTime? value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'contentModifiedAt',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterFilterCondition>
+  contentModifiedAtBetween(
+    DateTime? lower,
+    DateTime? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'contentModifiedAt',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
         ),
       );
     });
@@ -3190,6 +3272,20 @@ extension DocumentEntityQuerySortBy
     });
   }
 
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterSortBy>
+  sortByContentModifiedAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'contentModifiedAt', Sort.asc);
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterSortBy>
+  sortByContentModifiedAtDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'contentModifiedAt', Sort.desc);
+    });
+  }
+
   QueryBuilder<DocumentEntity, DocumentEntity, QAfterSortBy> sortByCreatedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'createdAt', Sort.asc);
@@ -3432,6 +3528,20 @@ extension DocumentEntityQuerySortThenBy
   thenByContentAvailabilityDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'contentAvailability', Sort.desc);
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterSortBy>
+  thenByContentModifiedAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'contentModifiedAt', Sort.asc);
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QAfterSortBy>
+  thenByContentModifiedAtDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'contentModifiedAt', Sort.desc);
     });
   }
 
@@ -3681,6 +3791,13 @@ extension DocumentEntityQueryWhereDistinct
   }
 
   QueryBuilder<DocumentEntity, DocumentEntity, QDistinct>
+  distinctByContentModifiedAt() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'contentModifiedAt');
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DocumentEntity, QDistinct>
   distinctByCreatedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'createdAt');
@@ -3825,6 +3942,13 @@ extension DocumentEntityQueryProperty
   contentAvailabilityProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'contentAvailability');
+    });
+  }
+
+  QueryBuilder<DocumentEntity, DateTime?, QQueryOperations>
+  contentModifiedAtProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'contentModifiedAt');
     });
   }
 

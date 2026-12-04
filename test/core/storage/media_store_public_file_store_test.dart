@@ -373,6 +373,27 @@ void main() {
       expect(restored['toDisplayName'], 'Receipt (Recovered 1).pdf');
     });
 
+    test('moveFolder relocates a folder beneath its new parent', () async {
+      final result = await store.moveFolder(const ['Tax'], const ['Archive']);
+
+      expect(result.isSuccess, isTrue);
+      final call = channel.callTo('moveFolder');
+      expect(call['fromRelativePath'], 'Documents/DocScanly/Tax/');
+      expect(call['toRelativePath'], 'Documents/DocScanly/Archive/Tax/');
+    });
+
+    test('moveFolder to the root and refusal of the root', () async {
+      await store.moveFolder(const ['Archive', 'Tax'], const []);
+      expect(
+        channel.callTo('moveFolder')['toRelativePath'],
+        'Documents/DocScanly/Tax/',
+      );
+      expect(
+        (await store.moveFolder(const [], const ['X'])).failureOrNull,
+        isA<ValidationFailure>(),
+      );
+    });
+
     test('moves and restores a complete folder tree', () async {
       await store.moveFolderToTrash('trash-2', const ['Projects']);
       var call = channel.callTo('moveFolder');

@@ -117,6 +117,7 @@ void main() {
 
       expect(updated.sizeInBytes, 2048);
       expect(updated.updatedAt, DateTime.utc(2026, 5));
+      expect(updated.contentModifiedAt, DateTime.utc(2026, 5));
     });
 
     test('falls back to now when the platform reports no mtime', () {

@@ -138,6 +138,32 @@ void main() {
       );
     });
 
+    for (final (name, size, brightness) in [
+      ('phone_light', _phone, Brightness.light),
+      ('phone_dark', _phone, Brightness.dark),
+      ('tablet_light', _tablet, Brightness.light),
+      ('tablet_dark', _tablet, Brightness.dark),
+    ]) {
+      testWidgets('selection toolbar with Move, $name', (tester) async {
+        await pumpAt(
+          tester,
+          host(
+            base.copyWith(
+              selectionMode: true,
+              selectedDocumentIds: [const DocumentId('Statement')],
+            ),
+            brightness,
+          ),
+          size,
+        );
+
+        await expectLater(
+          find.byType(DashboardScreen),
+          matchesGoldenFile('dashboard_selection_move_$name.png'),
+        );
+      });
+    }
+
     testWidgets('empty, light', (tester) async {
       await pumpAt(
         tester,

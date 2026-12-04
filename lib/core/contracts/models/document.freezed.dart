@@ -46,7 +46,15 @@ mixin _$Document {
 /// Android documents always retain the default [DocumentContentAvailability.local].
  DocumentContentAvailability get contentAvailability;/// Trash entry holding the PDF, or null while the document is active.
  TrashId? get trashId;/// UTC instant at which this document was moved to Trash.
- DateTime? get trashedAt;
+ DateTime? get trashedAt;/// When the PDF's *bytes* last changed, in UTC and whole seconds.
+///
+/// Distinct from [updatedAt], which also moves on metadata-only changes
+/// (rename, move, favourite, archive, restore) and drives Recent ordering.
+/// Only operations that rewrite the PDF advance this, which is what lets a
+/// derived thumbnail survive a move. Null for records written before the
+/// field existed; consumers fall back to [createdAt] — see
+/// [contentRevisionInstant].
+ DateTime? get contentModifiedAt;
 /// Create a copy of Document
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -60,20 +68,20 @@ $DocumentCopyWith<Document> get copyWith => _$DocumentCopyWithImpl<Document>(thi
 @override
 bool operator ==(Object other) {
   final _this = this as Document;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Document&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt)&&(identical(other.pageCount, _this.pageCount) || other.pageCount == _this.pageCount)&&(identical(other.sizeInBytes, _this.sizeInBytes) || other.sizeInBytes == _this.sizeInBytes)&&(identical(other.libraryPath, _this.libraryPath) || other.libraryPath == _this.libraryPath)&&(identical(other.folderId, _this.folderId) || other.folderId == _this.folderId)&&(identical(other.isFavourite, _this.isFavourite) || other.isFavourite == _this.isFavourite)&&(identical(other.isArchived, _this.isArchived) || other.isArchived == _this.isArchived)&&(identical(other.isProtected, _this.isProtected) || other.isProtected == _this.isProtected)&&(identical(other.cloudResourceIdentifier, _this.cloudResourceIdentifier) || other.cloudResourceIdentifier == _this.cloudResourceIdentifier)&&(identical(other.cloudRelativePath, _this.cloudRelativePath) || other.cloudRelativePath == _this.cloudRelativePath)&&(identical(other.contentAvailability, _this.contentAvailability) || other.contentAvailability == _this.contentAvailability)&&(identical(other.trashId, _this.trashId) || other.trashId == _this.trashId)&&(identical(other.trashedAt, _this.trashedAt) || other.trashedAt == _this.trashedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Document&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt)&&(identical(other.pageCount, _this.pageCount) || other.pageCount == _this.pageCount)&&(identical(other.sizeInBytes, _this.sizeInBytes) || other.sizeInBytes == _this.sizeInBytes)&&(identical(other.libraryPath, _this.libraryPath) || other.libraryPath == _this.libraryPath)&&(identical(other.folderId, _this.folderId) || other.folderId == _this.folderId)&&(identical(other.isFavourite, _this.isFavourite) || other.isFavourite == _this.isFavourite)&&(identical(other.isArchived, _this.isArchived) || other.isArchived == _this.isArchived)&&(identical(other.isProtected, _this.isProtected) || other.isProtected == _this.isProtected)&&(identical(other.cloudResourceIdentifier, _this.cloudResourceIdentifier) || other.cloudResourceIdentifier == _this.cloudResourceIdentifier)&&(identical(other.cloudRelativePath, _this.cloudRelativePath) || other.cloudRelativePath == _this.cloudRelativePath)&&(identical(other.contentAvailability, _this.contentAvailability) || other.contentAvailability == _this.contentAvailability)&&(identical(other.trashId, _this.trashId) || other.trashId == _this.trashId)&&(identical(other.trashedAt, _this.trashedAt) || other.trashedAt == _this.trashedAt)&&(identical(other.contentModifiedAt, _this.contentModifiedAt) || other.contentModifiedAt == _this.contentModifiedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Document;
-  return Object.hash(runtimeType,_this.id,_this.title,_this.createdAt,_this.updatedAt,_this.pageCount,_this.sizeInBytes,_this.libraryPath,_this.folderId,_this.isFavourite,_this.isArchived,_this.isProtected,_this.cloudResourceIdentifier,_this.cloudRelativePath,_this.contentAvailability,_this.trashId,_this.trashedAt);
+  return Object.hash(runtimeType,_this.id,_this.title,_this.createdAt,_this.updatedAt,_this.pageCount,_this.sizeInBytes,_this.libraryPath,_this.folderId,_this.isFavourite,_this.isArchived,_this.isProtected,_this.cloudResourceIdentifier,_this.cloudRelativePath,_this.contentAvailability,_this.trashId,_this.trashedAt,_this.contentModifiedAt);
 }
 
 @override
 String toString() {
   final _this = this as Document;
-  return 'Document(id: ${_this.id}, title: ${_this.title}, createdAt: ${_this.createdAt}, updatedAt: ${_this.updatedAt}, pageCount: ${_this.pageCount}, sizeInBytes: ${_this.sizeInBytes}, libraryPath: ${_this.libraryPath}, folderId: ${_this.folderId}, isFavourite: ${_this.isFavourite}, isArchived: ${_this.isArchived}, isProtected: ${_this.isProtected}, cloudResourceIdentifier: ${_this.cloudResourceIdentifier}, cloudRelativePath: ${_this.cloudRelativePath}, contentAvailability: ${_this.contentAvailability}, trashId: ${_this.trashId}, trashedAt: ${_this.trashedAt})';
+  return 'Document(id: ${_this.id}, title: ${_this.title}, createdAt: ${_this.createdAt}, updatedAt: ${_this.updatedAt}, pageCount: ${_this.pageCount}, sizeInBytes: ${_this.sizeInBytes}, libraryPath: ${_this.libraryPath}, folderId: ${_this.folderId}, isFavourite: ${_this.isFavourite}, isArchived: ${_this.isArchived}, isProtected: ${_this.isProtected}, cloudResourceIdentifier: ${_this.cloudResourceIdentifier}, cloudRelativePath: ${_this.cloudRelativePath}, contentAvailability: ${_this.contentAvailability}, trashId: ${_this.trashId}, trashedAt: ${_this.trashedAt}, contentModifiedAt: ${_this.contentModifiedAt})';
 }
 
 
@@ -84,7 +92,7 @@ abstract mixin class $DocumentCopyWith<$Res>  {
   factory $DocumentCopyWith(Document value, $Res Function(Document) _then) = _$DocumentCopyWithImpl;
 @useResult
 $Res call({
- DocumentId id, String title, DateTime createdAt, DateTime updatedAt, int pageCount, int sizeInBytes, LibraryPath libraryPath, FolderId? folderId, bool isFavourite, bool isArchived, bool isProtected, String? cloudResourceIdentifier, String? cloudRelativePath, DocumentContentAvailability contentAvailability, TrashId? trashId, DateTime? trashedAt
+ DocumentId id, String title, DateTime createdAt, DateTime updatedAt, int pageCount, int sizeInBytes, LibraryPath libraryPath, FolderId? folderId, bool isFavourite, bool isArchived, bool isProtected, String? cloudResourceIdentifier, String? cloudRelativePath, DocumentContentAvailability contentAvailability, TrashId? trashId, DateTime? trashedAt, DateTime? contentModifiedAt
 });
 
 
@@ -101,7 +109,7 @@ class _$DocumentCopyWithImpl<$Res>
 
 /// Create a copy of Document
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? createdAt = null,Object? updatedAt = null,Object? pageCount = null,Object? sizeInBytes = null,Object? libraryPath = null,Object? folderId = freezed,Object? isFavourite = null,Object? isArchived = null,Object? isProtected = null,Object? cloudResourceIdentifier = freezed,Object? cloudRelativePath = freezed,Object? contentAvailability = null,Object? trashId = freezed,Object? trashedAt = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? createdAt = null,Object? updatedAt = null,Object? pageCount = null,Object? sizeInBytes = null,Object? libraryPath = null,Object? folderId = freezed,Object? isFavourite = null,Object? isArchived = null,Object? isProtected = null,Object? cloudResourceIdentifier = freezed,Object? cloudRelativePath = freezed,Object? contentAvailability = null,Object? trashId = freezed,Object? trashedAt = freezed,Object? contentModifiedAt = freezed,}) {
   return _then(Document(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as DocumentId,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -119,6 +127,7 @@ as String?,cloudRelativePath: freezed == cloudRelativePath ? _self.cloudRelative
 as String?,contentAvailability: null == contentAvailability ? _self.contentAvailability : contentAvailability // ignore: cast_nullable_to_non_nullable
 as DocumentContentAvailability,trashId: freezed == trashId ? _self.trashId : trashId // ignore: cast_nullable_to_non_nullable
 as TrashId?,trashedAt: freezed == trashedAt ? _self.trashedAt : trashedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,contentModifiedAt: freezed == contentModifiedAt ? _self.contentModifiedAt : contentModifiedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,
   ));
 }
@@ -204,10 +213,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( DocumentId id,  String title,  DateTime createdAt,  DateTime updatedAt,  int pageCount,  int sizeInBytes,  LibraryPath libraryPath,  FolderId? folderId,  bool isFavourite,  bool isArchived,  bool isProtected,  String? cloudResourceIdentifier,  String? cloudRelativePath,  DocumentContentAvailability contentAvailability,  TrashId? trashId,  DateTime? trashedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( DocumentId id,  String title,  DateTime createdAt,  DateTime updatedAt,  int pageCount,  int sizeInBytes,  LibraryPath libraryPath,  FolderId? folderId,  bool isFavourite,  bool isArchived,  bool isProtected,  String? cloudResourceIdentifier,  String? cloudRelativePath,  DocumentContentAvailability contentAvailability,  TrashId? trashId,  DateTime? trashedAt,  DateTime? contentModifiedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Document() when $default != null:
-return $default(_that.id,_that.title,_that.createdAt,_that.updatedAt,_that.pageCount,_that.sizeInBytes,_that.libraryPath,_that.folderId,_that.isFavourite,_that.isArchived,_that.isProtected,_that.cloudResourceIdentifier,_that.cloudRelativePath,_that.contentAvailability,_that.trashId,_that.trashedAt);case _:
+return $default(_that.id,_that.title,_that.createdAt,_that.updatedAt,_that.pageCount,_that.sizeInBytes,_that.libraryPath,_that.folderId,_that.isFavourite,_that.isArchived,_that.isProtected,_that.cloudResourceIdentifier,_that.cloudRelativePath,_that.contentAvailability,_that.trashId,_that.trashedAt,_that.contentModifiedAt);case _:
   return orElse();
 
 }
@@ -225,10 +234,10 @@ return $default(_that.id,_that.title,_that.createdAt,_that.updatedAt,_that.pageC
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( DocumentId id,  String title,  DateTime createdAt,  DateTime updatedAt,  int pageCount,  int sizeInBytes,  LibraryPath libraryPath,  FolderId? folderId,  bool isFavourite,  bool isArchived,  bool isProtected,  String? cloudResourceIdentifier,  String? cloudRelativePath,  DocumentContentAvailability contentAvailability,  TrashId? trashId,  DateTime? trashedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( DocumentId id,  String title,  DateTime createdAt,  DateTime updatedAt,  int pageCount,  int sizeInBytes,  LibraryPath libraryPath,  FolderId? folderId,  bool isFavourite,  bool isArchived,  bool isProtected,  String? cloudResourceIdentifier,  String? cloudRelativePath,  DocumentContentAvailability contentAvailability,  TrashId? trashId,  DateTime? trashedAt,  DateTime? contentModifiedAt)  $default,) {final _that = this;
 switch (_that) {
 case _Document():
-return $default(_that.id,_that.title,_that.createdAt,_that.updatedAt,_that.pageCount,_that.sizeInBytes,_that.libraryPath,_that.folderId,_that.isFavourite,_that.isArchived,_that.isProtected,_that.cloudResourceIdentifier,_that.cloudRelativePath,_that.contentAvailability,_that.trashId,_that.trashedAt);case _:
+return $default(_that.id,_that.title,_that.createdAt,_that.updatedAt,_that.pageCount,_that.sizeInBytes,_that.libraryPath,_that.folderId,_that.isFavourite,_that.isArchived,_that.isProtected,_that.cloudResourceIdentifier,_that.cloudRelativePath,_that.contentAvailability,_that.trashId,_that.trashedAt,_that.contentModifiedAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -245,10 +254,10 @@ return $default(_that.id,_that.title,_that.createdAt,_that.updatedAt,_that.pageC
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( DocumentId id,  String title,  DateTime createdAt,  DateTime updatedAt,  int pageCount,  int sizeInBytes,  LibraryPath libraryPath,  FolderId? folderId,  bool isFavourite,  bool isArchived,  bool isProtected,  String? cloudResourceIdentifier,  String? cloudRelativePath,  DocumentContentAvailability contentAvailability,  TrashId? trashId,  DateTime? trashedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( DocumentId id,  String title,  DateTime createdAt,  DateTime updatedAt,  int pageCount,  int sizeInBytes,  LibraryPath libraryPath,  FolderId? folderId,  bool isFavourite,  bool isArchived,  bool isProtected,  String? cloudResourceIdentifier,  String? cloudRelativePath,  DocumentContentAvailability contentAvailability,  TrashId? trashId,  DateTime? trashedAt,  DateTime? contentModifiedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _Document() when $default != null:
-return $default(_that.id,_that.title,_that.createdAt,_that.updatedAt,_that.pageCount,_that.sizeInBytes,_that.libraryPath,_that.folderId,_that.isFavourite,_that.isArchived,_that.isProtected,_that.cloudResourceIdentifier,_that.cloudRelativePath,_that.contentAvailability,_that.trashId,_that.trashedAt);case _:
+return $default(_that.id,_that.title,_that.createdAt,_that.updatedAt,_that.pageCount,_that.sizeInBytes,_that.libraryPath,_that.folderId,_that.isFavourite,_that.isArchived,_that.isProtected,_that.cloudResourceIdentifier,_that.cloudRelativePath,_that.contentAvailability,_that.trashId,_that.trashedAt,_that.contentModifiedAt);case _:
   return null;
 
 }
@@ -260,7 +269,7 @@ return $default(_that.id,_that.title,_that.createdAt,_that.updatedAt,_that.pageC
 @JsonSerializable()
 
 class _Document extends Document {
-  const _Document({required this.id, required this.title, required this.createdAt, required this.updatedAt, required this.pageCount, required this.sizeInBytes, required this.libraryPath, this.folderId, this.isFavourite = false, this.isArchived = false, this.isProtected = false, this.cloudResourceIdentifier, this.cloudRelativePath, this.contentAvailability = DocumentContentAvailability.local, this.trashId, this.trashedAt}): super._();
+  const _Document({required this.id, required this.title, required this.createdAt, required this.updatedAt, required this.pageCount, required this.sizeInBytes, required this.libraryPath, this.folderId, this.isFavourite = false, this.isArchived = false, this.isProtected = false, this.cloudResourceIdentifier, this.cloudRelativePath, this.contentAvailability = DocumentContentAvailability.local, this.trashId, this.trashedAt, this.contentModifiedAt}): super._();
   factory _Document.fromJson(Map<String, dynamic> json) => _$DocumentFromJson(json);
 
 @override final  DocumentId id;
@@ -309,6 +318,15 @@ class _Document extends Document {
 @override final  TrashId? trashId;
 /// UTC instant at which this document was moved to Trash.
 @override final  DateTime? trashedAt;
+/// When the PDF's *bytes* last changed, in UTC and whole seconds.
+///
+/// Distinct from [updatedAt], which also moves on metadata-only changes
+/// (rename, move, favourite, archive, restore) and drives Recent ordering.
+/// Only operations that rewrite the PDF advance this, which is what lets a
+/// derived thumbnail survive a move. Null for records written before the
+/// field existed; consumers fall back to [createdAt] — see
+/// [contentRevisionInstant].
+@override final  DateTime? contentModifiedAt;
 
 /// Create a copy of Document
 /// with the given fields replaced by the non-null parameter values.
@@ -323,18 +341,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Document&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.pageCount, pageCount) || other.pageCount == pageCount)&&(identical(other.sizeInBytes, sizeInBytes) || other.sizeInBytes == sizeInBytes)&&(identical(other.libraryPath, libraryPath) || other.libraryPath == libraryPath)&&(identical(other.folderId, folderId) || other.folderId == folderId)&&(identical(other.isFavourite, isFavourite) || other.isFavourite == isFavourite)&&(identical(other.isArchived, isArchived) || other.isArchived == isArchived)&&(identical(other.isProtected, isProtected) || other.isProtected == isProtected)&&(identical(other.cloudResourceIdentifier, cloudResourceIdentifier) || other.cloudResourceIdentifier == cloudResourceIdentifier)&&(identical(other.cloudRelativePath, cloudRelativePath) || other.cloudRelativePath == cloudRelativePath)&&(identical(other.contentAvailability, contentAvailability) || other.contentAvailability == contentAvailability)&&(identical(other.trashId, trashId) || other.trashId == trashId)&&(identical(other.trashedAt, trashedAt) || other.trashedAt == trashedAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Document&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.pageCount, pageCount) || other.pageCount == pageCount)&&(identical(other.sizeInBytes, sizeInBytes) || other.sizeInBytes == sizeInBytes)&&(identical(other.libraryPath, libraryPath) || other.libraryPath == libraryPath)&&(identical(other.folderId, folderId) || other.folderId == folderId)&&(identical(other.isFavourite, isFavourite) || other.isFavourite == isFavourite)&&(identical(other.isArchived, isArchived) || other.isArchived == isArchived)&&(identical(other.isProtected, isProtected) || other.isProtected == isProtected)&&(identical(other.cloudResourceIdentifier, cloudResourceIdentifier) || other.cloudResourceIdentifier == cloudResourceIdentifier)&&(identical(other.cloudRelativePath, cloudRelativePath) || other.cloudRelativePath == cloudRelativePath)&&(identical(other.contentAvailability, contentAvailability) || other.contentAvailability == contentAvailability)&&(identical(other.trashId, trashId) || other.trashId == trashId)&&(identical(other.trashedAt, trashedAt) || other.trashedAt == trashedAt)&&(identical(other.contentModifiedAt, contentModifiedAt) || other.contentModifiedAt == contentModifiedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,title,createdAt,updatedAt,pageCount,sizeInBytes,libraryPath,folderId,isFavourite,isArchived,isProtected,cloudResourceIdentifier,cloudRelativePath,contentAvailability,trashId,trashedAt);
+    return Object.hash(runtimeType,id,title,createdAt,updatedAt,pageCount,sizeInBytes,libraryPath,folderId,isFavourite,isArchived,isProtected,cloudResourceIdentifier,cloudRelativePath,contentAvailability,trashId,trashedAt,contentModifiedAt);
 }
 
 @override
 String toString() {
-    return 'Document(id: $id, title: $title, createdAt: $createdAt, updatedAt: $updatedAt, pageCount: $pageCount, sizeInBytes: $sizeInBytes, libraryPath: $libraryPath, folderId: $folderId, isFavourite: $isFavourite, isArchived: $isArchived, isProtected: $isProtected, cloudResourceIdentifier: $cloudResourceIdentifier, cloudRelativePath: $cloudRelativePath, contentAvailability: $contentAvailability, trashId: $trashId, trashedAt: $trashedAt)';
+    return 'Document(id: $id, title: $title, createdAt: $createdAt, updatedAt: $updatedAt, pageCount: $pageCount, sizeInBytes: $sizeInBytes, libraryPath: $libraryPath, folderId: $folderId, isFavourite: $isFavourite, isArchived: $isArchived, isProtected: $isProtected, cloudResourceIdentifier: $cloudResourceIdentifier, cloudRelativePath: $cloudRelativePath, contentAvailability: $contentAvailability, trashId: $trashId, trashedAt: $trashedAt, contentModifiedAt: $contentModifiedAt)';
 }
 
 
@@ -345,7 +363,7 @@ abstract mixin class _$DocumentCopyWith<$Res> implements $DocumentCopyWith<$Res>
   factory _$DocumentCopyWith(_Document value, $Res Function(_Document) _then) = __$DocumentCopyWithImpl;
 @override @useResult
 $Res call({
- DocumentId id, String title, DateTime createdAt, DateTime updatedAt, int pageCount, int sizeInBytes, LibraryPath libraryPath, FolderId? folderId, bool isFavourite, bool isArchived, bool isProtected, String? cloudResourceIdentifier, String? cloudRelativePath, DocumentContentAvailability contentAvailability, TrashId? trashId, DateTime? trashedAt
+ DocumentId id, String title, DateTime createdAt, DateTime updatedAt, int pageCount, int sizeInBytes, LibraryPath libraryPath, FolderId? folderId, bool isFavourite, bool isArchived, bool isProtected, String? cloudResourceIdentifier, String? cloudRelativePath, DocumentContentAvailability contentAvailability, TrashId? trashId, DateTime? trashedAt, DateTime? contentModifiedAt
 });
 
 
@@ -362,7 +380,7 @@ class __$DocumentCopyWithImpl<$Res>
 
 /// Create a copy of Document
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? createdAt = null,Object? updatedAt = null,Object? pageCount = null,Object? sizeInBytes = null,Object? libraryPath = null,Object? folderId = freezed,Object? isFavourite = null,Object? isArchived = null,Object? isProtected = null,Object? cloudResourceIdentifier = freezed,Object? cloudRelativePath = freezed,Object? contentAvailability = null,Object? trashId = freezed,Object? trashedAt = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? createdAt = null,Object? updatedAt = null,Object? pageCount = null,Object? sizeInBytes = null,Object? libraryPath = null,Object? folderId = freezed,Object? isFavourite = null,Object? isArchived = null,Object? isProtected = null,Object? cloudResourceIdentifier = freezed,Object? cloudRelativePath = freezed,Object? contentAvailability = null,Object? trashId = freezed,Object? trashedAt = freezed,Object? contentModifiedAt = freezed,}) {
   return _then(_Document(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as DocumentId,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -380,6 +398,7 @@ as String?,cloudRelativePath: freezed == cloudRelativePath ? _self.cloudRelative
 as String?,contentAvailability: null == contentAvailability ? _self.contentAvailability : contentAvailability // ignore: cast_nullable_to_non_nullable
 as DocumentContentAvailability,trashId: freezed == trashId ? _self.trashId : trashId // ignore: cast_nullable_to_non_nullable
 as TrashId?,trashedAt: freezed == trashedAt ? _self.trashedAt : trashedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,contentModifiedAt: freezed == contentModifiedAt ? _self.contentModifiedAt : contentModifiedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,
   ));
 }

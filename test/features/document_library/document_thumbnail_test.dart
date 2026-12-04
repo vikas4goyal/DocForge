@@ -43,7 +43,12 @@ void main() {
     }
 
     await tester.pumpWidget(
-      _host(DocumentThumbnail(document: _document, loadThumbnail: load)),
+      _host(
+        DocumentThumbnail(
+          document: _document,
+          thumbnails: DocumentThumbnailSource(load: load),
+        ),
+      ),
     );
     await tester.pump();
 
@@ -55,7 +60,12 @@ void main() {
     );
 
     await tester.pumpWidget(
-      _host(DocumentThumbnail(document: _document, loadThumbnail: load)),
+      _host(
+        DocumentThumbnail(
+          document: _document,
+          thumbnails: DocumentThumbnailSource(load: load),
+        ),
+      ),
     );
     await tester.pump();
     expect(calls, 1);
@@ -63,6 +73,100 @@ void main() {
     pending.complete(const Result<String>.failure(Failure.pdf()));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.picture_as_pdf_outlined), findsOneWidget);
+  });
+
+  testWidgets('a peeked thumbnail paints on the first frame with no loader', (
+    tester,
+  ) async {
+    var loads = 0;
+
+    await tester.pumpWidget(
+      _host(
+        DocumentThumbnail(
+          document: _document,
+          thumbnails: DocumentThumbnailSource(
+            load: (_, _) async {
+              loads++;
+              return const Result<String>.success('/cache/1.jpg');
+            },
+            peek: (_, _) => '/cache/1.jpg',
+          ),
+        ),
+      ),
+    );
+
+    // Frame one, no extra pump: an unchanged document's preview must not
+    // pass through the loading state at all.
+    expect(
+      find.byKey(LibraryKeys.documentThumbnailLoading('invoice')),
+      findsNothing,
+    );
+    expect(find.byType(Image), findsOneWidget);
+    expect(loads, 0);
+  });
+
+  testWidgets('a peek miss falls back to loading', (tester) async {
+    final pending = Completer<Result<String>>();
+
+    await tester.pumpWidget(
+      _host(
+        DocumentThumbnail(
+          document: _document,
+          thumbnails: DocumentThumbnailSource(
+            load: (_, _) => pending.future,
+            peek: (_, _) => null,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(LibraryKeys.documentThumbnailLoading('invoice')),
+      findsOneWidget,
+    );
+    pending.complete(const Result<String>.failure(Failure.pdf()));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a content change re-requests but a rename does not', (
+    tester,
+  ) async {
+    var loads = 0;
+    final source = DocumentThumbnailSource(
+      load: (_, _) async {
+        loads++;
+        return const Result<String>.failure(Failure.pdf());
+      },
+    );
+
+    await tester.pumpWidget(
+      _host(DocumentThumbnail(document: _document, thumbnails: source)),
+    );
+    await tester.pumpWidget(
+      _host(
+        DocumentThumbnail(
+          document: _document.copyWith(
+            title: 'Renamed',
+            updatedAt: DateTime.utc(2026, 9),
+          ),
+          thumbnails: source,
+        ),
+      ),
+    );
+    expect(loads, 1);
+
+    await tester.pumpWidget(
+      _host(
+        DocumentThumbnail(
+          document: _document.copyWith(
+            contentModifiedAt: DateTime.utc(2026, 10),
+          ),
+          thumbnails: source,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(loads, 2);
   });
 
   testWidgets('an absent loader shows the stable accessible placeholder', (
@@ -91,10 +195,13 @@ void main() {
       _host(
         DocumentThumbnail(
           document: protected,
-          loadThumbnail: (_, _) async {
-            calls++;
-            return const Result<String>.success('/private/page.png');
-          },
+          thumbnails: DocumentThumbnailSource(
+            load: (_, _) async {
+              calls++;
+              return const Result<String>.success('/private/page.png');
+            },
+            peek: (_, _) => '/private/page.png',
+          ),
         ),
       ),
     );
@@ -115,10 +222,12 @@ void main() {
         DocumentCard(
           document: _document,
           onTap: () {},
-          loadThumbnail: (document, pageNumber) async {
-            requested++;
-            return const Result<String>.failure(Failure.pdf());
-          },
+          thumbnails: DocumentThumbnailSource(
+            load: (document, pageNumber) async {
+              requested++;
+              return const Result<String>.failure(Failure.pdf());
+            },
+          ),
         ),
       ),
     );

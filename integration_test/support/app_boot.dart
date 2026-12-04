@@ -49,6 +49,7 @@ class FlowApp {
     required this.publicStore,
     required this.libraryFolder,
     required this.isar,
+    required this._relaunch,
     this.iCloudPlatform,
     this.cloudLibraryFolder,
   });
@@ -76,6 +77,15 @@ class FlowApp {
 
   /// App-owned iCloud Documents root used by the flow, when supplied.
   final Directory? cloudLibraryFolder;
+
+  final Future<void> Function() _relaunch;
+
+  /// Composes the application again over the same database and folders.
+  ///
+  /// Every widget, Cubit and in-memory cache is rebuilt from scratch, as on a
+  /// cold launch; only what was written to storage survives. Returns once the
+  /// new application has been pumped for its first frame.
+  Future<void> relaunch() => _relaunch();
 }
 
 /// Whether Isar's native library has been resolved for this process.
@@ -321,6 +331,10 @@ Future<FlowApp> bootDocScanly(
     publicStore: publicStore,
     libraryFolder: activeLibraryFolder,
     isar: isar,
+    relaunch: () async {
+      host.currentState?.replaceWith(await compose());
+      await tester.pump();
+    },
     iCloudPlatform: iCloudPlatform,
     cloudLibraryFolder: cloudLibraryFolder,
   );

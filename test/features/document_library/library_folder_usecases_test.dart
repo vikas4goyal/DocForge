@@ -24,6 +24,7 @@ void main() {
   late FakeDocumentRepository documents;
 
   final clock = FixedClock(DateTime.utc(2026, 3, 14, 9, 30));
+  final contentRevision = DateTime.utc(2026, 3, 2);
 
   setUp(() {
     store = InMemoryPublicFileStore();
@@ -51,6 +52,7 @@ void main() {
       pageCount: 1,
       sizeInBytes: 1024,
       libraryPath: libraryPath,
+      contentModifiedAt: contentRevision,
     );
 
     store.files[libraryPath.relative] = 'x';
@@ -291,6 +293,147 @@ void main() {
 
       expect(result, isA<Failed<void>>());
       expect(folders.folders, hasLength(1));
+    });
+  });
+
+  test('renaming a folder keeps each document content revision', () async {
+    final document = given('Tax/2026/Receipt.pdf');
+
+    await rename()(const ['Tax'], 'Taxes');
+
+    final stored = documents.documents[document.id]!;
+    expect(stored.relativePath, 'Taxes/2026/Receipt.pdf');
+    expect(stored.contentModifiedAt, contentRevision);
+  });
+
+  group('MoveLibraryFolder', () {
+    late int repairs;
+
+    MoveLibraryFolder move() => MoveLibraryFolder(
+      store,
+      folders,
+      documents,
+      repairIndex: () async => repairs++,
+    );
+
+    Folder record(String id, String relativePath) {
+      final folder = Folder(
+        id: FolderId(id),
+        name: relativePath.split('/').last,
+        relativePath: relativePath,
+        createdAt: DateTime.utc(2026),
+      );
+      folders.folders[folder.id] = folder;
+      return folder;
+    }
+
+    setUp(() => repairs = 0);
+
+    test('moves the tree and re-paths documents and folder records', () async {
+      final receipt = given('Tax/2026/Receipt.pdf');
+      final archived = given('Tax/Old.pdf');
+      documents.documents[archived.id] = archived.copyWith(isArchived: true);
+      final unrelated = given('Taxes/Other.pdf');
+      store.folderPaths.add('Archive');
+      record('f-tax', 'Tax');
+      record('f-2026', 'Tax/2026');
+      record('f-taxes', 'Taxes');
+
+      final result = await move()(const ['Tax'], const ['Archive']);
+
+      expect(result.valueOrNull, ['Archive', 'Tax']);
+      final moved = documents.documents[receipt.id]!;
+      expect(moved.relativePath, 'Archive/Tax/2026/Receipt.pdf');
+      expect(moved.contentModifiedAt, contentRevision);
+      expect(moved.id, receipt.id);
+      expect(
+        documents.documents[archived.id]!.relativePath,
+        'Archive/Tax/Old.pdf',
+      );
+      expect(
+        documents.documents[unrelated.id]!.relativePath,
+        'Taxes/Other.pdf',
+      );
+      expect(
+        folders.folders[const FolderId('f-tax')]!.relativePath,
+        'Archive/Tax',
+      );
+      expect(
+        folders.folders[const FolderId('f-2026')]!.relativePath,
+        'Archive/Tax/2026',
+      );
+      expect(folders.folders[const FolderId('f-taxes')]!.relativePath, 'Taxes');
+      expect(store.files.keys, contains('Archive/Tax/2026/Receipt.pdf'));
+    });
+
+    test('moves a nested folder to the library root', () async {
+      final document = given('Archive/Tax/Receipt.pdf');
+
+      final result = await move()(const ['Archive', 'Tax'], const []);
+
+      expect(result.valueOrNull, ['Tax']);
+      expect(documents.documents[document.id]!.relativePath, 'Tax/Receipt.pdf');
+    });
+
+    test('keeps a mirrored iCloud byte path in step', () async {
+      final document = given('Tax/Receipt.pdf');
+      documents.documents[document.id] = document.copyWith(
+        cloudRelativePath: 'Tax/Receipt.pdf',
+      );
+      store.folderPaths.add('Archive');
+
+      await move()(const ['Tax'], const ['Archive']);
+
+      expect(
+        documents.documents[document.id]!.cloudRelativePath,
+        'Archive/Tax/Receipt.pdf',
+      );
+    });
+
+    test('refuses a cycle, a no-op and a collision before any I/O', () async {
+      final document = given('Tax/2026/Receipt.pdf');
+      given('Archive/Tax/Existing.pdf');
+
+      final cycle = await move()(const ['Tax'], const ['Tax', '2026']);
+      final noop = await move()(const ['Tax', '2026'], const ['Tax']);
+      final taken = await move()(const ['Tax'], const ['Archive']);
+
+      expect(
+        (cycle.failureOrNull! as ValidationFailure).issue,
+        ValidationIssue.folderMoveIntoItself,
+      );
+      expect(
+        (noop.failureOrNull! as ValidationFailure).issue,
+        ValidationIssue.alreadyAtDestination,
+      );
+      expect(
+        (taken.failureOrNull! as ValidationFailure).issue,
+        ValidationIssue.duplicateFolderName,
+      );
+      expect(
+        documents.documents[document.id]!.relativePath,
+        'Tax/2026/Receipt.pdf',
+      );
+      expect(store.files.keys, contains('Tax/2026/Receipt.pdf'));
+    });
+
+    test('refuses the library root', () async {
+      final result = await move()(const [], const ['Archive']);
+
+      expect(result.failureOrNull, isA<ValidationFailure>());
+    });
+
+    test('a store failure repairs the index and changes no record', () async {
+      final document = given('Tax/Receipt.pdf');
+      store.folderPaths.add('Archive');
+      store.failures['moveFolder'] = const Failure.storage();
+
+      final result = await move()(const ['Tax'], const ['Archive']);
+
+      expect(result.failureOrNull, isA<StorageFailure>());
+      expect(repairs, 1);
+      expect(documents.documents[document.id]!.relativePath, 'Tax/Receipt.pdf');
+      expect(store.files.keys, contains('Tax/Receipt.pdf'));
     });
   });
 }

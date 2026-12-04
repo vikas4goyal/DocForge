@@ -5,6 +5,7 @@ import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_state.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_dashboard_keys.dart';
+import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_card.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
 import 'package:flutter/material.dart';
@@ -18,7 +19,7 @@ class DashboardDocumentGridTile extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     super.key,
-    this.loadThumbnail,
+    this.thumbnails,
   });
 
   /// Document represented by the card.
@@ -34,7 +35,7 @@ class DashboardDocumentGridTile extends StatelessWidget {
   final VoidCallback onLongPress;
 
   /// Lazily resolves the bounded first-page preview.
-  final DocumentThumbnailLoader? loadThumbnail;
+  final DocumentThumbnailSource? thumbnails;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +78,7 @@ class DashboardDocumentGridTile extends StatelessWidget {
                         LayoutBuilder(
                           builder: (context, constraints) => DocumentThumbnail(
                             document: document,
-                            loadThumbnail: loadThumbnail,
+                            thumbnails: thumbnails,
                             width: constraints.maxWidth,
                             height: constraints.maxHeight,
                           ),
@@ -150,6 +151,7 @@ class DashboardFolderGridTile extends StatelessWidget {
     required this.onTap,
     required this.onRename,
     required this.onTrash,
+    this.onMove,
     super.key,
   });
 
@@ -164,6 +166,11 @@ class DashboardFolderGridTile extends StatelessWidget {
 
   /// Opens its reviewed Trash flow.
   final VoidCallback onTrash;
+
+  /// Opens the destination picker to move it into another folder.
+  ///
+  /// Null hides the Move action, for hosts that cannot move folders.
+  final VoidCallback? onMove;
 
   @override
   Widget build(BuildContext context) {
@@ -216,15 +223,28 @@ class DashboardFolderGridTile extends StatelessWidget {
                             tooltip: 'Actions for ${folder.name}',
                             onSelected: (action) => switch (action) {
                               _FolderGridAction.rename => onRename(),
+                              _FolderGridAction.move => onMove?.call(),
                               _FolderGridAction.trash => onTrash(),
                             },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(
                                 key: DashboardKeys.folderRename,
                                 value: _FolderGridAction.rename,
                                 child: Text('Rename'),
                               ),
-                              PopupMenuItem(
+                              if (onMove != null)
+                                PopupMenuItem(
+                                  key: DashboardKeys.folderMove,
+                                  value: _FolderGridAction.move,
+                                  child: Semantics(
+                                    label: LibrarySemantics.moveFolder(
+                                      folder.name,
+                                    ),
+                                    excludeSemantics: true,
+                                    child: const Text('Move'),
+                                  ),
+                                ),
+                              const PopupMenuItem(
                                 key: DashboardKeys.folderTrash,
                                 value: _FolderGridAction.trash,
                                 child: Text('Move to Trash'),
@@ -274,4 +294,4 @@ TextStyle? _metadata(ThemeData theme) => theme.textTheme.labelSmall?.copyWith(
   height: 1.15,
 );
 
-enum _FolderGridAction { rename, trash }
+enum _FolderGridAction { rename, move, trash }

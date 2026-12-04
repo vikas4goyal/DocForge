@@ -308,6 +308,39 @@ class InMemoryPublicFileStore implements PublicFileStore {
   }
 
   @override
+  Future<Result<void>> moveFolder(
+    List<String> from,
+    List<String> toParent,
+  ) async {
+    final pending = _pendingFailure<void>('moveFolder');
+    if (pending != null) return pending;
+
+    if (from.isEmpty) {
+      return const Result<void>.failure(
+        Failure.validation(
+          issue: ValidationIssue.illegalName,
+          debugDetail: 'the library root cannot be moved',
+        ),
+      );
+    }
+    final source = from.join('/');
+    final destination = [...toParent, from.last].join('/');
+    if (!folderPaths.contains(source)) {
+      return const Result<void>.failure(Failure.notFound());
+    }
+    if (folderPaths.contains(destination)) {
+      return const Result<void>.failure(
+        Failure.validation(issue: ValidationIssue.duplicateFolderName),
+      );
+    }
+    for (var depth = 1; depth <= toParent.length; depth++) {
+      folderPaths.add(toParent.sublist(0, depth).join('/'));
+    }
+    _moveTree(source, destination);
+    return const Result<void>.success(null);
+  }
+
+  @override
   Future<Result<void>> renameFolder(
     List<String> folders,
     String newName,

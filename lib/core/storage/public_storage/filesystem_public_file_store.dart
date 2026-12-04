@@ -354,6 +354,45 @@ class FilesystemPublicFileStore implements PublicFileStore {
   }
 
   @override
+  Future<Result<void>> moveFolder(
+    List<String> from,
+    List<String> toParent,
+  ) async {
+    if (from.isEmpty) {
+      return const Result<void>.failure(
+        Failure.validation(
+          issue: ValidationIssue.illegalName,
+          debugDetail: 'the library root cannot be moved',
+        ),
+      );
+    }
+
+    try {
+      final source = _directoryFor(from);
+      if (!source.existsSync()) {
+        return const Result<void>.failure(Failure.notFound());
+      }
+      final destination = _directoryFor([...toParent, from.last]);
+      // Checked rather than left to rename(2): on POSIX, renaming onto an
+      // existing *empty* directory silently replaces it, which would merge two
+      // folders the user sees as distinct.
+      if (destination.existsSync()) {
+        return const Result<void>.failure(
+          Failure.validation(issue: ValidationIssue.duplicateFolderName),
+        );
+      }
+      destination.parent.createSync(recursive: true);
+      // One rename of the directory: atomic within the library volume, and
+      // inside the iCloud container it is a move Foundation tracks rather
+      // than a delete-and-recreate of every file.
+      await source.rename(destination.path);
+      return const Result<void>.success(null);
+    } on Object catch (error) {
+      return Result<void>.failure(mapFileSystemError(error));
+    }
+  }
+
+  @override
   Future<Result<String>> writeFile(LibraryPath path, String sourcePath) async {
     try {
       final source = File(sourcePath);

@@ -15,6 +15,7 @@ import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/document_file_resolver.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/time/clock.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/bulk_document_lifecycle.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/document_lifecycle.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/document_queries.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/document_thumbnails.dart';
@@ -35,6 +36,7 @@ import 'package:doc_scanly/features/document_library/infrastructure/library_stor
 import 'package:doc_scanly/features/document_library/infrastructure/models/isar_entities.dart';
 import 'package:doc_scanly/features/document_library/infrastructure/preference_library_display_density_repository.dart';
 import 'package:doc_scanly/features/document_library/infrastructure/repositories/isar_library_repositories.dart';
+import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
 import 'package:doc_scanly/features/document_search/domain/repositories/search_repository.dart';
 import 'package:doc_scanly/features/document_search/infrastructure/repositories/indexed_search_repository.dart';
 import 'package:isar_community/isar.dart';
@@ -53,6 +55,7 @@ class LibraryModule {
     required this.loadDocuments,
     required this.loadDocumentDetail,
     required this.loadDocumentPageThumbnail,
+    required this.sweepStaleThumbnails,
     required this.loadDocumentPagePreview,
     required this.pageAccess,
     required this.loadFolderOptions,
@@ -78,6 +81,8 @@ class LibraryModule {
     required this.publicStore,
     required this.createLibraryFolder,
     required this.renameLibraryFolder,
+    required this.moveLibraryFolder,
+    required this.loadMoveDestinations,
     required this.inspectTrashCandidate,
     required this.moveDocumentToTrash,
     required this.moveFolderTreeToTrash,
@@ -98,6 +103,19 @@ class LibraryModule {
 
   /// Lazily derives one page preview from the authoritative PDF.
   final LoadDocumentPageThumbnail loadDocumentPageThumbnail;
+
+  /// The thumbnail source list and grid rows draw from.
+  ///
+  /// Peeks the derived cache synchronously before falling back to rendering,
+  /// which is what lets an unchanged document's preview appear on the first
+  /// frame after a relaunch.
+  DocumentThumbnailSource get thumbnailSource => DocumentThumbnailSource(
+    load: loadDocumentPageThumbnail.call,
+    peek: loadDocumentPageThumbnail.peek,
+  );
+
+  /// Reclaims thumbnails of superseded content; run once per launch.
+  final SweepStaleThumbnails sweepStaleThumbnails;
 
   /// Loads a preview through unified scanned/PDF-backed page access.
   final LoadDocumentPagePreview loadDocumentPagePreview;
@@ -170,6 +188,16 @@ class LibraryModule {
 
   /// Renames a real folder and re-paths its indexed documents.
   final RenameLibraryFolder renameLibraryFolder;
+
+  /// Moves a real folder subtree beneath another folder.
+  final MoveLibraryFolder moveLibraryFolder;
+
+  /// Lists move destinations with their eligibility.
+  final LoadMoveDestinations loadMoveDestinations;
+
+  /// Moves documents into the library folder at the given segments.
+  BulkMoveDocuments get bulkMoveDocuments =>
+      BulkMoveDocuments(moveDocument.toFolder);
 
   /// Measures candidates before confirmation.
   final InspectTrashCandidate inspectTrashCandidate;
@@ -322,6 +350,15 @@ LibraryModule buildLibraryModuleOver({
   final purge = PurgeDocument(documents, pages, store, derived, secureStorage);
   final storageSummary = ComputeStorageSummary(documents, store);
   final purgeTrash = PurgeTrashEntry(trash, folders, store, purge);
+  final reconcile = ReconcileLibrary(
+    store: store,
+    documents: documents,
+    pages: pages,
+    preferences: preferences,
+    clock: clock,
+    ids: ids,
+    pageCountOf: pageCountOf,
+  );
 
   return LibraryModule(
     search: IndexedSearchRepository(IsarDocumentTitleIndex(isar)),
@@ -330,6 +367,7 @@ LibraryModule buildLibraryModuleOver({
     loadDocuments: LoadDocuments(documents),
     loadDocumentDetail: LoadDocumentDetail(documents),
     loadDocumentPageThumbnail: loadThumbnail,
+    sweepStaleThumbnails: SweepStaleThumbnails(documents, thumbnailCache),
     loadDocumentPagePreview: LoadDocumentPagePreview(pageAccess),
     pageAccess: pageAccess,
     loadFolderOptions: LoadFolderOptions(folders),
@@ -354,6 +392,13 @@ LibraryModule buildLibraryModuleOver({
     publicStore: store,
     createLibraryFolder: CreateLibraryFolder(store, folders, clock, ids),
     renameLibraryFolder: RenameLibraryFolder(store, folders, documents),
+    moveLibraryFolder: MoveLibraryFolder(
+      store,
+      folders,
+      documents,
+      repairIndex: () => reconcile(force: true),
+    ),
+    loadMoveDestinations: LoadMoveDestinations(store),
     inspectTrashCandidate: InspectTrashCandidate(store),
     moveDocumentToTrash: MoveDocumentToTrash(
       documents,
@@ -377,14 +422,6 @@ LibraryModule buildLibraryModuleOver({
     expireTrash: ExpireTrash(trash, purgeTrash, clock),
     loadDisplayDensity: LoadLibraryDisplayDensity(displayDensity),
     saveDisplayDensity: SaveLibraryDisplayDensity(displayDensity),
-    reconcile: ReconcileLibrary(
-      store: store,
-      documents: documents,
-      pages: pages,
-      preferences: preferences,
-      clock: clock,
-      ids: ids,
-      pageCountOf: pageCountOf,
-    ),
+    reconcile: reconcile,
   );
 }

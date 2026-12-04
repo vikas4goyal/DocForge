@@ -93,4 +93,36 @@ void main() {
     expect(dashboard.isEmpty, isFalse);
     expect(dashboard.gridColumnCount, 3);
   });
+
+  testWidgets(
+    'an unchanged thumbnail shows without a loader after relaunch and a move',
+    (tester) async {
+      final staging = await Directory.systemTemp.createTemp(
+        'docscanly_thumbs_',
+      );
+      addTearDown(() {
+        if (staging.existsSync()) staging.deleteSync(recursive: true);
+      });
+      final importable = await Fixtures(staging).importable();
+      final app = await bootDocScanly(tester, pickedFiles: [importable]);
+      await seedDocumentByImport(tester);
+
+      final dashboard = DashboardRobot(tester);
+      await dashboard.waitUntilLoaded();
+      final id = dashboard.visibleDocumentIds.single;
+      await dashboard.waitForRenderedThumbnail(id);
+
+      // A cold launch: every widget and Cubit is new, and only the disk cache
+      // can know the thumbnail was rendered before.
+      await app.relaunch();
+      await dashboard.expectThumbnailWithoutLoader(id);
+
+      // A move changes where the file is, not what is in it.
+      await dashboard.createFolder('Kept');
+      await dashboard.selectDocument(id);
+      await dashboard.bulkMove(const ['Kept']);
+      await dashboard.openFolder('Kept');
+      await dashboard.expectThumbnailWithoutLoader(id);
+    },
+  );
 }

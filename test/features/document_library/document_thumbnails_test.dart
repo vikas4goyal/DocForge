@@ -10,6 +10,8 @@ import 'package:doc_scanly/features/document_library/application/usecases/docume
 import 'package:doc_scanly/features/document_library/domain/repositories/library_repositories.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fakes.dart';
+
 void main() {
   late _ThumbnailCache cache;
   late _DocumentFiles files;
@@ -54,6 +56,59 @@ void main() {
     expect(result.failureOrNull, files.failure);
     expect(cache.document, isNull);
     expect(files.released, isEmpty);
+  });
+
+  group('cache-first reuse', () {
+    test('a cache hit never resolves, renders or releases the PDF', () async {
+      cache.cached = '/thumbs/doc/1.jpg';
+
+      final result = await load(sampleDocument, 1);
+
+      expect(result.valueOrNull, '/thumbs/doc/1.jpg');
+      expect(files.resolved, isEmpty);
+      expect(files.released, isEmpty);
+      expect(cache.document, isNull);
+    });
+
+    test('a cache miss resolves and releases exactly once', () async {
+      final result = await load(sampleDocument, 1);
+
+      expect(result.valueOrNull, '/cache/page.png');
+      expect(files.resolved, [sampleDocument.id]);
+      expect(files.released, [sampleDocument.id]);
+    });
+
+    test('peek returns the cached path without any I/O', () {
+      cache.cached = '/thumbs/doc/1.jpg';
+
+      expect(load.peek(sampleDocument, 1), '/thumbs/doc/1.jpg');
+      expect(files.resolved, isEmpty);
+    });
+
+    test('peek never returns a path for a protected document', () {
+      cache.cached = '/thumbs/doc/1.jpg';
+
+      expect(load.peek(sampleDocument.copyWith(isProtected: true), 1), isNull);
+    });
+
+    test('peek is null on a miss', () {
+      expect(load.peek(sampleDocument, 1), isNull);
+    });
+  });
+
+  group('SweepStaleThumbnails', () {
+    test('sweeps active and archived documents', () async {
+      final archived = sampleDocument.copyWith(
+        id: const DocumentId('archived'),
+        isArchived: true,
+      );
+      final documents = FakeDocumentRepository([sampleDocument, archived]);
+
+      final failures = await SweepStaleThumbnails(documents, cache)();
+
+      expect(failures, 0);
+      expect(cache.swept, unorderedEquals([sampleDocument.id, archived.id]));
+    });
   });
 
   group('unified page preview', () {
@@ -126,6 +181,7 @@ class _PageAccess implements DocumentPageAccessRepository {
 }
 
 class _ThumbnailCache implements DocumentThumbnailCache {
+  String? cached;
   Document? document;
   String? filePath;
   int? pageNumber;
@@ -149,6 +205,17 @@ class _ThumbnailCache implements DocumentThumbnailCache {
   }
 
   @override
+  String? cachedPathFor(Document document, {int pageNumber = 1}) => cached;
+
+  final List<DocumentId> swept = [];
+
+  @override
+  Future<int> sweepStale(Iterable<Document> documents) async {
+    swept.addAll(documents.map((document) => document.id));
+    return 0;
+  }
+
+  @override
   Future<Result<void>> evict(DocumentId id) async =>
       const Result<void>.success(null);
 }
@@ -156,9 +223,15 @@ class _ThumbnailCache implements DocumentThumbnailCache {
 class _DocumentFiles implements DocumentFileResolver {
   Failure? failure;
   final List<DocumentId> released = [];
+  final List<DocumentId> resolved = [];
 
   @override
-  Future<Result<String>> pathFor(Document document) async => failure == null
+  Future<Result<String>> pathFor(Document document) async {
+    resolved.add(document.id);
+    return _result();
+  }
+
+  Result<String> _result() => failure == null
       ? const Result<String>.success('/materialised/document.pdf')
       : Result<String>.failure(failure!);
 
