@@ -50,6 +50,7 @@ void main() {
       index: documents,
       bulkMoveDocuments: bulkMove ?? BulkMoveDocuments(move.toFolder),
       moveLibraryFolder: MoveLibraryFolder(store, folders, documents),
+      renameLibraryFolder: RenameLibraryFolder(store, folders, documents),
       loadMoveDestinations: LoadMoveDestinations(store),
     );
   }
@@ -147,6 +148,43 @@ void main() {
     },
   );
 
+  test('a selection cancelled during the refresh is not restored', () async {
+    store.files['Tax/Second.pdf'] = 'other';
+    late DashboardCubit cubit;
+    final move = MoveDocument(
+      documents,
+      FixedClock(DateTime.utc(2026, 5)),
+      store,
+      folders,
+    );
+    cubit = build(
+      bulkMove: BulkMoveDocuments((id, destination) async {
+        final moved = await move.toFolder(id, destination);
+        if (id == second.id) {
+          // Cancel lands while the refresh is reading the index.
+          documents.gate = Completer<void>();
+          unawaited(
+            Future<void>.delayed(Duration.zero, () {
+              cubit.cancelSelection();
+              documents.gate!.complete();
+            }),
+          );
+        }
+        return moved;
+      }),
+    );
+    await cubit.load();
+    cubit
+      ..enterSelection()
+      ..selectAll();
+
+    await cubit.moveSelected(const ['Tax']);
+
+    expect(cubit.state.selectionMode, isFalse);
+    expect(cubit.state.selectedDocumentIds, isEmpty);
+    await cubit.close();
+  });
+
   test('a repeated move submit is ignored while one is working', () async {
     final gate = Completer<Result<Document>>();
     var calls = 0;
@@ -221,6 +259,22 @@ void main() {
           const ['Tax'],
           const ['Archive'],
         );
+
+        expect(result.failureOrNull, isA<StorageFailure>());
+        expect(cubit.state.folders.map((f) => f.name), contains('Inbox'));
+        await cubit.close();
+      },
+    );
+
+    test(
+      'a failed rename reloads so the view shows the repaired index',
+      () async {
+        final cubit = build();
+        await cubit.load();
+        store.folderPaths.add('Inbox');
+        store.failures['renameFolder'] = const Failure.storage();
+
+        final result = await cubit.renameFolderPath(const ['Tax'], 'Taxes');
 
         expect(result.failureOrNull, isA<StorageFailure>());
         expect(cubit.state.folders.map((f) => f.name), contains('Inbox'));

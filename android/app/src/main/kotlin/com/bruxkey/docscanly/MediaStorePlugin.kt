@@ -3,6 +3,7 @@ package com.bruxkey.docscanly
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -224,22 +225,31 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
         oldPrefix: String,
         newPrefix: String,
     ) {
-        var missed = 0
+        val missed = mutableListOf<String>()
         for (item in items) {
             val id = item["id"] as Long
+            // Pre-Q (legacy) entries are plain files with no MediaStore row
+            // (id 0): the directory rename already moved them, and there is
+            // nothing to re-point.
+            if (id == 0L) continue
             val itemPath = item["relativePath"] as String
+            val newPath = newPrefix + itemPath.removePrefix(oldPrefix)
             val values = ContentValues().apply {
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    newPrefix + itemPath.removePrefix(oldPrefix),
-                )
+                put(MediaStore.MediaColumns.RELATIVE_PATH, newPath)
             }
             if (context.contentResolver.update(itemUri(id), values, null, null) == 0) {
-                missed++
+                val name = item["displayName"] as String
+                missed += File(sharedRoot(), "$itemPath$name").path
+                missed += File(sharedRoot(), "$newPath$name").path
             }
         }
-        if (missed > 0) {
-            throw IOException("$missed of ${items.size} items were not re-pointed")
+        if (missed.isNotEmpty()) {
+            // The files are already at the destination. Ask MediaStore to
+            // rescan both locations, so the stale rows are dropped and the
+            // files are indexed where they now are: the next reconciliation
+            // then reads the truth instead of the old paths.
+            MediaScannerConnection.scanFile(context, missed.toTypedArray(), null, null)
+            throw IOException("${missed.size / 2} of ${items.size} items were not re-pointed")
         }
     }
 

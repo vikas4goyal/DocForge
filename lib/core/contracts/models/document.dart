@@ -135,14 +135,17 @@ abstract class Document with _$Document {
 
   /// The [contentModifiedAt] for bytes this application just rewrote in place.
   ///
-  /// [contentStamp] of [now], but always at least one second after the
+  /// [contentStamp] of [now], moved on by one second only when it equals the
   /// current [contentRevisionInstant]: because stamps are whole seconds, an
   /// edit landing in the same second as the previous revision would otherwise
   /// keep its fingerprint, and the cache would keep serving the old preview.
+  /// A clock that went backwards still yields a distinct (earlier) stamp, so
+  /// no synthetic future revision is recorded for cloud mtimes to fall behind.
   DateTime revisedContentStamp(DateTime now) {
     final stamped = contentStamp(now);
-    final next = contentRevisionInstant.add(const Duration(seconds: 1));
-    return stamped.isAfter(contentRevisionInstant) ? stamped : next;
+    return stamped == contentRevisionInstant
+        ? stamped.add(const Duration(seconds: 1))
+        : stamped;
   }
 }
 

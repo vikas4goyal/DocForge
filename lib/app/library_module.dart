@@ -391,7 +391,12 @@ LibraryModule buildLibraryModuleOver({
     pages: pages,
     publicStore: store,
     createLibraryFolder: CreateLibraryFolder(store, folders, clock, ids),
-    renameLibraryFolder: RenameLibraryFolder(store, folders, documents),
+    renameLibraryFolder: RenameLibraryFolder(
+      store,
+      folders,
+      documents,
+      repairIndex: () => reconcile(force: true),
+    ),
     moveLibraryFolder: MoveLibraryFolder(
       store,
       folders,

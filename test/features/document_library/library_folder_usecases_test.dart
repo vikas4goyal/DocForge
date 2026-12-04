@@ -306,6 +306,36 @@ void main() {
     expect(stored.contentModifiedAt, contentRevision);
   });
 
+  test('a failed platform rename repairs the index', () async {
+    var repairs = 0;
+    store.folderPaths.add('Tax');
+    store.failures['renameFolder'] = const Failure.storage();
+
+    final result = await RenameLibraryFolder(
+      store,
+      folders,
+      documents,
+      repairIndex: () async => repairs++,
+    )(const ['Tax'], 'Taxes');
+
+    expect(result.failureOrNull, isA<StorageFailure>());
+    expect(repairs, 1);
+  });
+
+  test('a refused rename does not repair anything', () async {
+    var repairs = 0;
+
+    final result = await RenameLibraryFolder(
+      store,
+      folders,
+      documents,
+      repairIndex: () async => repairs++,
+    )(const ['Tax'], '  ');
+
+    expect(result.failureOrNull, isA<ValidationFailure>());
+    expect(repairs, 0);
+  });
+
   group('MoveLibraryFolder', () {
     late int repairs;
 

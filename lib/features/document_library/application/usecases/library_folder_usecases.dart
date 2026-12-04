@@ -83,11 +83,17 @@ class CreateLibraryFolder {
 /// Renames a folder, moving the documents inside it with it.
 class RenameLibraryFolder {
   /// Creates the use case.
-  const RenameLibraryFolder(this._store, this._folders, this._documents);
+  const RenameLibraryFolder(
+    this._store,
+    this._folders,
+    this._documents, {
+    this._repairIndex,
+  });
 
   final PublicFileStore _store;
   final FolderRepository _folders;
   final DocumentRepository _documents;
+  final LibraryIndexRepair? _repairIndex;
 
   /// Renames the folder at [path] to [newName].
   Future<Result<void>> call(List<String> path, String newName) async {
@@ -106,6 +112,11 @@ class RenameLibraryFolder {
 
     final renamed = await _store.renameFolder(path, trimmed);
     if (renamed case Failed(:final failure)) {
+      // The platform can fail after the directory itself was renamed (for
+      // example when a MediaStore row could not be re-pointed), and the error
+      // does not say which. Re-reading the library makes the index describe
+      // the files wherever they actually are.
+      await _repairIndex?.call();
       return Result<void>.failure(failure);
     }
 

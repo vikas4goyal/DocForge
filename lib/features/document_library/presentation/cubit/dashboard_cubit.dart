@@ -149,6 +149,7 @@ class DashboardCubit extends Cubit<DashboardState> {
   /// Leaves selection mode without mutating a document.
   void cancelSelection() {
     if (state.isBulkWorking) return;
+    _selectionResets++;
     emit(
       state.copyWith(
         selectionMode: false,
@@ -276,11 +277,18 @@ class DashboardCubit extends Cubit<DashboardState> {
   /// from what the reload kept: a reload whose index read failed shows no
   /// documents and so keeps no selection, and Try again would then have
   /// nothing to retry.
+  ///
+  /// Nothing is restored when the user left the folder or cancelled the
+  /// selection while the reload ran: those documents may not even be visible
+  /// any more, and a later bulk action must never act on hidden documents.
   Future<void> _refreshKeepingOutcome() async {
     final outcome = state.bulkOutcome;
     final status = state.bulkStatus;
+    final path = state.path;
+    final resets = _selectionResets;
     await load();
     if (isClosed || outcome == null) return;
+    if (resets != _selectionResets || !_samePath(path, state.path)) return;
     final failedIds = [for (final item in outcome.failed) item.documentId];
     emit(
       state.copyWith(
@@ -291,6 +299,14 @@ class DashboardCubit extends Cubit<DashboardState> {
       ),
     );
   }
+
+  /// How many times the user cleared the selection or left the folder; lets
+  /// a running reload tell whether its selection is still the user's.
+  int _selectionResets = 0;
+
+  static bool _samePath(List<String> a, List<String> b) =>
+      a.length == b.length &&
+      [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((same) => same);
 
   /// Moves selected documents to Trash after the UI's reviewed confirmation.
   Future<void> trashSelected({required bool confirmed}) async {
@@ -405,7 +421,12 @@ class DashboardCubit extends Cubit<DashboardState> {
       return const Result<void>.failure(Failure.unexpected());
     }
     final result = await useCase(path, newName);
-    if (result.isSuccess) await _loadFolder(path.sublist(0, path.length - 1));
+    // A failure other than a refusal may have renamed the directory before it
+    // failed; the use case repaired the index, so show that repaired state.
+    final refused = result.failureOrNull is ValidationFailure;
+    if (!refused && !isClosed) {
+      await _loadFolder(path.sublist(0, path.length - 1));
+    }
     return result;
   }
 
@@ -444,6 +465,7 @@ class DashboardCubit extends Cubit<DashboardState> {
   ///
   /// Used by the breadcrumb, which can jump several levels at once.
   Future<void> openPath(List<String> path) async {
+    _selectionResets++;
     emit(
       state.copyWith(
         query: '',
