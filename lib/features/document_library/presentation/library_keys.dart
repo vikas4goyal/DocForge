@@ -9,6 +9,30 @@ import 'package:flutter/widgets.dart';
 
 /// Keys used by the library and folder screens.
 abstract final class LibraryKeys {
+  /// The destination picker shared by bulk Move and folder Move.
+  static const moveDestinationSheet = Key('library_move_destination_sheet');
+
+  /// The library root row in the destination picker.
+  static const moveDestinationRoot = Key('library_move_destination_root');
+
+  /// A folder row in the destination picker.
+  ///
+  /// [pathToken] is `MoveDestination.pathToken`: segments joined with `/`,
+  /// so two folders sharing a name under different parents stay distinct.
+  /// The `folder_` prefix keeps a folder named `root` apart from
+  /// [moveDestinationRoot].
+  static Key moveDestination(String pathToken) =>
+      Key('library_move_destination_folder_$pathToken');
+
+  /// Confirms the chosen destination.
+  static const moveDestinationConfirm = Key('library_move_destination_confirm');
+
+  /// Shown while destinations are being listed.
+  static const moveDestinationLoading = Key('library_move_destination_loading');
+
+  /// Lists destinations again after a failure.
+  static const moveDestinationRetry = Key('library_move_destination_retry');
+
   /// Root of the document list screen.
   static const documentListScreen = Key('document_list_screen');
 
@@ -243,6 +267,18 @@ abstract final class LibrarySemantics {
 
   /// Announces a folder's action menu, naming the folder it acts on.
   static String folderActions(String folderName) => 'Actions for $folderName';
+
+  /// Announces the selection toolbar's Move action.
+  static const moveSelectedDocuments = 'Move selected documents';
+
+  /// Announces a folder menu's Move action, naming the folder.
+  static String moveFolder(String folderName) => 'Move $folderName';
+
+  /// Announces a destination row, naming its full path.
+  static String moveTo(String folderPath) => 'Move to $folderPath';
+
+  /// Announces the library root destination row.
+  static const moveToRoot = 'Move to Root';
 
   /// The name field in the rename and folder-name dialogs.
   static const nameField = 'Name';

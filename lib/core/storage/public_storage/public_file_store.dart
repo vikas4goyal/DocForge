@@ -201,6 +201,19 @@ abstract interface class PublicFileStore {
   /// Renames the folder at [folders] to [newName], keeping its contents.
   Future<Result<void>> renameFolder(List<String> folders, String newName);
 
+  /// Moves the folder at [from], with everything beneath it, into [toParent].
+  ///
+  /// The folder keeps its name: it ends up at `[...toParent, from.last]`. An
+  /// empty [toParent] means the library root. The move is a relocation of the
+  /// existing directory and files — nothing is copied and nothing deleted — so
+  /// file identities a sync provider tracks survive it.
+  ///
+  /// Fails with `Failure.validation` when [from] is the root, or when the
+  /// destination already exists; with `Failure.notFound` when [from] does not
+  /// exist; and with `Failure.storage` when the platform refuses the move.
+  /// Callers validate cycles (a folder into its own subtree) before calling.
+  Future<Result<void>> moveFolder(List<String> from, List<String> toParent);
+
   /// Copies the file at [sourcePath] into the library at [path].
   ///
   /// [sourcePath] is a device path — a freshly generated PDF in the cache, or

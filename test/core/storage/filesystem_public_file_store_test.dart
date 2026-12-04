@@ -281,6 +281,62 @@ void main() {
     });
   });
 
+  group('moveFolder', () {
+    test('moves a folder tree beneath another folder', () async {
+      await store.writeFile(
+        LibraryPath.parse('Tax/2026/Receipt.pdf'),
+        await sourceFile('in.pdf'),
+      );
+      await store.createFolder(const ['Tax', 'Empty']);
+      await store.createFolder(const ['Archive']);
+
+      final result = await store.moveFolder(const ['Tax'], const ['Archive']);
+
+      expect(result.isSuccess, isTrue);
+      expect(
+        File('${root().path}/Archive/Tax/2026/Receipt.pdf').existsSync(),
+        isTrue,
+      );
+      // Empty subfolders travel too: a move is one directory rename.
+      expect(
+        Directory('${root().path}/Archive/Tax/Empty').existsSync(),
+        isTrue,
+      );
+      expect(Directory('${root().path}/Tax').existsSync(), isFalse);
+    });
+
+    test('moves a nested folder to the library root', () async {
+      await store.createFolder(const ['Archive', 'Tax']);
+
+      final result = await store.moveFolder(const ['Archive', 'Tax'], const []);
+
+      expect(result.isSuccess, isTrue);
+      expect(Directory('${root().path}/Tax').existsSync(), isTrue);
+      expect(Directory('${root().path}/Archive/Tax').existsSync(), isFalse);
+    });
+
+    test('refuses an existing destination, even an empty one', () async {
+      await store.createFolder(const ['Tax']);
+      await store.createFolder(const ['Archive', 'Tax']);
+
+      final result = await store.moveFolder(const ['Tax'], const ['Archive']);
+
+      expect(result.failureOrNull, isA<ValidationFailure>());
+      expect(Directory('${root().path}/Tax').existsSync(), isTrue);
+    });
+
+    test('refuses the library root and a missing source', () async {
+      expect(
+        (await store.moveFolder(const [], const ['X'])).failureOrNull,
+        isA<ValidationFailure>(),
+      );
+      expect(
+        (await store.moveFolder(const ['Absent'], const [])).failureOrNull,
+        isA<NotFoundFailure>(),
+      );
+    });
+  });
+
   group('renameFolder', () {
     test('renames and keeps the contents', () async {
       await store.writeFile(

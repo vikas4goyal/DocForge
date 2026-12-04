@@ -8,6 +8,9 @@ library;
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/failures/result.dart';
+import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
+import 'package:doc_scanly/features/document_library/domain/folder_move_rules.dart';
+import 'package:doc_scanly/features/document_library/domain/move_destination.dart';
 import 'package:doc_scanly/features/document_library/domain/repositories/library_repositories.dart';
 
 /// One page of documents from the library, plus whether more remain.
@@ -110,4 +113,93 @@ class LoadFolderOptions {
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
     );
   }
+}
+
+/// Lists the destinations a reviewed move may target, each with eligibility.
+///
+/// Reads the real library tree rather than folder records: a folder created
+/// from the file browser has no record but is a legitimate destination. Hidden
+/// folders (the reserved Trash payload) are never offered. Root comes first,
+/// then folders in path order, case-insensitively.
+class LoadMoveDestinations {
+  /// Creates the use case over the user-visible library folder.
+  const LoadMoveDestinations(this._store);
+
+  final PublicFileStore _store;
+
+  /// Destinations for moving the folder at [source].
+  ///
+  /// Applies every [FolderMoveRules] rule, including name collisions, so the
+  /// picker can disable what the move would refuse. Fails with the store's
+  /// failure when the tree cannot be read.
+  Future<Result<List<MoveDestination>>> forFolder(List<String> source) async {
+    final tree = await _folderTree();
+    return tree.map(
+      (folders) => [
+        for (final destination in [const <String>[], ...folders])
+          MoveDestination(
+            folders: destination,
+            refusal: FolderMoveRules.check(
+              source,
+              destination,
+              destinationFolderNames: _childrenOf(destination, folders),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Destinations for moving documents currently in [currentFolders].
+  ///
+  /// A destination is refused as [FolderMoveRefusal.alreadyThere] only when
+  /// *every* document is already in it; a mixed selection (for example from a
+  /// search across folders) may still be gathered into one of their folders.
+  /// Fails with the store's failure when the tree cannot be read.
+  Future<Result<List<MoveDestination>>> forDocuments(
+    Iterable<List<String>> currentFolders,
+  ) async {
+    final current = {for (final folders in currentFolders) folders.join('/')};
+    final tree = await _folderTree();
+    return tree.map(
+      (folders) => [
+        for (final destination in [const <String>[], ...folders])
+          MoveDestination(
+            folders: destination,
+            refusal:
+                current.length == 1 && current.first == destination.join('/')
+                ? FolderMoveRefusal.alreadyThere
+                : null,
+          ),
+      ],
+    );
+  }
+
+  Future<Result<List<List<String>>>> _folderTree() async {
+    final walked = await _store.listRecursive(const []);
+    return walked.map((entries) {
+      final folders =
+          [
+            for (final entry in entries)
+              if (entry.isFolder &&
+                  !entry.folderSegments.any(
+                    (segment) => segment.startsWith('.'),
+                  ))
+                List<String>.unmodifiable(entry.folderSegments),
+          ]..sort(
+            (a, b) =>
+                a.join('/').toLowerCase().compareTo(b.join('/').toLowerCase()),
+          );
+      return folders;
+    });
+  }
+
+  static List<String> _childrenOf(
+    List<String> parent,
+    List<List<String>> folders,
+  ) => [
+    for (final folder in folders)
+      if (folder.length == parent.length + 1 &&
+          FolderMoveRules.isAtOrBelow(folder, parent))
+        folder.last,
+  ];
 }

@@ -14,6 +14,7 @@ import 'package:doc_scanly/features/document_library/presentation/library_grid_l
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/dashboard_grid_tile.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
+import 'package:doc_scanly/features/document_library/presentation/widgets/library_move_destination_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -59,7 +60,7 @@ class DashboardScreen extends StatelessWidget {
   const DashboardScreen({
     required this.actions,
     super.key,
-    this.loadThumbnail,
+    this.thumbnails,
     this.onLibraryRefresh,
     this.libraryRefreshKey,
   });
@@ -68,7 +69,7 @@ class DashboardScreen extends StatelessWidget {
   final DashboardActions actions;
 
   /// Lazily resolves bounded first-page previews for visible documents.
-  final DocumentThumbnailLoader? loadThumbnail;
+  final DocumentThumbnailSource? thumbnails;
 
   /// Reconciles externally changed storage before the Cubit reloads its index.
   final Future<void> Function()? onLibraryRefresh;
@@ -175,14 +176,10 @@ class DashboardScreen extends StatelessWidget {
                       child: _Recents(
                         state: state,
                         actions: actions,
-                        loadThumbnail: loadThumbnail,
+                        thumbnails: thumbnails,
                       ),
                     ),
-                  _Body(
-                    state: state,
-                    actions: actions,
-                    loadThumbnail: loadThumbnail,
-                  ),
+                  _Body(state: state, actions: actions, thumbnails: thumbnails),
                   if (!state.isSearching)
                     SliverToBoxAdapter(child: _StorageSummary(state: state)),
                 ],
@@ -395,7 +392,19 @@ class _SelectionToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final failed = state.bulkOutcome?.failed.length ?? 0;
+    final outcome = state.bulkOutcome;
+    final failed = outcome?.failed.length ?? 0;
+    final verb = switch (state.bulkAction) {
+      DashboardBulkAction.move => 'moved',
+      DashboardBulkAction.archive => 'archived',
+      DashboardBulkAction.trash => 'moved to Trash',
+      null => 'updated',
+    };
+    // A move that fails usually fails for one reason (a name already taken
+    // at the destination); saying which is what lets the user fix it.
+    final reason = failed == 0
+        ? null
+        : outcome!.failed.first.failure.presentation.message;
     return Material(
       key: DashboardKeys.selectionToolbar,
       color: Theme.of(context).colorScheme.surfaceContainerLow,
@@ -407,10 +416,12 @@ class _SelectionToolbar extends StatelessWidget {
             if (failed > 0)
               Semantics(
                 liveRegion: true,
-                label: '$failed selected documents failed. Retry available.',
+                label:
+                    '$failed selected documents could not be $verb. '
+                    'Retry available.',
                 child: Text(
                   key: DashboardKeys.bulkPartialFailure,
-                  '$failed could not be updated and remain selected.',
+                  '$failed could not be $verb and remain selected. $reason',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -437,6 +448,18 @@ class _SelectionToolbar extends StatelessWidget {
                   label: Semantics(
                     label: 'Archive selected documents',
                     child: const Text('Archive'),
+                  ),
+                ),
+                TextButton.icon(
+                  key: DashboardKeys.bulkMove,
+                  onPressed: state.isBulkWorking || state.selectedCount == 0
+                      ? null
+                      : () => _chooseMoveDestination(context),
+                  icon: const Icon(Icons.drive_file_move_outline),
+                  label: Semantics(
+                    label: LibrarySemantics.moveSelectedDocuments,
+                    excludeSemantics: true,
+                    child: const Text('Move'),
                   ),
                 ),
                 TextButton.icon(
@@ -469,6 +492,16 @@ class _SelectionToolbar extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _chooseMoveDestination(BuildContext context) async {
+    final count = state.selectedCount;
+    final destination = await showMoveDestinationSheet(
+      context,
+      title: count == 1 ? 'Move 1 document' : 'Move $count documents',
+      load: cubit.loadSelectionMoveDestinations,
+    );
+    if (destination != null) await cubit.moveSelected(destination);
   }
 
   Future<void> _confirmTrash(BuildContext context) async {
@@ -540,12 +573,12 @@ class _Recents extends StatelessWidget {
   const _Recents({
     required this.state,
     required this.actions,
-    required this.loadThumbnail,
+    required this.thumbnails,
   });
 
   final DashboardState state;
   final DashboardActions actions;
-  final DocumentThumbnailLoader? loadThumbnail;
+  final DocumentThumbnailSource? thumbnails;
 
   @override
   Widget build(BuildContext context) {
@@ -573,7 +606,7 @@ class _Recents extends StatelessWidget {
                   final document = state.recents[index];
                   return _RecentDocument(
                     document: document,
-                    loadThumbnail: loadThumbnail,
+                    thumbnails: thumbnails,
                     onTap: () => actions.onOpenDocument(document),
                   );
                 },
@@ -590,12 +623,12 @@ class _RecentDocument extends StatelessWidget {
   const _RecentDocument({
     required this.document,
     required this.onTap,
-    required this.loadThumbnail,
+    required this.thumbnails,
   });
 
   final Document document;
   final VoidCallback onTap;
-  final DocumentThumbnailLoader? loadThumbnail;
+  final DocumentThumbnailSource? thumbnails;
 
   @override
   Widget build(BuildContext context) {
@@ -623,7 +656,7 @@ class _RecentDocument extends StatelessWidget {
                   children: [
                     DocumentThumbnail(
                       document: document,
-                      loadThumbnail: loadThumbnail,
+                      thumbnails: thumbnails,
                       width: 34,
                       height: 44,
                     ),
@@ -652,12 +685,12 @@ class _Body extends StatelessWidget {
   const _Body({
     required this.state,
     required this.actions,
-    required this.loadThumbnail,
+    required this.thumbnails,
   });
 
   final DashboardState state;
   final DashboardActions actions;
-  final DocumentThumbnailLoader? loadThumbnail;
+  final DocumentThumbnailSource? thumbnails;
 
   @override
   Widget build(BuildContext context) {
@@ -734,6 +767,7 @@ class _Body extends StatelessWidget {
                   onRename: () => _renameFolder(context, cubit, folder.path),
                   onTrash: () =>
                       _moveFolderToTrash(context, cubit, folder.path),
+                  onMove: () => _moveFolder(context, cubit, folder.path),
                 );
               }
 
@@ -742,7 +776,7 @@ class _Body extends StatelessWidget {
               return DashboardDocumentGridTile(
                 document: document,
                 selected: selected,
-                loadThumbnail: loadThumbnail,
+                thumbnails: thumbnails,
                 onLongPress: () => cubit.enterSelection(document.id),
                 onTap: state.selectionMode
                     ? () => cubit.toggleSelection(document.id)
@@ -788,6 +822,36 @@ class _Body extends StatelessWidget {
     if (!context.mounted || result.isSuccess) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(result.failureOrNull!.presentation.message)),
+    );
+  }
+
+  Future<void> _moveFolder(
+    BuildContext context,
+    DashboardCubit cubit,
+    List<String> path,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final destination = await showMoveDestinationSheet(
+      context,
+      title: 'Move ${path.last}',
+      load: () => cubit.loadFolderMoveDestinations(path),
+    );
+    if (destination == null) return;
+    final moved = await cubit.moveFolderPath(path, destination);
+    if (!messenger.mounted) return;
+    messenger.showSnackBar(
+      moved.isFailure
+          ? SnackBar(
+              key: DashboardKeys.folderMoveFailure,
+              content: Text(moved.failureOrNull!.presentation.message),
+            )
+          : SnackBar(
+              content: Text(
+                destination.isEmpty
+                    ? 'Moved ${path.last} to Root'
+                    : 'Moved ${path.last} to ${destination.last}',
+              ),
+            ),
     );
   }
 

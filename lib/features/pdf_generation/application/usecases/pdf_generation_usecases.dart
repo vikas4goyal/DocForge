@@ -318,6 +318,7 @@ class SaveDocument {
         title: title,
         createdAt: now,
         updatedAt: now,
+        contentModifiedAt: Document.contentStamp(now),
         pageCount: pdf.pageCount,
         sizeInBytes: pdf.sizeInBytes,
         libraryPath: libraryPath.valueOrNull!,

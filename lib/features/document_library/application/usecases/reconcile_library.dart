@@ -178,6 +178,7 @@ class ReconcileLibrary {
         title: file.path.baseName,
         createdAt: file.modifiedAt ?? now,
         updatedAt: file.modifiedAt ?? now,
+        contentModifiedAt: Document.contentStamp(file.modifiedAt ?? now),
         pageCount: counted.valueOrNull!,
         sizeInBytes: file.sizeBytes,
         libraryPath: file.path,

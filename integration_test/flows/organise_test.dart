@@ -202,4 +202,58 @@ void main() {
       expect(dashboard.isEmpty, isTrue);
     },
   );
+
+  testWidgets(
+    'bulk Move files several documents at once, and back out to Root',
+    (tester) async {
+      final app = await bootWithTwoDocuments(tester);
+      final dashboard = DashboardRobot(tester);
+      await dashboard.waitUntilLoaded();
+      await dashboard.createFolder('Filed');
+      expect(dashboard.visibleDocumentIds, hasLength(2));
+
+      await dashboard.selectDocument(dashboard.visibleDocumentIds.first);
+      await dashboard.selectAll();
+      await dashboard.bulkMove(const ['Filed']);
+      expect(dashboard.visibleDocumentIds, isEmpty);
+
+      await dashboard.openFolder('Filed');
+      await dashboard.waitUntilLoaded();
+      expect(dashboard.visibleDocumentIds, hasLength(2));
+      final filed = await app.publicStore.list(const ['Filed']);
+      expect(
+        filed.valueOrNull?.where((entry) => !entry.isFolder),
+        hasLength(2),
+      );
+
+      await dashboard.selectDocument(dashboard.visibleDocumentIds.first);
+      await dashboard.bulkMove(const []);
+      expect(dashboard.visibleDocumentIds, hasLength(1));
+      await dashboard.openRoot();
+      expect(dashboard.visibleDocumentIds, hasLength(1));
+    },
+  );
+
+  testWidgets('a folder moves into another and keeps its document', (
+    tester,
+  ) async {
+    await bootWithOneDocument(tester);
+    final dashboard = DashboardRobot(tester);
+    await dashboard.waitUntilLoaded();
+    await dashboard.createFolder('Projects');
+    await dashboard.createFolder('Archive box');
+
+    await dashboard.selectDocument(dashboard.visibleDocumentIds.single);
+    await dashboard.bulkMove(const ['Projects']);
+
+    await dashboard.moveFolder('Projects', const ['Archive box']);
+    expect(dashboard.containsFolder('Projects'), isFalse);
+
+    await dashboard.openFolder('Archive box');
+    await dashboard.waitUntilLoaded();
+    expect(dashboard.containsFolder('Projects'), isTrue);
+    await dashboard.openFolder('Projects');
+    await dashboard.waitUntilLoaded();
+    expect(dashboard.visibleDocumentIds, hasLength(1));
+  });
 }

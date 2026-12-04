@@ -161,6 +161,7 @@ class ReconcileCloudLibrary {
               title: path.baseName,
               createdAt: now,
               updatedAt: now,
+              contentModifiedAt: Document.contentStamp(now),
               // Page metadata is derived lazily after the first download. One
               // keeps legacy list/detail invariants valid without fetching bytes.
               pageCount: 1,
@@ -193,6 +194,12 @@ class ReconcileCloudLibrary {
                 libraryPath: path,
                 sizeInBytes: item.sizeBytes,
                 updatedAt: item.modifiedAt?.toUtc() ?? existing.updatedAt,
+                contentModifiedAt: cloudContentRevision(
+                  existing,
+                  sizeBytes: item.sizeBytes,
+                  modifiedAt: item.modifiedAt,
+                  now: clock.now(),
+                ),
                 cloudResourceIdentifier:
                     item.resourceIdentifier ?? existing.cloudResourceIdentifier,
                 cloudRelativePath: _normalise(item.relativePath),
@@ -369,4 +376,34 @@ class ReconcileCloudLibrary {
       .split('/')
       .where((segment) => segment.isNotEmpty && segment != '.')
       .join('/');
+}
+
+/// Returns the content revision [existing] should carry after a cloud scan.
+///
+/// Advances only when the bytes plausibly changed: a different [sizeBytes], or
+/// a reported [modifiedAt] clearly later than the recorded revision. "Clearly"
+/// is more than [tolerance], because an in-app save stamps its revision from
+/// the clock just after writing the file, so the file's own mtime sits at or
+/// slightly before it — that must not read as a second, external edit and
+/// throw away a thumbnail rendered from the very same bytes.
+///
+/// A record without a revision is measured against the instant its
+/// fingerprint falls back to ([Document.contentRevisionInstant], its creation
+/// time) with the same tolerance: a same-size replacement made clearly after
+/// it advances the revision, while a file whose mtime still matches its first
+/// scan keeps none, so an upgrade does not invalidate every thumbnail.
+DateTime? cloudContentRevision(
+  Document existing, {
+  required int sizeBytes,
+  required DateTime? modifiedAt,
+  required DateTime now,
+  Duration tolerance = const Duration(seconds: 2),
+}) {
+  final reported = Document.contentStamp(modifiedAt ?? now);
+  if (existing.sizeInBytes != sizeBytes) return reported;
+
+  final recorded = existing.contentModifiedAt;
+  if (modifiedAt == null) return recorded;
+  final baseline = recorded ?? existing.contentRevisionInstant;
+  return reported.isAfter(baseline.add(tolerance)) ? reported : recorded;
 }

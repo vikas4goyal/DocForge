@@ -314,6 +314,7 @@ class SaveCompressedPdf {
       title: path.baseName,
       createdAt: _clock.now().toUtc(),
       updatedAt: _clock.now().toUtc(),
+      contentModifiedAt: Document.contentStamp(_clock.now()),
       sizeInBytes: candidate.exactBytes,
       libraryPath: path,
     );
@@ -401,6 +402,8 @@ class SaveCompressedPdf {
 
       final updated = source.copyWith(
         updatedAt: _clock.now().toUtc(),
+        // Compressed in place: a new content revision.
+        contentModifiedAt: source.revisedContentStamp(_clock.now()),
         sizeInBytes: candidate.exactBytes,
       );
       final saved = await _documents.updateMetadata(updated);

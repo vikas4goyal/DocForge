@@ -131,6 +131,10 @@ extension FailurePresentationX on Failure {
           'A document must keep at least one page.',
         ValidationIssue.bulkActionNotConfirmed =>
           'Review and confirm the selected documents first.',
+        ValidationIssue.folderMoveIntoItself =>
+          'A folder cannot be moved into itself or one of its own folders.',
+        ValidationIssue.alreadyAtDestination =>
+          'It is already in that folder. Choose a different one.',
       },
       action: RecoveryAction.none,
     ),

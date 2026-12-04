@@ -434,6 +434,7 @@ void main() {
     expect(File('${store.rootDirectory.path}/Invoice.pdf').lengthSync(), 60);
     expect(writer.updated.single.id, sourceId);
     expect(writer.updated.single.sizeInBytes, 60);
+    expect(writer.updated.single.contentModifiedAt, isNotNull);
   });
 
   test('overwrite returns initial materialisation failure', () async {

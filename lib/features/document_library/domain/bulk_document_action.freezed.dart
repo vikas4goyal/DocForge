@@ -15,7 +15,11 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$BulkDocumentRequest {
 
- List<DocumentId> get documentIds; bool get destructiveActionConfirmed;
+ List<DocumentId> get documentIds; bool get destructiveActionConfirmed;/// Where a bulk Move sends every document, as library folder segments.
+///
+/// Null means no destination was reviewed and confirmed, which a bulk
+/// Move refuses; an empty list is the library root.
+ List<String>? get destinationFolders;
 /// Create a copy of BulkDocumentRequest
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +31,20 @@ $BulkDocumentRequestCopyWith<BulkDocumentRequest> get copyWith => _$BulkDocument
 @override
 bool operator ==(Object other) {
   final _this = this as BulkDocumentRequest;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is BulkDocumentRequest&&const DeepCollectionEquality().equals(other.documentIds, _this.documentIds)&&(identical(other.destructiveActionConfirmed, _this.destructiveActionConfirmed) || other.destructiveActionConfirmed == _this.destructiveActionConfirmed));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is BulkDocumentRequest&&const DeepCollectionEquality().equals(other.documentIds, _this.documentIds)&&(identical(other.destructiveActionConfirmed, _this.destructiveActionConfirmed) || other.destructiveActionConfirmed == _this.destructiveActionConfirmed)&&const DeepCollectionEquality().equals(other.destinationFolders, _this.destinationFolders));
 }
 
 
 @override
 int get hashCode {
   final _this = this as BulkDocumentRequest;
-  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.documentIds),_this.destructiveActionConfirmed);
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.documentIds),_this.destructiveActionConfirmed,const DeepCollectionEquality().hash(_this.destinationFolders));
 }
 
 @override
 String toString() {
   final _this = this as BulkDocumentRequest;
-  return 'BulkDocumentRequest(documentIds: ${_this.documentIds}, destructiveActionConfirmed: ${_this.destructiveActionConfirmed})';
+  return 'BulkDocumentRequest(documentIds: ${_this.documentIds}, destructiveActionConfirmed: ${_this.destructiveActionConfirmed}, destinationFolders: ${_this.destinationFolders})';
 }
 
 
@@ -51,7 +55,7 @@ abstract mixin class $BulkDocumentRequestCopyWith<$Res>  {
   factory $BulkDocumentRequestCopyWith(BulkDocumentRequest value, $Res Function(BulkDocumentRequest) _then) = _$BulkDocumentRequestCopyWithImpl;
 @useResult
 $Res call({
- List<DocumentId> documentIds, bool destructiveActionConfirmed
+ List<DocumentId> documentIds, bool destructiveActionConfirmed, List<String>? destinationFolders
 });
 
 
@@ -68,11 +72,12 @@ class _$BulkDocumentRequestCopyWithImpl<$Res>
 
 /// Create a copy of BulkDocumentRequest
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? documentIds = null,Object? destructiveActionConfirmed = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? documentIds = null,Object? destructiveActionConfirmed = null,Object? destinationFolders = freezed,}) {
   return _then(BulkDocumentRequest(
 documentIds: null == documentIds ? _self.documentIds : documentIds // ignore: cast_nullable_to_non_nullable
 as List<DocumentId>,destructiveActionConfirmed: null == destructiveActionConfirmed ? _self.destructiveActionConfirmed : destructiveActionConfirmed // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,destinationFolders: freezed == destinationFolders ? _self.destinationFolders : destinationFolders // ignore: cast_nullable_to_non_nullable
+as List<String>?,
   ));
 }
 
@@ -157,10 +162,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<DocumentId> documentIds,  bool destructiveActionConfirmed)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<DocumentId> documentIds,  bool destructiveActionConfirmed,  List<String>? destinationFolders)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _BulkDocumentRequest() when $default != null:
-return $default(_that.documentIds,_that.destructiveActionConfirmed);case _:
+return $default(_that.documentIds,_that.destructiveActionConfirmed,_that.destinationFolders);case _:
   return orElse();
 
 }
@@ -178,10 +183,10 @@ return $default(_that.documentIds,_that.destructiveActionConfirmed);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<DocumentId> documentIds,  bool destructiveActionConfirmed)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<DocumentId> documentIds,  bool destructiveActionConfirmed,  List<String>? destinationFolders)  $default,) {final _that = this;
 switch (_that) {
 case _BulkDocumentRequest():
-return $default(_that.documentIds,_that.destructiveActionConfirmed);case _:
+return $default(_that.documentIds,_that.destructiveActionConfirmed,_that.destinationFolders);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -198,10 +203,10 @@ return $default(_that.documentIds,_that.destructiveActionConfirmed);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<DocumentId> documentIds,  bool destructiveActionConfirmed)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<DocumentId> documentIds,  bool destructiveActionConfirmed,  List<String>? destinationFolders)?  $default,) {final _that = this;
 switch (_that) {
 case _BulkDocumentRequest() when $default != null:
-return $default(_that.documentIds,_that.destructiveActionConfirmed);case _:
+return $default(_that.documentIds,_that.destructiveActionConfirmed,_that.destinationFolders);case _:
   return null;
 
 }
@@ -213,7 +218,7 @@ return $default(_that.documentIds,_that.destructiveActionConfirmed);case _:
 
 
 class _BulkDocumentRequest implements BulkDocumentRequest {
-  const _BulkDocumentRequest({required  List<DocumentId> documentIds, this.destructiveActionConfirmed = false}): _documentIds = documentIds;
+  const _BulkDocumentRequest({required  List<DocumentId> documentIds, this.destructiveActionConfirmed = false,  List<String>? destinationFolders}): _documentIds = documentIds,_destinationFolders = destinationFolders;
   
 
  final  List<DocumentId> _documentIds;
@@ -224,6 +229,23 @@ class _BulkDocumentRequest implements BulkDocumentRequest {
 }
 
 @override@JsonKey() final  bool destructiveActionConfirmed;
+/// Where a bulk Move sends every document, as library folder segments.
+///
+/// Null means no destination was reviewed and confirmed, which a bulk
+/// Move refuses; an empty list is the library root.
+ final  List<String>? _destinationFolders;
+/// Where a bulk Move sends every document, as library folder segments.
+///
+/// Null means no destination was reviewed and confirmed, which a bulk
+/// Move refuses; an empty list is the library root.
+@override List<String>? get destinationFolders {
+  final value = _destinationFolders;
+  if (value == null) return null;
+  if (_destinationFolders is EqualUnmodifiableListView) return _destinationFolders;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(value);
+}
+
 
 /// Create a copy of BulkDocumentRequest
 /// with the given fields replaced by the non-null parameter values.
@@ -235,18 +257,18 @@ _$BulkDocumentRequestCopyWith<_BulkDocumentRequest> get copyWith => __$BulkDocum
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _BulkDocumentRequest&&const DeepCollectionEquality().equals(other.documentIds, _documentIds)&&(identical(other.destructiveActionConfirmed, destructiveActionConfirmed) || other.destructiveActionConfirmed == destructiveActionConfirmed));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _BulkDocumentRequest&&const DeepCollectionEquality().equals(other.documentIds, _documentIds)&&(identical(other.destructiveActionConfirmed, destructiveActionConfirmed) || other.destructiveActionConfirmed == destructiveActionConfirmed)&&const DeepCollectionEquality().equals(other.destinationFolders, _destinationFolders));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_documentIds),destructiveActionConfirmed);
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_documentIds),destructiveActionConfirmed,const DeepCollectionEquality().hash(_destinationFolders));
 }
 
 @override
 String toString() {
-    return 'BulkDocumentRequest(documentIds: $documentIds, destructiveActionConfirmed: $destructiveActionConfirmed)';
+    return 'BulkDocumentRequest(documentIds: $documentIds, destructiveActionConfirmed: $destructiveActionConfirmed, destinationFolders: $destinationFolders)';
 }
 
 
@@ -257,7 +279,7 @@ abstract mixin class _$BulkDocumentRequestCopyWith<$Res> implements $BulkDocumen
   factory _$BulkDocumentRequestCopyWith(_BulkDocumentRequest value, $Res Function(_BulkDocumentRequest) _then) = __$BulkDocumentRequestCopyWithImpl;
 @override @useResult
 $Res call({
- List<DocumentId> documentIds, bool destructiveActionConfirmed
+ List<DocumentId> documentIds, bool destructiveActionConfirmed, List<String>? destinationFolders
 });
 
 
@@ -274,11 +296,12 @@ class __$BulkDocumentRequestCopyWithImpl<$Res>
 
 /// Create a copy of BulkDocumentRequest
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? documentIds = null,Object? destructiveActionConfirmed = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? documentIds = null,Object? destructiveActionConfirmed = null,Object? destinationFolders = freezed,}) {
   return _then(_BulkDocumentRequest(
 documentIds: null == documentIds ? _self._documentIds : documentIds // ignore: cast_nullable_to_non_nullable
 as List<DocumentId>,destructiveActionConfirmed: null == destructiveActionConfirmed ? _self.destructiveActionConfirmed : destructiveActionConfirmed // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,destinationFolders: freezed == destinationFolders ? _self._destinationFolders : destinationFolders // ignore: cast_nullable_to_non_nullable
+as List<String>?,
   ));
 }
 

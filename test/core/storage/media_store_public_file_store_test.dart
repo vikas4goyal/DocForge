@@ -340,10 +340,38 @@ void main() {
         'Invoices',
       ];
 
-      expect((await store.listRecursive(const [])).valueOrNull, isEmpty);
+      // Only the (empty) Invoices folder: nothing from the Trash namespace.
+      expect(
+        (await store.listRecursive(
+          const [],
+        )).valueOrNull!.map((entry) => (entry.name, entry.isFolder)),
+        [('Invoices', true)],
+      );
       expect(
         (await store.list(const [])).valueOrNull!.map((entry) => entry.name),
         ['Invoices'],
+      );
+    });
+
+    test('includes empty folders at every depth, once each', () async {
+      channel.items['Documents/DocScanly/Tax/'] = [
+        const MediaStoreItem(
+          relativePath: 'Documents/DocScanly/Tax/',
+          displayName: 'Receipt.pdf',
+          sizeBytes: 10,
+          modifiedAt: null,
+        ),
+      ];
+      channel.folders['Documents/DocScanly/'] = ['Tax', 'Archive'];
+      channel.folders['Documents/DocScanly/Archive/'] = ['2025'];
+
+      final folders = (await store.listRecursive(
+        const [],
+      )).valueOrNull!.where((entry) => entry.isFolder);
+
+      expect(
+        folders.map((entry) => [...entry.folders, entry.name].join('/')),
+        unorderedEquals(['Tax', 'Archive', 'Archive/2025']),
       );
     });
   });
@@ -371,6 +399,27 @@ void main() {
         (call) => call.method == 'moveFile',
       );
       expect(restored['toDisplayName'], 'Receipt (Recovered 1).pdf');
+    });
+
+    test('moveFolder relocates a folder beneath its new parent', () async {
+      final result = await store.moveFolder(const ['Tax'], const ['Archive']);
+
+      expect(result.isSuccess, isTrue);
+      final call = channel.callTo('moveFolder');
+      expect(call['fromRelativePath'], 'Documents/DocScanly/Tax/');
+      expect(call['toRelativePath'], 'Documents/DocScanly/Archive/Tax/');
+    });
+
+    test('moveFolder to the root and refusal of the root', () async {
+      await store.moveFolder(const ['Archive', 'Tax'], const []);
+      expect(
+        channel.callTo('moveFolder')['toRelativePath'],
+        'Documents/DocScanly/Tax/',
+      );
+      expect(
+        (await store.moveFolder(const [], const ['X'])).failureOrNull,
+        isA<ValidationFailure>(),
+      );
     });
 
     test('moves and restores a complete folder tree', () async {

@@ -362,6 +362,10 @@ void main() {
       expect(document.title, 'Invoice');
       expect(document.pageCount, 2);
       expect(document.sizeInBytes, candidates.candidateBytes);
+      expect(
+        document.contentModifiedAt,
+        Document.contentStamp(document.createdAt),
+      );
       expect(document.isProtected, isTrue);
       expect(writer.saved.single, document);
       expect(

@@ -97,7 +97,7 @@ LibraryScreens buildLibraryScreens({required LibraryModule library}) {
             await listContext.read<DocumentListCubit>().load();
           }
         },
-        loadThumbnail: library.loadDocumentPageThumbnail.call,
+        thumbnails: library.thumbnailSource,
       ),
     ),
   );
@@ -152,7 +152,7 @@ LibraryScreens buildLibraryScreens({required LibraryModule library}) {
       child: Builder(
         builder: (listContext) => FolderDetailScreen(
           folderName: 'Folder',
-          loadThumbnail: library.loadDocumentPageThumbnail.call,
+          thumbnails: library.thumbnailSource,
           onOpenDocument: (documentId) async {
             await context.push(AppRoutes.documentView(documentId));
             if (listContext.mounted) {

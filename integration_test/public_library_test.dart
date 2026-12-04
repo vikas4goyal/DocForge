@@ -115,6 +115,44 @@ void main() {
       await store.delete(to);
     });
 
+    testWidgets('moving a folder carries its whole tree', (tester) async {
+      const source = ['IntegrationMoveSource'];
+      const parent = ['IntegrationMoveParent'];
+      await store.createFolder(const [...source, 'Inner']);
+      await store.createFolder(parent);
+      await store.writeFile(
+        LibraryPath.inFolder(const [...source, 'Inner'], 'Moved.pdf'),
+        await sourceFile('move.pdf'),
+      );
+
+      final moved = await store.moveFolder(source, parent);
+
+      expect(moved.isSuccess, isTrue);
+      final target = LibraryPath.inFolder(const [
+        ...parent,
+        'IntegrationMoveSource',
+        'Inner',
+      ], 'Moved.pdf');
+      expect((await store.exists(target)).valueOrNull, isTrue);
+      final readable = await store.materialise(target);
+      expect(File(readable.valueOrNull!).readAsStringSync(), '%PDF-1.7');
+      final walked = await store.listRecursive(const []);
+      expect(
+        walked.valueOrNull!
+            .where((entry) => !entry.isFolder)
+            .map((entry) => entry.path!.relative),
+        isNot(contains('IntegrationMoveSource/Inner/Moved.pdf')),
+      );
+
+      // An occupied destination is refused rather than merged.
+      await store.createFolder(source);
+      final refused = await store.moveFolder(source, parent);
+      expect(refused.isFailure, isTrue);
+
+      await store.deleteFolder(source);
+      await store.deleteFolder(parent);
+    });
+
     testWidgets('deleting removes the file', (tester) async {
       final path = LibraryPath.parse('Doomed.pdf');
       await store.writeFile(path, await sourceFile('doomed.pdf'));

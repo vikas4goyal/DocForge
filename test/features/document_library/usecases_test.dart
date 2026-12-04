@@ -1,4 +1,5 @@
 import 'package:doc_scanly/core/contracts/models/ids.dart';
+import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/previews/fixtures/fixtures.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
@@ -164,6 +165,106 @@ void main() {
       expect(moved.isFavourite, isTrue);
       expect(moved.isProtected, isTrue);
       expect(moved.pageCount, sampleDocument.pageCount);
+    });
+  });
+
+  group('MoveDocument.toFolder', () {
+    test('moves by path into a folder that has no record', () async {
+      store.folderPaths.add('Made in Files');
+
+      final moved = await MoveDocument(
+        documents,
+        clock,
+        store,
+        folders,
+      ).toFolder(sampleDocument.id, const ['Made in Files']);
+
+      expect(
+        moved.valueOrNull?.relativePath,
+        'Made in Files/${sampleDocument.fileName}',
+      );
+      expect(moved.valueOrNull?.folderId, isNull);
+    });
+
+    test('adopts the destination record when there is one', () async {
+      final destination = sampleFolder.copyWith(relativePath: 'Filed');
+      folders.folders[destination.id] = destination;
+      store.folderPaths.add('Filed');
+
+      final moved = await MoveDocument(
+        documents,
+        clock,
+        store,
+        folders,
+      ).toFolder(sampleDocument.id, const ['Filed']);
+
+      expect(moved.valueOrNull?.folderId, destination.id);
+    });
+
+    test(
+      'a document already there succeeds without touching storage',
+      () async {
+        final before = Map.of(store.files);
+
+        final moved = await MoveDocument(
+          documents,
+          clock,
+          store,
+          folders,
+        ).toFolder(sampleDocument.id, sampleDocument.libraryPath.folders);
+
+        expect(moved.valueOrNull, sampleDocument);
+        expect(store.files, before);
+      },
+    );
+
+    test(
+      'an in-place document gets the destination folder assignment',
+      () async {
+        final destination = sampleFolder.copyWith(relativePath: 'Filed');
+        folders.folders[destination.id] = destination;
+        store.folderPaths.add('Filed');
+        final unassigned = sampleDocument.copyWith(
+          libraryPath: LibraryPath.inFolder(const [
+            'Filed',
+          ], sampleDocument.fileName),
+        );
+        documents.documents[sampleDocument.id] = unassigned;
+        final before = Map.of(store.files);
+
+        final moved = await MoveDocument(
+          documents,
+          clock,
+          store,
+          folders,
+        ).toFolder(sampleDocument.id, const ['Filed']);
+
+        expect(moved.valueOrNull?.folderId, destination.id);
+        expect(moved.valueOrNull?.relativePath, unassigned.relativePath);
+        expect(
+          documents.documents[sampleDocument.id]!.folderId,
+          destination.id,
+        );
+        expect(store.files, before);
+      },
+    );
+
+    test('refuses a same-named file at the destination', () async {
+      store.folderPaths.add('Filed');
+      store.files['Filed/${sampleDocument.fileName}'] = 'other';
+
+      final moved = await MoveDocument(
+        documents,
+        clock,
+        store,
+        folders,
+      ).toFolder(sampleDocument.id, const ['Filed']);
+
+      expect(
+        (moved.failureOrNull! as ValidationFailure).issue,
+        ValidationIssue.duplicateDocumentName,
+      );
+      expect(store.files['Filed/${sampleDocument.fileName}'], 'other');
     });
   });
 
@@ -606,6 +707,61 @@ void main() {
       folders.failure = const Failure.storage();
 
       expect((await LoadFolders(folders)()).isFailure, isTrue);
+    });
+  });
+
+  group('content revision is preserved by metadata-only operations', () {
+    final revision = DateTime.utc(2026, 6, 1, 12);
+
+    setUp(() {
+      documents = FakeDocumentRepository([
+        sampleDocument.copyWith(contentModifiedAt: revision),
+      ]);
+    });
+
+    test('MoveDocument keeps contentModifiedAt', () async {
+      final destination = sampleFolder.copyWith(relativePath: 'Filed');
+      folders.folders[destination.id] = destination;
+      store.folderPaths.add('Filed');
+
+      final moved = await MoveDocument(documents, clock, store, folders)(
+        sampleDocument.id,
+        destination.id,
+      );
+
+      expect(moved.valueOrNull?.contentModifiedAt, revision);
+      final unfiled = await MoveDocument(documents, clock, store, folders)(
+        sampleDocument.id,
+        null,
+      );
+      expect(unfiled.valueOrNull?.contentModifiedAt, revision);
+    });
+
+    test('RenameDocument keeps contentModifiedAt', () async {
+      final renamed = await RenameDocument(documents, clock, store)(
+        sampleDocument.id,
+        'Renamed',
+      );
+
+      expect(renamed.valueOrNull?.contentModifiedAt, revision);
+    });
+
+    test('favourite, archive and restore keep contentModifiedAt', () async {
+      await ToggleFavourite(documents, clock)(sampleDocument.id);
+      await ArchiveDocument(documents, clock)(sampleDocument.id);
+      await RestoreDocument(documents, clock)(sampleDocument.id);
+
+      final stored = documents.documents.values.single;
+      expect(stored.contentModifiedAt, revision);
+      expect(stored.updatedAt, _now);
+    });
+
+    test('DuplicateDocument stamps a fresh revision on the copy', () async {
+      final copy = await DuplicateDocument(documents, pages, store, clock, ids)(
+        sampleDocument.id,
+      );
+
+      expect(copy.valueOrNull?.contentModifiedAt, _now);
     });
   });
 }

@@ -3,6 +3,7 @@ package com.bruxkey.docscanly
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -188,43 +189,67 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
         val newPrefix = normalise(
             oldPrefix.trimEnd('/').substringBeforeLast('/') + "/" + newName
         )
-        for (item in queryItems(oldPrefix, recursive = true)) {
-            val id = item["id"] as Long
-            val itemPath = item["relativePath"] as String
-            val values = ContentValues().apply {
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    newPrefix + itemPath.removePrefix(oldPrefix),
-                )
-            }
-            context.contentResolver.update(itemUri(id), values, null, null)
-        }
+        repointRows(queryItems(oldPrefix, recursive = true), oldPrefix, newPrefix)
     }
 
     private fun moveFolder(fromRelativePath: String, toRelativePath: String) {
         val source = directoryFor(fromRelativePath)
         val destination = directoryFor(toRelativePath)
+        val oldPrefix = normalise(fromRelativePath)
+        val newPrefix = normalise(toRelativePath)
+        val items = queryItems(oldPrefix, recursive = true)
         if (!source.exists()) {
-            if (destination.exists()) return
-            throw FileNotFoundException(fromRelativePath)
+            if (!destination.exists()) throw FileNotFoundException(fromRelativePath)
+            // A replay after the directory already moved: finish re-pointing
+            // any row that still names the old path instead of reporting
+            // success with rows left behind.
+            repointRows(items, oldPrefix, newPrefix)
+            return
         }
         destination.parentFile?.mkdirs()
-        val items = queryItems(fromRelativePath, recursive = true)
         if (!source.renameTo(destination)) {
             throw IOException("cannot move $fromRelativePath to $toRelativePath")
         }
-        val oldPrefix = normalise(fromRelativePath)
-        val newPrefix = normalise(toRelativePath)
+        repointRows(items, oldPrefix, newPrefix)
+    }
+
+    /**
+     * Re-points every row in [items] from [oldPrefix] to [newPrefix].
+     *
+     * Attempts every row, then fails if any update changed nothing, so the
+     * caller learns that some MediaStore entries still name the old location
+     * and can repair its index instead of acknowledging the whole move.
+     */
+    private fun repointRows(
+        items: List<Map<String, Any?>>,
+        oldPrefix: String,
+        newPrefix: String,
+    ) {
+        val missed = mutableListOf<String>()
         for (item in items) {
             val id = item["id"] as Long
+            // Pre-Q (legacy) entries are plain files with no MediaStore row
+            // (id 0): the directory rename already moved them, and there is
+            // nothing to re-point.
+            if (id == 0L) continue
             val itemPath = item["relativePath"] as String
+            val newPath = newPrefix + itemPath.removePrefix(oldPrefix)
             val values = ContentValues().apply {
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    newPrefix + itemPath.removePrefix(oldPrefix),
-                )
+                put(MediaStore.MediaColumns.RELATIVE_PATH, newPath)
             }
-            context.contentResolver.update(itemUri(id), values, null, null)
+            if (context.contentResolver.update(itemUri(id), values, null, null) == 0) {
+                val name = item["displayName"] as String
+                missed += File(sharedRoot(), "$itemPath$name").path
+                missed += File(sharedRoot(), "$newPath$name").path
+            }
+        }
+        if (missed.isNotEmpty()) {
+            // The files are already at the destination. Ask MediaStore to
+            // rescan both locations, so the stale rows are dropped and the
+            // files are indexed where they now are: the next reconciliation
+            // then reads the truth instead of the old paths.
+            MediaScannerConnection.scanFile(context, missed.toTypedArray(), null, null)
+            throw IOException("${missed.size / 2} of ${items.size} items were not re-pointed")
         }
     }
 
@@ -370,12 +395,14 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
         }
 
         val prefix = normalise(relativePath)
+        // Folder names may contain LIKE wildcards (`%`, `_`); escape them so a
+        // recursive query matches this subtree literally and nothing beside it.
         val selection = if (recursive) {
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'"
         } else {
             "${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
         }
-        val argument = if (recursive) "$prefix%" else prefix
+        val argument = if (recursive) "${escapeLike(prefix)}%" else prefix
 
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
@@ -401,10 +428,15 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
                 cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
 
             while (cursor.moveToNext()) {
+                val itemPath = cursor.getString(pathColumn) ?: ""
+                // Belt and braces for providers that ignore ESCAPE: only rows
+                // genuinely inside the subtree are returned, and so only they
+                // can ever be rewritten by a rename or move.
+                if (recursive && !itemPath.startsWith(prefix)) continue
                 items += mapOf(
                     "id" to cursor.getLong(idColumn),
                     "displayName" to cursor.getString(nameColumn),
-                    "relativePath" to (cursor.getString(pathColumn) ?: ""),
+                    "relativePath" to itemPath,
                     "size" to cursor.getLong(sizeColumn),
                     "modified" to cursor.getLong(modifiedColumn),
                 )
@@ -412,6 +444,9 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
         }
         return items
     }
+
+    private fun escapeLike(value: String): String =
+        value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     private fun findId(relativePath: String, displayName: String): Long? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null

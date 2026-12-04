@@ -21,7 +21,7 @@ class DocumentCard extends StatelessWidget {
     this.onTap,
     this.onToggleFavourite,
     this.onRestore,
-    this.loadThumbnail,
+    this.thumbnails,
   });
 
   /// The document to present.
@@ -37,7 +37,7 @@ class DocumentCard extends StatelessWidget {
   final VoidCallback? onRestore;
 
   /// Lazily resolves the document's first-page preview.
-  final DocumentThumbnailLoader? loadThumbnail;
+  final DocumentThumbnailSource? thumbnails;
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +60,7 @@ class DocumentCard extends StatelessWidget {
           onTap: onTap,
           leading: DocumentThumbnail(
             document: document,
-            loadThumbnail: loadThumbnail,
+            thumbnails: thumbnails,
           ),
           title: Row(
             children: [
