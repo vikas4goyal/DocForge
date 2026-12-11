@@ -10,7 +10,9 @@ timeout_minutes: 60
 ci:
   allowed_branches:
     staging: ["main"]
-    production: ["main"]
+    production: ["main", "develop"]
+  # Every push to main or develop builds and releases to production on its own.
+  auto_release: { main: "production", develop: "production" }
   push_git_tag: true
   tag_format: "{name}-{version}({build})"   # e.g. android-1.0.0(29420000)
 
