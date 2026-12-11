@@ -22,12 +22,12 @@ flutter:                        # SDK: whatever the Mac agent has
   target: "lib/main.dart"
   build_args: []
 
-# Same Dart code as the ios pipeline (path "."), which runs analyze and the unit tests: running the
-# 3,000 tests twice at the same time on one Mac only doubles the time and makes them collide.
+# Same settings as the ios pipeline: when both build, the library runs analyze and the unit tests once
+# for both; when only android builds, it runs them here.
 tests:
-  analyze: false
+  analyze: true
   analyze_fail_on: "error"
-  unit: false
+  unit: true
   exclude_tags: ["golden"]
 
 android:
