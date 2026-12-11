@@ -55,18 +55,16 @@ credentials:
   appstore_issuer_id: "APPSTORE_ISSUER_ID"
   appstore_api_key_file: "APPSTORE_API_KEY_PATH"
 
-# No staging. Every push to main or develop builds and releases to production;
-# other branches and pull requests only build and test.
+# Every push to main or develop builds and uploads to TestFlight (production).
+# No staging (Firebase). Other branches and pull requests only build and test.
 environments:
   development:
     dart_defines: {}
   staging:
     branches: []
-    deployments: []
     dart_defines: {}
   production:
     branches: ["main", "develop"]
-    deployments: ["store"]        # TestFlight
     dart_defines: { ENVIRONMENT: "production" }   # read by lib/main.dart
 
 testflight:
