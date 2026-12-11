@@ -23,10 +23,6 @@ app:
 
 flutter:                        # SDK: whatever the Mac agent has
   target: "lib/main.dart"
-  flavor:
-    development: ""
-    staging: ""
-    production: ""
   dart_defines:                 # read by lib/main.dart (String.fromEnvironment('ENVIRONMENT'))
     development: {}
     staging: { ENVIRONMENT: "staging" }
