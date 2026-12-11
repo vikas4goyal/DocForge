@@ -1,4 +1,3 @@
-import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/features/onboarding/application/usecases/onboarding_usecases.dart';
@@ -13,11 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 /// Pumps the onboarding flow with fake collaborators.
 Future<InMemoryPreferenceStore> pumpOnboarding(
   WidgetTester tester, {
-  PermissionState permission = PermissionState.granted,
   Brightness brightness = Brightness.light,
   Size? surface,
   double textScale = 1.0,
   VoidCallback? onFinished,
+  bool usesICloudLibrary = false,
 }) async {
   if (surface != null) {
     tester.view.physicalSize = surface;
@@ -28,9 +27,6 @@ Future<InMemoryPreferenceStore> pumpOnboarding(
   final store = InMemoryPreferenceStore();
   final cubit = OnboardingCubit(
     CompleteOnboarding(OnboardingRepositoryImpl(store)),
-    RequestOnboardingCameraPermission(
-      FakePermissionService(defaultState: permission),
-    ),
   );
   addTearDown(cubit.close);
 
@@ -41,7 +37,10 @@ Future<InMemoryPreferenceStore> pumpOnboarding(
         data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
         child: BlocProvider.value(
           value: cubit,
-          child: OnboardingScreen(onFinished: onFinished ?? () {}),
+          child: OnboardingScreen(
+            onFinished: onFinished ?? () {},
+            usesICloudLibrary: usesICloudLibrary,
+          ),
         ),
       ),
     ),
@@ -111,79 +110,59 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('advances to the permission request', (tester) async {
-      await pumpOnboarding(tester);
+    testWidgets('on iOS states iCloud storage and no DocScanly servers', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpOnboarding(tester, usesICloudLibrary: true);
+      await reachPrivacy(tester);
+
+      expect(
+        find.bySemanticsLabel(OnboardingCopy.storageStatementICloud),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(OnboardingCopy.noServerStatement),
+        findsOneWidget,
+      );
+      // Neither device-only promise may appear where it would be untrue.
+      expect(
+        find.bySemanticsLabel(OnboardingCopy.storageStatementDevice),
+        findsNothing,
+      );
+      expect(
+        find.bySemanticsLabel(OnboardingCopy.noUploadStatement),
+        findsNothing,
+      );
+      // The keys stay stable, so flows find the same three statements.
+      expect(
+        find.byKey(OnboardingKeys.privacyLocalStorageStatement),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(OnboardingKeys.privacyNoUploadStatement),
+        findsOneWidget,
+      );
+
+      handle.dispose();
+    });
+
+    testWidgets('finishes onboarding without any camera step', (tester) async {
+      var finished = false;
+      final store = await pumpOnboarding(
+        tester,
+        onFinished: () => finished = true,
+      );
       await reachPrivacy(tester);
 
       await tester.tap(find.byKey(OnboardingKeys.privacyContinueButton));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(OnboardingKeys.permissionScreen), findsOneWidget);
-    });
-  });
-
-  group('permission step', () {
-    Future<void> reachPermission(WidgetTester tester) async {
-      await tester.tap(find.byKey(OnboardingKeys.welcomeContinueButton));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(OnboardingKeys.privacyContinueButton));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('offers both allow and skip', (tester) async {
-      await pumpOnboarding(tester);
-      await reachPermission(tester);
-
-      expect(find.byKey(OnboardingKeys.permissionAllowButton), findsOneWidget);
-      expect(find.byKey(OnboardingKeys.permissionSkipButton), findsOneWidget);
-    });
-
-    testWidgets('finishes after permission is granted', (tester) async {
-      var finished = false;
-      await pumpOnboarding(tester, onFinished: () => finished = true);
-      await reachPermission(tester);
-
-      await tester.tap(find.byKey(OnboardingKeys.permissionAllowButton));
-      await tester.pumpAndSettle();
-
+      // Camera access is requested just in time, when the user first takes a
+      // photo, so onboarding never shows a camera screen.
       expect(finished, isTrue);
-    });
-
-    testWidgets('finishes even when permission is denied', (tester) async {
-      var finished = false;
-      await pumpOnboarding(
-        tester,
-        permission: PermissionState.denied,
-        onFinished: () => finished = true,
-      );
-      await reachPermission(tester);
-
-      await tester.tap(find.byKey(OnboardingKeys.permissionAllowButton));
-      await tester.pumpAndSettle();
-
-      // The spec requires the user to reach Home either way.
-      expect(finished, isTrue);
-    });
-
-    testWidgets('finishes when skipped', (tester) async {
-      var finished = false;
-      await pumpOnboarding(tester, onFinished: () => finished = true);
-      await reachPermission(tester);
-
-      await tester.tap(find.byKey(OnboardingKeys.permissionSkipButton));
-      await tester.pumpAndSettle();
-
-      expect(finished, isTrue);
-    });
-
-    testWidgets('persists completion before finishing', (tester) async {
-      final store = await pumpOnboarding(tester);
-      await reachPermission(tester);
-
-      await tester.tap(find.byKey(OnboardingKeys.permissionSkipButton));
-      await tester.pumpAndSettle();
-
       expect(store.values.values, contains(true));
+      expect(find.textContaining('camera'), findsNothing);
     });
   });
 

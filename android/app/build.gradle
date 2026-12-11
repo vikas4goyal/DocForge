@@ -27,10 +27,9 @@ android {
 
     defaultConfig {
         applicationId = "com.bruxkey.docscanly"
-        // These concrete Groovy values are updated by the Fastlane
-        // increment_version_code and increment_version_name plugins.
-        versionCode 1
-        versionName "1.0.0"
+        // CI passes them as `flutter build --build-number / --build-name`.
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

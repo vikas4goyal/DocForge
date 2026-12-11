@@ -1,6 +1,9 @@
-/// The first-launch onboarding flow.
+/// The first-launch onboarding flow: welcome, then the privacy introduction.
 ///
-/// One widget owns the flow and swaps its body per step, rather than three
+/// Camera permission is deliberately not requested here. It is asked just in
+/// time, when the user first chooses to take a photo (see the scan screen).
+///
+/// One widget owns the flow and swaps its body per step, rather than separate
 /// routes. The steps share a layout, must be traversed in order, and cannot be
 /// deep-linked into individually — modelling them as separate routes would
 /// invite exactly that.
@@ -10,7 +13,6 @@
 /// scale, in dark mode, on both phone and tablet.
 library;
 
-import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_cubit.dart';
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_state.dart';
@@ -24,10 +26,18 @@ class OnboardingScreen extends StatelessWidget {
   ///
   /// [onFinished] is invoked once the flow completes, so this widget performs
   /// no navigation itself and can be previewed and widget-tested in isolation.
-  const OnboardingScreen({required this.onFinished, super.key});
+  const OnboardingScreen({
+    required this.onFinished,
+    super.key,
+    this.usesICloudLibrary = false,
+  });
 
   /// Called when onboarding finishes and the user should go to Home.
   final VoidCallback onFinished;
+
+  /// Whether finished PDFs are kept in the user's iCloud Drive whenever iCloud
+  /// is on (iOS), which changes what the privacy step may truthfully promise.
+  final bool usesICloudLibrary;
 
   @override
   Widget build(BuildContext context) {
@@ -37,8 +47,9 @@ class OnboardingScreen extends StatelessWidget {
       listener: (context, state) => onFinished(),
       builder: (context, state) => switch (state.step) {
         OnboardingStep.welcome => const _WelcomeStep(),
-        OnboardingStep.privacy => const _PrivacyStep(),
-        OnboardingStep.permission => _PermissionStep(state: state),
+        OnboardingStep.privacy => _PrivacyStep(
+          usesICloudLibrary: usesICloudLibrary,
+        ),
         // Briefly visible between finishing and the router redirecting.
         OnboardingStep.finished => const SizedBox.shrink(),
       },
@@ -152,7 +163,9 @@ class _WelcomeStep extends StatelessWidget {
 
 /// Step two: the privacy and offline guarantees.
 class _PrivacyStep extends StatelessWidget {
-  const _PrivacyStep();
+  const _PrivacyStep({required this.usesICloudLibrary});
+
+  final bool usesICloudLibrary;
 
   @override
   Widget build(BuildContext context) {
@@ -160,24 +173,34 @@ class _PrivacyStep extends StatelessWidget {
       screenKey: OnboardingKeys.privacyScreen,
       icon: Icons.lock_outline,
       title: 'Private by design',
-      content: const [
+      content: [
+        // On iOS the library lives in the user's own iCloud Drive whenever
+        // iCloud is on, so "only on this device" and "nothing is uploaded"
+        // would be untrue there; the promise that holds on both platforms is
+        // that DocScanly itself receives nothing.
         _PrivacyPoint(
           statementKey: OnboardingKeys.privacyLocalStorageStatement,
-          icon: Icons.smartphone_outlined,
-          text: 'Your documents are stored only on this device.',
+          icon: usesICloudLibrary
+              ? Icons.cloud_outlined
+              : Icons.smartphone_outlined,
+          text: usesICloudLibrary
+              ? OnboardingCopy.storageStatementICloud
+              : OnboardingCopy.storageStatementDevice,
         ),
-        SizedBox(height: 12),
+        const SizedBox(height: 12),
         _PrivacyPoint(
           statementKey: OnboardingKeys.privacyNoUploadStatement,
           icon: Icons.cloud_off_outlined,
-          text: 'Nothing is uploaded automatically. You choose what to share.',
+          text: usesICloudLibrary
+              ? OnboardingCopy.noServerStatement
+              : OnboardingCopy.noUploadStatement,
         ),
-        SizedBox(height: 12),
-        _PrivacyPoint(
+        const SizedBox(height: 12),
+        const _PrivacyPoint(
           statementKey: OnboardingKeys.privacyOfflineStatement,
           icon: Icons.wifi_off_outlined,
           text:
-              'Scanning and text recognition work without an internet '
+              'Scanning and creating PDFs work without an internet '
               'connection.',
         ),
       ],
@@ -226,64 +249,6 @@ class _PrivacyPoint extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Step three: the just-in-time camera permission request.
-class _PermissionStep extends StatelessWidget {
-  const _PermissionStep({required this.state});
-
-  final OnboardingState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<OnboardingCubit>();
-    final busy = state.isRequestingPermission;
-
-    return _OnboardingScaffold(
-      screenKey: OnboardingKeys.permissionScreen,
-      icon: Icons.photo_camera_outlined,
-      title: 'Allow camera access',
-      content: [
-        Text(
-          'DocScanly needs your camera to scan documents. You can change this '
-          'later in Settings.',
-          style: Theme.of(context).textTheme.bodyLarge,
-          textAlign: TextAlign.center,
-        ),
-        if (state.permission == PermissionState.denied ||
-            state.permission == PermissionState.permanentlyDenied) ...[
-          const SizedBox(height: 16),
-          Text(
-            'Camera access was not granted. You can still use DocScanly and '
-            'grant it later.',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ],
-      actions: [
-        FilledButton(
-          key: OnboardingKeys.permissionAllowButton,
-          // Disabled while in flight so a double tap cannot raise two prompts.
-          onPressed: busy ? null : cubit.requestCameraPermission,
-          child: busy
-              ? const SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Allow camera access'),
-        ),
-        const SizedBox(height: 8),
-        TextButton(
-          key: OnboardingKeys.permissionSkipButton,
-          onPressed: busy ? null : cubit.skipPermission,
-          child: const Text('Not now'),
-        ),
-      ],
     );
   }
 }

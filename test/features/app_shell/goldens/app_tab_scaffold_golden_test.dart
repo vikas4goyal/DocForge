@@ -1,4 +1,5 @@
 /// Golden coverage for the platform-adaptive application tab bar.
+@Tags(['golden'])
 library;
 
 import 'package:doc_scanly/core/theme/app_theme.dart';

@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'failure.dart';
@@ -9,6 +9,7 @@ part of 'failure.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -20,7 +21,7 @@ mixin _$Failure {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Failure);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Failure);
 }
 
 
@@ -29,7 +30,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'Failure()';
+    return 'Failure()';
 }
 
 
@@ -55,13 +56,12 @@ extension FailurePatterns on Failure {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( CameraFailure value)?  camera,TResult Function( PermissionFailure value)?  permission,TResult Function( OcrFailure value)?  ocr,TResult Function( PdfFailure value)?  pdf,TResult Function( StorageFullFailure value)?  storageFull,TResult Function( ImportFailure value)?  import,TResult Function( ExportFailure value)?  export,TResult Function( AuthFailure value)?  auth,TResult Function( ValidationFailure value)?  validation,TResult Function( NotFoundFailure value)?  notFound,TResult Function( CorruptFileFailure value)?  corruptFile,TResult Function( SecureStorageFailure value)?  secureStorageUnavailable,TResult Function( StorageFailure value)?  storage,TResult Function( CancelledFailure value)?  cancelled,TResult Function( UnexpectedFailure value)?  unexpected,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( CameraFailure value)?  camera,TResult Function( PermissionFailure value)?  permission,TResult Function( PdfFailure value)?  pdf,TResult Function( StorageFullFailure value)?  storageFull,TResult Function( ImportFailure value)?  import,TResult Function( ExportFailure value)?  export,TResult Function( AuthFailure value)?  auth,TResult Function( ValidationFailure value)?  validation,TResult Function( NotFoundFailure value)?  notFound,TResult Function( CorruptFileFailure value)?  corruptFile,TResult Function( SecureStorageFailure value)?  secureStorageUnavailable,TResult Function( StorageFailure value)?  storage,TResult Function( CancelledFailure value)?  cancelled,TResult Function( UnexpectedFailure value)?  unexpected,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case CameraFailure() when camera != null:
 return camera(_that);case PermissionFailure() when permission != null:
-return permission(_that);case OcrFailure() when ocr != null:
-return ocr(_that);case PdfFailure() when pdf != null:
+return permission(_that);case PdfFailure() when pdf != null:
 return pdf(_that);case StorageFullFailure() when storageFull != null:
 return storageFull(_that);case ImportFailure() when import != null:
 return import(_that);case ExportFailure() when export != null:
@@ -91,13 +91,12 @@ return unexpected(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( CameraFailure value)  camera,required TResult Function( PermissionFailure value)  permission,required TResult Function( OcrFailure value)  ocr,required TResult Function( PdfFailure value)  pdf,required TResult Function( StorageFullFailure value)  storageFull,required TResult Function( ImportFailure value)  import,required TResult Function( ExportFailure value)  export,required TResult Function( AuthFailure value)  auth,required TResult Function( ValidationFailure value)  validation,required TResult Function( NotFoundFailure value)  notFound,required TResult Function( CorruptFileFailure value)  corruptFile,required TResult Function( SecureStorageFailure value)  secureStorageUnavailable,required TResult Function( StorageFailure value)  storage,required TResult Function( CancelledFailure value)  cancelled,required TResult Function( UnexpectedFailure value)  unexpected,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( CameraFailure value)  camera,required TResult Function( PermissionFailure value)  permission,required TResult Function( PdfFailure value)  pdf,required TResult Function( StorageFullFailure value)  storageFull,required TResult Function( ImportFailure value)  import,required TResult Function( ExportFailure value)  export,required TResult Function( AuthFailure value)  auth,required TResult Function( ValidationFailure value)  validation,required TResult Function( NotFoundFailure value)  notFound,required TResult Function( CorruptFileFailure value)  corruptFile,required TResult Function( SecureStorageFailure value)  secureStorageUnavailable,required TResult Function( StorageFailure value)  storage,required TResult Function( CancelledFailure value)  cancelled,required TResult Function( UnexpectedFailure value)  unexpected,}){
 final _that = this;
 switch (_that) {
 case CameraFailure():
 return camera(_that);case PermissionFailure():
-return permission(_that);case OcrFailure():
-return ocr(_that);case PdfFailure():
+return permission(_that);case PdfFailure():
 return pdf(_that);case StorageFullFailure():
 return storageFull(_that);case ImportFailure():
 return import(_that);case ExportFailure():
@@ -123,13 +122,12 @@ return unexpected(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( CameraFailure value)?  camera,TResult? Function( PermissionFailure value)?  permission,TResult? Function( OcrFailure value)?  ocr,TResult? Function( PdfFailure value)?  pdf,TResult? Function( StorageFullFailure value)?  storageFull,TResult? Function( ImportFailure value)?  import,TResult? Function( ExportFailure value)?  export,TResult? Function( AuthFailure value)?  auth,TResult? Function( ValidationFailure value)?  validation,TResult? Function( NotFoundFailure value)?  notFound,TResult? Function( CorruptFileFailure value)?  corruptFile,TResult? Function( SecureStorageFailure value)?  secureStorageUnavailable,TResult? Function( StorageFailure value)?  storage,TResult? Function( CancelledFailure value)?  cancelled,TResult? Function( UnexpectedFailure value)?  unexpected,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( CameraFailure value)?  camera,TResult? Function( PermissionFailure value)?  permission,TResult? Function( PdfFailure value)?  pdf,TResult? Function( StorageFullFailure value)?  storageFull,TResult? Function( ImportFailure value)?  import,TResult? Function( ExportFailure value)?  export,TResult? Function( AuthFailure value)?  auth,TResult? Function( ValidationFailure value)?  validation,TResult? Function( NotFoundFailure value)?  notFound,TResult? Function( CorruptFileFailure value)?  corruptFile,TResult? Function( SecureStorageFailure value)?  secureStorageUnavailable,TResult? Function( StorageFailure value)?  storage,TResult? Function( CancelledFailure value)?  cancelled,TResult? Function( UnexpectedFailure value)?  unexpected,}){
 final _that = this;
 switch (_that) {
 case CameraFailure() when camera != null:
 return camera(_that);case PermissionFailure() when permission != null:
-return permission(_that);case OcrFailure() when ocr != null:
-return ocr(_that);case PdfFailure() when pdf != null:
+return permission(_that);case PdfFailure() when pdf != null:
 return pdf(_that);case StorageFullFailure() when storageFull != null:
 return storageFull(_that);case ImportFailure() when import != null:
 return import(_that);case ExportFailure() when export != null:
@@ -158,12 +156,11 @@ return unexpected(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( bool inUseByAnotherApp,  String? debugDetail)?  camera,TResult Function( PermissionKind kind,  bool permanentlyDenied,  String? debugDetail)?  permission,TResult Function( String? debugDetail)?  ocr,TResult Function( String? debugDetail)?  pdf,TResult Function( String? debugDetail)?  storageFull,TResult Function( bool unsupportedType,  String? debugDetail)?  import,TResult Function( bool noReceivingApp,  String? debugDetail)?  export,TResult Function( bool rejected,  bool notEnrolled,  String? debugDetail)?  auth,TResult Function( ValidationIssue issue,  String? debugDetail)?  validation,TResult Function( String? debugDetail)?  notFound,TResult Function( String? debugDetail)?  corruptFile,TResult Function( String? debugDetail)?  secureStorageUnavailable,TResult Function( String? debugDetail)?  storage,TResult Function()?  cancelled,TResult Function( String? debugDetail)?  unexpected,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( bool inUseByAnotherApp,  String? debugDetail)?  camera,TResult Function( PermissionKind kind,  bool permanentlyDenied,  String? debugDetail)?  permission,TResult Function( String? debugDetail)?  pdf,TResult Function( String? debugDetail)?  storageFull,TResult Function( bool unsupportedType,  String? debugDetail)?  import,TResult Function( bool noReceivingApp,  String? debugDetail)?  export,TResult Function( bool rejected,  bool notEnrolled,  String? debugDetail)?  auth,TResult Function( ValidationIssue issue,  String? debugDetail)?  validation,TResult Function( String? debugDetail)?  notFound,TResult Function( String? debugDetail)?  corruptFile,TResult Function( String? debugDetail)?  secureStorageUnavailable,TResult Function( String? debugDetail)?  storage,TResult Function()?  cancelled,TResult Function( String? debugDetail)?  unexpected,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case CameraFailure() when camera != null:
 return camera(_that.inUseByAnotherApp,_that.debugDetail);case PermissionFailure() when permission != null:
-return permission(_that.kind,_that.permanentlyDenied,_that.debugDetail);case OcrFailure() when ocr != null:
-return ocr(_that.debugDetail);case PdfFailure() when pdf != null:
+return permission(_that.kind,_that.permanentlyDenied,_that.debugDetail);case PdfFailure() when pdf != null:
 return pdf(_that.debugDetail);case StorageFullFailure() when storageFull != null:
 return storageFull(_that.debugDetail);case ImportFailure() when import != null:
 return import(_that.unsupportedType,_that.debugDetail);case ExportFailure() when export != null:
@@ -193,12 +190,11 @@ return unexpected(_that.debugDetail);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( bool inUseByAnotherApp,  String? debugDetail)  camera,required TResult Function( PermissionKind kind,  bool permanentlyDenied,  String? debugDetail)  permission,required TResult Function( String? debugDetail)  ocr,required TResult Function( String? debugDetail)  pdf,required TResult Function( String? debugDetail)  storageFull,required TResult Function( bool unsupportedType,  String? debugDetail)  import,required TResult Function( bool noReceivingApp,  String? debugDetail)  export,required TResult Function( bool rejected,  bool notEnrolled,  String? debugDetail)  auth,required TResult Function( ValidationIssue issue,  String? debugDetail)  validation,required TResult Function( String? debugDetail)  notFound,required TResult Function( String? debugDetail)  corruptFile,required TResult Function( String? debugDetail)  secureStorageUnavailable,required TResult Function( String? debugDetail)  storage,required TResult Function()  cancelled,required TResult Function( String? debugDetail)  unexpected,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( bool inUseByAnotherApp,  String? debugDetail)  camera,required TResult Function( PermissionKind kind,  bool permanentlyDenied,  String? debugDetail)  permission,required TResult Function( String? debugDetail)  pdf,required TResult Function( String? debugDetail)  storageFull,required TResult Function( bool unsupportedType,  String? debugDetail)  import,required TResult Function( bool noReceivingApp,  String? debugDetail)  export,required TResult Function( bool rejected,  bool notEnrolled,  String? debugDetail)  auth,required TResult Function( ValidationIssue issue,  String? debugDetail)  validation,required TResult Function( String? debugDetail)  notFound,required TResult Function( String? debugDetail)  corruptFile,required TResult Function( String? debugDetail)  secureStorageUnavailable,required TResult Function( String? debugDetail)  storage,required TResult Function()  cancelled,required TResult Function( String? debugDetail)  unexpected,}) {final _that = this;
 switch (_that) {
 case CameraFailure():
 return camera(_that.inUseByAnotherApp,_that.debugDetail);case PermissionFailure():
-return permission(_that.kind,_that.permanentlyDenied,_that.debugDetail);case OcrFailure():
-return ocr(_that.debugDetail);case PdfFailure():
+return permission(_that.kind,_that.permanentlyDenied,_that.debugDetail);case PdfFailure():
 return pdf(_that.debugDetail);case StorageFullFailure():
 return storageFull(_that.debugDetail);case ImportFailure():
 return import(_that.unsupportedType,_that.debugDetail);case ExportFailure():
@@ -224,12 +220,11 @@ return unexpected(_that.debugDetail);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( bool inUseByAnotherApp,  String? debugDetail)?  camera,TResult? Function( PermissionKind kind,  bool permanentlyDenied,  String? debugDetail)?  permission,TResult? Function( String? debugDetail)?  ocr,TResult? Function( String? debugDetail)?  pdf,TResult? Function( String? debugDetail)?  storageFull,TResult? Function( bool unsupportedType,  String? debugDetail)?  import,TResult? Function( bool noReceivingApp,  String? debugDetail)?  export,TResult? Function( bool rejected,  bool notEnrolled,  String? debugDetail)?  auth,TResult? Function( ValidationIssue issue,  String? debugDetail)?  validation,TResult? Function( String? debugDetail)?  notFound,TResult? Function( String? debugDetail)?  corruptFile,TResult? Function( String? debugDetail)?  secureStorageUnavailable,TResult? Function( String? debugDetail)?  storage,TResult? Function()?  cancelled,TResult? Function( String? debugDetail)?  unexpected,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( bool inUseByAnotherApp,  String? debugDetail)?  camera,TResult? Function( PermissionKind kind,  bool permanentlyDenied,  String? debugDetail)?  permission,TResult? Function( String? debugDetail)?  pdf,TResult? Function( String? debugDetail)?  storageFull,TResult? Function( bool unsupportedType,  String? debugDetail)?  import,TResult? Function( bool noReceivingApp,  String? debugDetail)?  export,TResult? Function( bool rejected,  bool notEnrolled,  String? debugDetail)?  auth,TResult? Function( ValidationIssue issue,  String? debugDetail)?  validation,TResult? Function( String? debugDetail)?  notFound,TResult? Function( String? debugDetail)?  corruptFile,TResult? Function( String? debugDetail)?  secureStorageUnavailable,TResult? Function( String? debugDetail)?  storage,TResult? Function()?  cancelled,TResult? Function( String? debugDetail)?  unexpected,}) {final _that = this;
 switch (_that) {
 case CameraFailure() when camera != null:
 return camera(_that.inUseByAnotherApp,_that.debugDetail);case PermissionFailure() when permission != null:
-return permission(_that.kind,_that.permanentlyDenied,_that.debugDetail);case OcrFailure() when ocr != null:
-return ocr(_that.debugDetail);case PdfFailure() when pdf != null:
+return permission(_that.kind,_that.permanentlyDenied,_that.debugDetail);case PdfFailure() when pdf != null:
 return pdf(_that.debugDetail);case StorageFullFailure() when storageFull != null:
 return storageFull(_that.debugDetail);case ImportFailure() when import != null:
 return import(_that.unsupportedType,_that.debugDetail);case ExportFailure() when export != null:
@@ -270,16 +265,18 @@ $CameraFailureCopyWith<CameraFailure> get copyWith => _$CameraFailureCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is CameraFailure&&(identical(other.inUseByAnotherApp, inUseByAnotherApp) || other.inUseByAnotherApp == inUseByAnotherApp)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CameraFailure&&(identical(other.inUseByAnotherApp, inUseByAnotherApp) || other.inUseByAnotherApp == inUseByAnotherApp)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,inUseByAnotherApp,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,inUseByAnotherApp,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.camera(inUseByAnotherApp: $inUseByAnotherApp, debugDetail: $debugDetail)';
+    return 'Failure.camera(inUseByAnotherApp: $inUseByAnotherApp, debugDetail: $debugDetail)';
 }
 
 
@@ -342,16 +339,18 @@ $PermissionFailureCopyWith<PermissionFailure> get copyWith => _$PermissionFailur
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PermissionFailure&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.permanentlyDenied, permanentlyDenied) || other.permanentlyDenied == permanentlyDenied)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PermissionFailure&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.permanentlyDenied, permanentlyDenied) || other.permanentlyDenied == permanentlyDenied)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,kind,permanentlyDenied,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,kind,permanentlyDenied,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.permission(kind: $kind, permanentlyDenied: $permanentlyDenied, debugDetail: $debugDetail)';
+    return 'Failure.permission(kind: $kind, permanentlyDenied: $permanentlyDenied, debugDetail: $debugDetail)';
 }
 
 
@@ -394,72 +393,6 @@ as String?,
 /// @nodoc
 
 
-class OcrFailure extends Failure {
-  const OcrFailure({this.debugDetail}): super._();
-  
-
- final  String? debugDetail;
-
-/// Create a copy of Failure
-/// with the given fields replaced by the non-null parameter values.
-@JsonKey(includeFromJson: false, includeToJson: false)
-@pragma('vm:prefer-inline')
-$OcrFailureCopyWith<OcrFailure> get copyWith => _$OcrFailureCopyWithImpl<OcrFailure>(this, _$identity);
-
-
-
-@override
-bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OcrFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
-}
-
-
-@override
-int get hashCode => Object.hash(runtimeType,debugDetail);
-
-@override
-String toString() {
-  return 'Failure.ocr(debugDetail: $debugDetail)';
-}
-
-
-}
-
-/// @nodoc
-abstract mixin class $OcrFailureCopyWith<$Res> implements $FailureCopyWith<$Res> {
-  factory $OcrFailureCopyWith(OcrFailure value, $Res Function(OcrFailure) _then) = _$OcrFailureCopyWithImpl;
-@useResult
-$Res call({
- String? debugDetail
-});
-
-
-
-
-}
-/// @nodoc
-class _$OcrFailureCopyWithImpl<$Res>
-    implements $OcrFailureCopyWith<$Res> {
-  _$OcrFailureCopyWithImpl(this._self, this._then);
-
-  final OcrFailure _self;
-  final $Res Function(OcrFailure) _then;
-
-/// Create a copy of Failure
-/// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? debugDetail = freezed,}) {
-  return _then(OcrFailure(
-debugDetail: freezed == debugDetail ? _self.debugDetail : debugDetail // ignore: cast_nullable_to_non_nullable
-as String?,
-  ));
-}
-
-
-}
-
-/// @nodoc
-
-
 class PdfFailure extends Failure {
   const PdfFailure({this.debugDetail}): super._();
   
@@ -476,16 +409,18 @@ $PdfFailureCopyWith<PdfFailure> get copyWith => _$PdfFailureCopyWithImpl<PdfFail
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PdfFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PdfFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.pdf(debugDetail: $debugDetail)';
+    return 'Failure.pdf(debugDetail: $debugDetail)';
 }
 
 
@@ -542,16 +477,18 @@ $StorageFullFailureCopyWith<StorageFullFailure> get copyWith => _$StorageFullFai
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is StorageFullFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is StorageFullFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.storageFull(debugDetail: $debugDetail)';
+    return 'Failure.storageFull(debugDetail: $debugDetail)';
 }
 
 
@@ -610,16 +547,18 @@ $ImportFailureCopyWith<ImportFailure> get copyWith => _$ImportFailureCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ImportFailure&&(identical(other.unsupportedType, unsupportedType) || other.unsupportedType == unsupportedType)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ImportFailure&&(identical(other.unsupportedType, unsupportedType) || other.unsupportedType == unsupportedType)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,unsupportedType,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,unsupportedType,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.import(unsupportedType: $unsupportedType, debugDetail: $debugDetail)';
+    return 'Failure.import(unsupportedType: $unsupportedType, debugDetail: $debugDetail)';
 }
 
 
@@ -680,16 +619,18 @@ $ExportFailureCopyWith<ExportFailure> get copyWith => _$ExportFailureCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ExportFailure&&(identical(other.noReceivingApp, noReceivingApp) || other.noReceivingApp == noReceivingApp)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ExportFailure&&(identical(other.noReceivingApp, noReceivingApp) || other.noReceivingApp == noReceivingApp)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,noReceivingApp,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,noReceivingApp,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.export(noReceivingApp: $noReceivingApp, debugDetail: $debugDetail)';
+    return 'Failure.export(noReceivingApp: $noReceivingApp, debugDetail: $debugDetail)';
 }
 
 
@@ -751,16 +692,18 @@ $AuthFailureCopyWith<AuthFailure> get copyWith => _$AuthFailureCopyWithImpl<Auth
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AuthFailure&&(identical(other.rejected, rejected) || other.rejected == rejected)&&(identical(other.notEnrolled, notEnrolled) || other.notEnrolled == notEnrolled)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AuthFailure&&(identical(other.rejected, rejected) || other.rejected == rejected)&&(identical(other.notEnrolled, notEnrolled) || other.notEnrolled == notEnrolled)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,rejected,notEnrolled,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,rejected,notEnrolled,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.auth(rejected: $rejected, notEnrolled: $notEnrolled, debugDetail: $debugDetail)';
+    return 'Failure.auth(rejected: $rejected, notEnrolled: $notEnrolled, debugDetail: $debugDetail)';
 }
 
 
@@ -820,16 +763,18 @@ $ValidationFailureCopyWith<ValidationFailure> get copyWith => _$ValidationFailur
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ValidationFailure&&(identical(other.issue, issue) || other.issue == issue)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ValidationFailure&&(identical(other.issue, issue) || other.issue == issue)&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,issue,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,issue,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.validation(issue: $issue, debugDetail: $debugDetail)';
+    return 'Failure.validation(issue: $issue, debugDetail: $debugDetail)';
 }
 
 
@@ -887,16 +832,18 @@ $NotFoundFailureCopyWith<NotFoundFailure> get copyWith => _$NotFoundFailureCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is NotFoundFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is NotFoundFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.notFound(debugDetail: $debugDetail)';
+    return 'Failure.notFound(debugDetail: $debugDetail)';
 }
 
 
@@ -953,16 +900,18 @@ $CorruptFileFailureCopyWith<CorruptFileFailure> get copyWith => _$CorruptFileFai
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is CorruptFileFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CorruptFileFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.corruptFile(debugDetail: $debugDetail)';
+    return 'Failure.corruptFile(debugDetail: $debugDetail)';
 }
 
 
@@ -1019,16 +968,18 @@ $SecureStorageFailureCopyWith<SecureStorageFailure> get copyWith => _$SecureStor
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SecureStorageFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is SecureStorageFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.secureStorageUnavailable(debugDetail: $debugDetail)';
+    return 'Failure.secureStorageUnavailable(debugDetail: $debugDetail)';
 }
 
 
@@ -1085,16 +1036,18 @@ $StorageFailureCopyWith<StorageFailure> get copyWith => _$StorageFailureCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is StorageFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is StorageFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.storage(debugDetail: $debugDetail)';
+    return 'Failure.storage(debugDetail: $debugDetail)';
 }
 
 
@@ -1146,7 +1099,7 @@ class CancelledFailure extends Failure {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is CancelledFailure);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CancelledFailure);
 }
 
 
@@ -1155,7 +1108,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'Failure.cancelled()';
+    return 'Failure.cancelled()';
 }
 
 
@@ -1183,16 +1136,18 @@ $UnexpectedFailureCopyWith<UnexpectedFailure> get copyWith => _$UnexpectedFailur
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is UnexpectedFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is UnexpectedFailure&&(identical(other.debugDetail, debugDetail) || other.debugDetail == debugDetail));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,debugDetail);
+int get hashCode {
+    return Object.hash(runtimeType,debugDetail);
+}
 
 @override
 String toString() {
-  return 'Failure.unexpected(debugDetail: $debugDetail)';
+    return 'Failure.unexpected(debugDetail: $debugDetail)';
 }
 
 

@@ -1,7 +1,6 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
-import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/features/onboarding/application/usecases/onboarding_usecases.dart';
@@ -118,31 +117,6 @@ void main() {
     });
   });
 
-  group('RequestOnboardingCameraPermission', () {
-    test('requests the camera permission specifically', () async {
-      final permissions = FakePermissionService(
-        defaultState: PermissionState.denied,
-        grantOnRequest: true,
-      );
-
-      final state = await RequestOnboardingCameraPermission(permissions)();
-
-      expect(state, PermissionState.granted);
-      expect(permissions.requestCallCount, 1);
-    });
-
-    test('reports a refusal without failing', () async {
-      final permissions = FakePermissionService(
-        defaultState: PermissionState.permanentlyDenied,
-      );
-
-      expect(
-        await RequestOnboardingCameraPermission(permissions)(),
-        PermissionState.permanentlyDenied,
-      );
-    });
-  });
-
   group('OnboardingGateImpl', () {
     test('assumes onboarding is needed before loading', () {
       final gate = OnboardingGateImpl(() async => true);
@@ -199,20 +173,9 @@ void main() {
   group('OnboardingCubit', () {
     late _FakeRepository repository;
 
-    OnboardingCubit build({
-      PermissionState permission = PermissionState.granted,
-      bool grantOnRequest = false,
-    }) {
+    OnboardingCubit build() {
       repository = _FakeRepository();
-      return OnboardingCubit(
-        CompleteOnboarding(repository),
-        RequestOnboardingCameraPermission(
-          FakePermissionService(
-            defaultState: permission,
-            grantOnRequest: grantOnRequest,
-          ),
-        ),
-      );
+      return OnboardingCubit(CompleteOnboarding(repository));
     }
 
     test('starts on the welcome step', () {
@@ -228,84 +191,18 @@ void main() {
     );
 
     blocTest<OnboardingCubit, OnboardingState>(
-      'advances privacy -> permission',
+      'finishes from the privacy step without asking for any permission',
       build: build,
       seed: () => const OnboardingState(step: OnboardingStep.privacy),
       act: (cubit) => cubit.continueFromPrivacy(),
-      expect: () => const [OnboardingState(step: OnboardingStep.permission)],
-    );
-
-    blocTest<OnboardingCubit, OnboardingState>(
-      'emits the full sequence when permission is granted',
-      build: build,
-      seed: () => const OnboardingState(step: OnboardingStep.permission),
-      act: (cubit) => cubit.requestCameraPermission(),
-      expect: () => const [
-        OnboardingState(
-          step: OnboardingStep.permission,
-          isRequestingPermission: true,
-        ),
-        OnboardingState(
-          step: OnboardingStep.permission,
-          permission: PermissionState.granted,
-        ),
-        OnboardingState(
-          step: OnboardingStep.finished,
-          permission: PermissionState.granted,
-        ),
-      ],
-    );
-
-    blocTest<OnboardingCubit, OnboardingState>(
-      'still finishes when permission is denied',
-      build: () => build(permission: PermissionState.denied),
-      seed: () => const OnboardingState(step: OnboardingStep.permission),
-      act: (cubit) => cubit.requestCameraPermission(),
-      expect: () => const [
-        OnboardingState(
-          step: OnboardingStep.permission,
-          isRequestingPermission: true,
-        ),
-        OnboardingState(
-          step: OnboardingStep.permission,
-          permission: PermissionState.denied,
-        ),
-        OnboardingState(
-          step: OnboardingStep.finished,
-          permission: PermissionState.denied,
-        ),
-      ],
-    );
-
-    blocTest<OnboardingCubit, OnboardingState>(
-      'skipping finishes without asking for permission',
-      build: build,
-      seed: () => const OnboardingState(step: OnboardingStep.permission),
-      act: (cubit) => cubit.skipPermission(),
       expect: () => const [OnboardingState(step: OnboardingStep.finished)],
-      verify: (_) {
-        // No system prompt may be shown when the user skips.
-        expect(repository.markCompleteCalls, 1);
-      },
-    );
-
-    blocTest<OnboardingCubit, OnboardingState>(
-      'ignores a second request while one is in flight',
-      build: build,
-      seed: () => const OnboardingState(
-        step: OnboardingStep.permission,
-        isRequestingPermission: true,
-      ),
-      act: (cubit) => cubit.requestCameraPermission(),
-      // A double tap must not raise two system prompts.
-      expect: () => const <OnboardingState>[],
     );
 
     blocTest<OnboardingCubit, OnboardingState>(
       'persists completion before reporting finished',
       build: build,
-      seed: () => const OnboardingState(step: OnboardingStep.permission),
-      act: (cubit) => cubit.skipPermission(),
+      seed: () => const OnboardingState(step: OnboardingStep.privacy),
+      act: (cubit) => cubit.continueFromPrivacy(),
       verify: (_) => expect(repository.complete, isTrue),
     );
 
@@ -313,13 +210,10 @@ void main() {
       'still finishes when the flag cannot be persisted',
       build: () {
         repository = _FakeRepository(failWrite: true);
-        return OnboardingCubit(
-          CompleteOnboarding(repository),
-          RequestOnboardingCameraPermission(FakePermissionService()),
-        );
+        return OnboardingCubit(CompleteOnboarding(repository));
       },
-      seed: () => const OnboardingState(step: OnboardingStep.permission),
-      act: (cubit) => cubit.skipPermission(),
+      seed: () => const OnboardingState(step: OnboardingStep.privacy),
+      act: (cubit) => cubit.continueFromPrivacy(),
       // Trapping the user in onboarding because of a storage error would be
       // worse than showing it again next launch.
       expect: () => const [OnboardingState(step: OnboardingStep.finished)],
@@ -336,17 +230,9 @@ void main() {
     });
 
     test('lists every field in props', () {
-      const state = OnboardingState(
-        step: OnboardingStep.permission,
-        permission: PermissionState.denied,
-        isRequestingPermission: true,
-      );
+      const state = OnboardingState(step: OnboardingStep.privacy);
 
-      expect(state.props, [
-        OnboardingStep.permission,
-        PermissionState.denied,
-        true,
-      ]);
+      expect(state.props, [OnboardingStep.privacy]);
     });
 
     test('reports when the flow is finished', () {
@@ -357,13 +243,14 @@ void main() {
       );
     });
 
-    test('copyWith replaces only what it is given', () {
-      const original = OnboardingState(permission: PermissionState.granted);
+    test('copyWith keeps the step when given nothing', () {
+      const original = OnboardingState(step: OnboardingStep.privacy);
 
-      final updated = original.copyWith(step: OnboardingStep.privacy);
-
-      expect(updated.step, OnboardingStep.privacy);
-      expect(updated.permission, PermissionState.granted);
+      expect(original.copyWith(), original);
+      expect(
+        original.copyWith(step: OnboardingStep.finished).step,
+        OnboardingStep.finished,
+      );
     });
   });
 }

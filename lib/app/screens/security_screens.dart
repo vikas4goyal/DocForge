@@ -34,8 +34,7 @@ class SecurityScreens {
 
 /// Builds onboarding and the lock screen over the gates the router consults.
 ///
-/// [permissions] backs onboarding's camera request and the unlock screen's
-/// "open settings" escape hatch. [onboardingRepository] persists the completion
+/// [permissions] backs the unlock screen's "open settings" escape hatch. [onboardingRepository] persists the completion
 /// flag and [onboardingGate] is the in-memory answer the router's synchronous
 /// redirect reads — it is marked complete here rather than re-read from disk,
 /// because a stale gate would bounce the user straight back into onboarding.
@@ -49,6 +48,9 @@ class SecurityScreens {
 /// no host-VM implementation: an end-to-end flow substitutes
 /// `FakeDeviceAuthenticator` so unlocking is a decision the test makes rather
 /// than a system prompt nothing can answer.
+///
+/// [usesICloudLibrary] is true on iOS, where the library is kept in the user's
+/// iCloud Drive whenever iCloud is on; onboarding's privacy promises follow it.
 SecurityScreens buildSecurityScreens({
   required PermissionService permissions,
   required OnboardingRepositoryImpl onboardingRepository,
@@ -56,14 +58,13 @@ SecurityScreens buildSecurityScreens({
   required AppLockConfiguration lockConfiguration,
   required AppLockGateImpl lockGate,
   required DeviceAuthenticator authenticator,
+  bool usesICloudLibrary = false,
 }) {
   return SecurityScreens(
     onboarding: (context) => BlocProvider(
-      create: (_) => OnboardingCubit(
-        CompleteOnboarding(onboardingRepository),
-        RequestOnboardingCameraPermission(permissions),
-      ),
+      create: (_) => OnboardingCubit(CompleteOnboarding(onboardingRepository)),
       child: OnboardingScreen(
+        usesICloudLibrary: usesICloudLibrary,
         onFinished: () {
           // Update the gate first: the router re-evaluates its redirect on
           // navigation, and a stale gate would bounce the user straight back

@@ -59,11 +59,28 @@ class CaptureResult {
 /// depend on this rather than on `camera`, and every one of them can be tested
 /// against a fake that never opens a device.
 abstract interface class ScannerRepository {
+  /// Asks for camera access, raising the system prompt when it can still be
+  /// asked, without opening the camera.
+  ///
+  /// Must run before anything else touches the camera — the resolution probe
+  /// opens controllers too, and a controller opened first raises the prompt
+  /// itself and reports a refusal as an opaque camera error, which hides the
+  /// "open Settings" recovery behind a misleading "camera unavailable".
+  ///
+  /// Fails with a permission failure when access is refused.
+  Future<Result<void>> requestCameraAccess();
+
   /// Prepares the camera for capture.
   ///
   /// Fails with a permission failure when access was refused and a camera
   /// failure when the device could not be opened — the two lead to different
   /// recovery actions, so they are never collapsed into one.
+  ///
+  /// Idempotent for an unchanged request: when the camera is already open at
+  /// [resolution] this succeeds without touching the device. A *different*
+  /// [resolution] re-opens it. Capture relies on this to re-apply the user's
+  /// current preference before every shot without paying for a re-open when
+  /// nothing changed.
   Future<Result<void>> initialise({SupportedCameraResolution? resolution});
 
   /// Captures one page, writing it to disk before returning.

@@ -40,12 +40,14 @@ class ScanPermissionDeniedView extends StatelessWidget {
     return _ScanBlockingView(
       viewKey: ScanKeys.permissionDeniedView,
       icon: Icons.no_photography_outlined,
-      title: 'Camera access is needed to scan',
-      // States what the permission is for, not merely that it is missing. A
-      // user deciding whether to grant it needs the reason.
-      message:
-          'DocScanly uses the camera only to capture the pages you scan. '
-          'Nothing is uploaded, and images stay on this device.',
+      title: 'Camera permission not granted',
+      // States what the permission is for and where to change it, not merely
+      // that it is missing.
+      message: permanentlyDenied
+          ? 'DocScanly needs camera access to scan documents. Open Settings '
+                'and turn on Camera for DocScanly.'
+          : 'DocScanly needs camera access to scan documents. Try again, or '
+                'turn on Camera for DocScanly in Settings.',
       colour: theme.colorScheme.primary,
       actions: [
         if (permanentlyDenied)
@@ -58,7 +60,7 @@ class ScanPermissionDeniedView extends StatelessWidget {
           FilledButton(
             key: ScanKeys.permissionRetryButton,
             onPressed: onRetry,
-            child: const Text('Allow camera access'),
+            child: const Text('Try again'),
           ),
           const SizedBox(height: 8),
           TextButton(

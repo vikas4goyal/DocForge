@@ -66,6 +66,9 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
   @override
   void initState() {
     super.initState();
+    // Straight to the system permission prompt: no custom message in front of
+    // it (App Review guideline 5.1.1(iv)). A refusal lands on the
+    // permission-denied view, which links to Settings.
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => context.read<ScanCaptureCubit>().start(),
     );

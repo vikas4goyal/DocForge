@@ -266,6 +266,19 @@ void main() {
       expect(find.byIcon(Icons.flash_on), findsOneWidget);
     });
 
+    testWidgets('opens the camera straight away, with no custom popup', (
+      tester,
+    ) async {
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+
+      // Guideline 5.1.1(iv): nothing of ours stands between the user and the
+      // system permission prompt.
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(scanner.requestedResolutions, hasLength(1));
+      expect(find.byKey(const Key('fake_preview')), findsOneWidget);
+    });
+
     testWidgets('a refused permission shows the permission view', (
       tester,
     ) async {
@@ -301,18 +314,21 @@ void main() {
       expect(recorder.settings, 1);
     });
 
-    testWidgets('the permission view explains what the camera is used for', (
+    testWidgets('the permission view says access was not granted', (
       tester,
     ) async {
       scanner.initialiseFailure = const Failure.permission(
         kind: PermissionKind.camera,
+        permanentlyDenied: true,
       );
 
       await tester.pumpWidget(captureScreen());
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('capture the pages'), findsOneWidget);
-      expect(find.textContaining('stay on this device'), findsOneWidget);
+      // Not "the camera is unavailable": the camera works, the user said no.
+      expect(find.text('Camera permission not granted'), findsOneWidget);
+      expect(find.textContaining('turn on Camera'), findsOneWidget);
+      expect(find.text('Open settings'), findsOneWidget);
     });
 
     testWidgets('an unavailable camera offers a retry and the gallery', (

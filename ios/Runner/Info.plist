@@ -8,7 +8,7 @@
 	     a usage description iOS refuses the permission outright, without ever
 	     asking the user, and rejects the app at review. -->
 	<key>NSCameraUsageDescription</key>
-	<string>DocScanly uses the camera to scan documents into PDFs.</string>
+	<string>DocScanly uses the camera to scan document pages into PDFs when you choose to take a photo.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>DocScanly needs access to your photos so you can turn existing images into documents.</string>
 	<key>NSFaceIDUsageDescription</key>
