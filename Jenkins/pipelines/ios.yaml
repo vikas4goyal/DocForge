@@ -21,8 +21,7 @@ app:
   name: "DocForge"
   version: "1.0.0"              # bump per store release; the build number comes from CI
 
-flutter:
-  version: "3.50.0"
+flutter:                        # SDK: whatever the Mac agent has
   target: "lib/main.dart"
   flavor:
     development: ""
