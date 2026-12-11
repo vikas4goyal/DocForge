@@ -1,0 +1,69 @@
+# Settings of the "android" pipeline (type flutter-android; listed in Jenkins/jenkins-config.yaml).
+# Every key is required (no defaults); what each one means:
+# resources/ci/templates/flutter-android.yaml in the shared library.
+
+path: "."
+watch: []
+agent: "mac"
+timeout_minutes: 60
+
+ci:
+  allowed_branches:
+    staging: ["main"]
+    production: ["main"]
+  push_git_tag: true
+  tag_format: "{name}-{version}({build})"   # e.g. android-1.0.0(29420000)
+
+code_scan:
+  scans: []
+
+app:
+  name: "DocForge"
+  version: "1.0.0"
+
+flutter:
+  version: "3.50.0"
+  target: "lib/main.dart"
+  flavor:
+    development: ""
+    staging: ""
+    production: ""
+  dart_defines:
+    development: {}
+    staging: { ENVIRONMENT: "staging" }
+    production: { ENVIRONMENT: "production" }
+  build_args: []
+
+tests:
+  analyze: true
+  analyze_fail_on: "error"
+  unit: true
+  exclude_tags: ["golden"]
+
+android:
+  package_name: "com.bruxkey.docscanly"
+  key_properties: "android/key.properties"   # read by android/app/build.gradle
+
+# Jenkins credential IDs (the secrets themselves stay in Jenkins > Credentials).
+credentials:
+  keystore_file: "ANDROID_SIGNING_STORE_FILE"
+  keystore_password: "ANDROID_SIGNING_STORE_PASSWORD"
+  key_alias: "ANDROID_SIGNING_KEY_ALIAS"
+  key_password: "ANDROID_SIGNING_KEY_PASSWORD"
+  play_service_account: "GOOGLE_SERVICE_ACCOUNT_JSON_KEY_PATH"
+
+deployments:
+  staging: ["firebase"]         # QA gets the release APK (ENVIRONMENT=staging)
+  production: ["play"]          # App Bundle to the alpha track (ENVIRONMENT=production)
+
+play:
+  track: "alpha"
+  release_status: "completed"
+
+firebase:
+  google_services_json: "android/app/google-services.json"
+  app_id: ""                    # taken from the JSON above
+  groups: "QA"
+  testers: ""
+  release_notes: "Improvements and bug fixes"
+  service_account_credential_id: "FIREBASE_DISTRIBUTION_SERVICE_ACCOUNT"

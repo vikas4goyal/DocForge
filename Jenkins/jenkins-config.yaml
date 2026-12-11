@@ -1,0 +1,11 @@
+# CI/CD pipelines of this repo: name and type of each.
+# Each pipeline's settings are in its own file: Jenkins/pipelines/<name>.yaml.
+# Every key of a settings file is required (no defaults); templates:
+# resources/ci/templates/<type>.yaml in the shared library;
+# guide: https://github.com/vikas4goyal/jenkins-shared-library/blob/main/docs/jenkins-config.md
+
+pipelines:
+  ios:
+    type: flutter-ios
+  android:
+    type: flutter-android

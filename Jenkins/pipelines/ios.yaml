@@ -1,0 +1,86 @@
+# Settings of the "ios" pipeline (type flutter-ios; listed in Jenkins/jenkins-config.yaml).
+# Every key is required (no defaults); what each one means:
+# resources/ci/templates/flutter-ios.yaml in the shared library.
+
+path: "."                       # pubspec.yaml is at the repo root
+watch: []
+agent: "mac"
+timeout_minutes: 60
+
+ci:
+  allowed_branches:
+    staging: ["main"]
+    production: ["main"]
+  push_git_tag: true
+  tag_format: "{name}-{version}({build})"   # e.g. ios-1.0.0(29420000)
+
+code_scan:
+  scans: []
+
+app:
+  name: "DocForge"
+  version: "1.0.0"              # bump per store release; the build number comes from CI
+
+flutter:
+  version: "3.50.0"
+  target: "lib/main.dart"
+  flavor:
+    development: ""
+    staging: ""
+    production: ""
+  dart_defines:                 # read by lib/main.dart (String.fromEnvironment('ENVIRONMENT'))
+    development: {}
+    staging: { ENVIRONMENT: "staging" }
+    production: { ENVIRONMENT: "production" }
+  build_args: []
+
+tests:
+  analyze: true
+  analyze_fail_on: "error"      # today: 0 errors, 24 warnings, ~170 infos
+  unit: true
+  exclude_tags: ["golden"]      # golden screenshots differ by a few pixels on this Flutter version
+
+targets:
+  - name: "Runner"
+    bundle_id: "com.bruxkey.docscanly"
+
+ios:
+  # Fails a build whose .ipa lost Isar's exports (Xcode archive post-processing).
+  verify_script: "Jenkins/verify_ios_ipa.sh"
+
+apple:
+  team_id: "85CD8AYN8F"
+  team_name: "BRUXKEY PRIVATE LIMITED"
+  app_store_app_id: "6797710684"
+  itc_team_id: "126854901"
+  username: "admin.bruxkey@gmail.com"
+
+match:
+  git_url: "git@github.com:vikas4goyal/firebase_match.git"
+  storage_mode: "git"
+
+# Jenkins credential IDs (the secrets themselves stay in Jenkins > Credentials).
+credentials:
+  mac_keychain_password: "MAC_NODE_PASSWORD"
+  match_password: "MATCH_PASSWORD"
+  appstore_api_key_id: "APPSTORE_API_KEY_ID"
+  appstore_issuer_id: "APPSTORE_ISSUER_ID"
+  appstore_api_key_file: "APPSTORE_API_KEY_PATH"
+
+deployments:
+  staging: ["firebase"]         # QA gets the Ad Hoc build (ENVIRONMENT=staging)
+  production: ["store"]         # TestFlight (ENVIRONMENT=production)
+
+testflight:
+  groups: []                    # the internal "QA" group distributes automatically; Apple refuses explicit assignment
+  distribute_external: false
+  changelog: "Improvements and bug fixes"
+
+firebase:
+  googleservice_info_plist: "ios/Runner/GoogleService-Info.plist"
+  app_id: ""                    # taken from the plist above
+  groups: "QA"
+  testers: ""
+  release_notes: ""             # = testflight.changelog
+  upload_crashlytics_symbols: true
+  service_account_credential_id: "FIREBASE_DISTRIBUTION_SERVICE_ACCOUNT"

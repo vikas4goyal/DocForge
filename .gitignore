@@ -83,3 +83,6 @@ test/**/failures/*_masterImage.png
 /.junie/
 /ios/.bundle/
 /ios/vendor/
+
+# Shared-library CI working folder
+.ci/
