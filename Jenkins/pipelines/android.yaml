@@ -16,7 +16,7 @@ code_scan:
 
 app:
   name: "DocScanly"
-  version: "1.0.0"
+  version: "1.0.1"
 
 flutter:                        # SDK: whatever the Mac agent has
   target: "lib/main.dart"

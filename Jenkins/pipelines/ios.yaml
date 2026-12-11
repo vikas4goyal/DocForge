@@ -16,7 +16,7 @@ code_scan:
 
 app:
   name: "DocScanly"
-  version: "1.0.0"              # bump per store release; the build number comes from CI
+  version: "1.0.1"              # bump per store release; the build number comes from CI
 
 flutter:                        # SDK: whatever the Mac agent has
   target: "lib/main.dart"
