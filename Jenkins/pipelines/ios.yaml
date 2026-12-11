@@ -9,7 +9,7 @@ timeout_minutes: 60
 
 ci:
   allowed_branches:
-    staging: ["main"]
+    staging: []
     production: ["main", "develop"]
   # Every push to main or develop builds and releases to production on its own.
   auto_release: { main: "production", develop: "production" }
@@ -27,7 +27,7 @@ flutter:                        # SDK: whatever the Mac agent has
   target: "lib/main.dart"
   dart_defines:                 # read by lib/main.dart (String.fromEnvironment('ENVIRONMENT'))
     development: {}
-    staging: { ENVIRONMENT: "staging" }
+    staging: {}
     production: { ENVIRONMENT: "production" }
   build_args: []
 
@@ -65,7 +65,7 @@ credentials:
   appstore_api_key_file: "APPSTORE_API_KEY_PATH"
 
 deployments:
-  staging: ["firebase"]         # QA gets the Ad Hoc build (ENVIRONMENT=staging)
+  staging: []                  # no staging: every release is production
   production: ["store"]         # TestFlight (ENVIRONMENT=production)
 
 testflight:

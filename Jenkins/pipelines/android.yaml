@@ -9,7 +9,7 @@ timeout_minutes: 60
 
 ci:
   allowed_branches:
-    staging: ["main"]
+    staging: []
     production: ["main", "develop"]
   # Every push to main or develop builds and releases to production on its own.
   auto_release: { main: "production", develop: "production" }
@@ -27,7 +27,7 @@ flutter:                        # SDK: whatever the Mac agent has
   target: "lib/main.dart"
   dart_defines:
     development: {}
-    staging: { ENVIRONMENT: "staging" }
+    staging: {}
     production: { ENVIRONMENT: "production" }
   build_args: []
 
@@ -50,7 +50,7 @@ credentials:
   play_service_account: "GOOGLE_SERVICE_ACCOUNT_JSON_KEY_PATH"
 
 deployments:
-  staging: ["firebase"]         # QA gets the release APK (ENVIRONMENT=staging)
+  staging: []                  # no staging: every release is production
   production: ["play"]          # App Bundle to the alpha track (ENVIRONMENT=production)
 
 play:
