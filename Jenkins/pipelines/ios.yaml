@@ -62,9 +62,11 @@ environments:
     dart_defines: {}
   staging:
     branches: []
+    auto_deploy: false
     dart_defines: {}
   production:
     branches: ["main", "develop"]
+    auto_deploy: true            # every push deploys without asking
     dart_defines: { ENVIRONMENT: "production" }   # read by lib/main.dart
 
 testflight:

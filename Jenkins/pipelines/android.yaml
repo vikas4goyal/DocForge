@@ -22,10 +22,12 @@ flutter:                        # SDK: whatever the Mac agent has
   target: "lib/main.dart"
   build_args: []
 
+# Same Dart code as the ios pipeline (path "."), which runs analyze and the unit tests: running the
+# 3,000 tests twice at the same time on one Mac only doubles the time and makes them collide.
 tests:
-  analyze: true
+  analyze: false
   analyze_fail_on: "error"
-  unit: true
+  unit: false
   exclude_tags: ["golden"]
 
 android:
@@ -47,9 +49,11 @@ environments:
     dart_defines: {}
   staging:
     branches: []
+    auto_deploy: false
     dart_defines: {}
   production:
     branches: ["main", "develop"]
+    auto_deploy: true            # every push deploys without asking
     dart_defines: { ENVIRONMENT: "production" }   # read by lib/main.dart
 
 play:
