@@ -79,6 +79,16 @@ abstract class Document with _$Document {
 
     /// UTC instant at which this document was moved to Trash.
     DateTime? trashedAt,
+
+    /// When the PDF's *bytes* last changed, in UTC and whole seconds.
+    ///
+    /// Distinct from [updatedAt], which also moves on metadata-only changes
+    /// (rename, move, favourite, archive, restore) and drives Recent ordering.
+    /// Only operations that rewrite the PDF advance this, which is what lets a
+    /// derived thumbnail survive a move. Null for records written before the
+    /// field existed; consumers fall back to [createdAt] — see
+    /// [contentRevisionInstant].
+    DateTime? contentModifiedAt,
   }) = _Document;
 
   /// Creates a document from JSON.
@@ -102,6 +112,41 @@ abstract class Document with _$Document {
 
   /// The document's location relative to the library folder.
   String get relativePath => libraryPath.relative;
+
+  /// The instant identifying the current revision of the PDF's bytes.
+  ///
+  /// [contentModifiedAt] when known, otherwise [createdAt], normalised with
+  /// [contentStamp] so equal content always yields an equal instant.
+  DateTime get contentRevisionInstant =>
+      contentStamp(contentModifiedAt ?? createdAt);
+
+  /// Normalises [instant] to UTC whole seconds for [contentModifiedAt].
+  ///
+  /// Whole seconds because iCloud metadata, MediaStore and the local
+  /// filesystem report modification times at different precisions; a value
+  /// that differed only below a second would otherwise look like new content.
+  static DateTime contentStamp(DateTime instant) {
+    final utc = instant.toUtc();
+    return DateTime.fromMillisecondsSinceEpoch(
+      utc.millisecondsSinceEpoch ~/ 1000 * 1000,
+      isUtc: true,
+    );
+  }
+
+  /// The [contentModifiedAt] for bytes this application just rewrote in place.
+  ///
+  /// [contentStamp] of [now], moved on by one second only when it equals the
+  /// current [contentRevisionInstant]: because stamps are whole seconds, an
+  /// edit landing in the same second as the previous revision would otherwise
+  /// keep its fingerprint, and the cache would keep serving the old preview.
+  /// A clock that went backwards still yields a distinct (earlier) stamp, so
+  /// no synthetic future revision is recorded for cloud mtimes to fall behind.
+  DateTime revisedContentStamp(DateTime now) {
+    final stamped = contentStamp(now);
+    return stamped == contentRevisionInstant
+        ? stamped.add(const Duration(seconds: 1))
+        : stamped;
+  }
 }
 
 /// Availability of a document's authoritative PDF bytes on this device.

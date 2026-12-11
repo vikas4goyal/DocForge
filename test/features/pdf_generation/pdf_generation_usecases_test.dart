@@ -136,6 +136,7 @@ void main() {
         expect(document.createdAt, DateTime.utc(2026, 3, 14, 9, 30));
         expect(document.updatedAt, document.createdAt);
         expect(document.createdAt.isUtc, isTrue);
+        expect(document.contentModifiedAt, DateTime.utc(2026, 3, 14, 9, 30));
       },
     );
 

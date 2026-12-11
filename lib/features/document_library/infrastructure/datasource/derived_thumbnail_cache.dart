@@ -4,9 +4,11 @@
 /// (`design.md` D4a), so a thumbnail cannot be retained data — it is rendered
 /// on first display and cached where the operating system may reclaim it.
 ///
-/// The cache is keyed by the document's fingerprint as well as its identifier,
-/// so a file edited in place — or replaced from outside the application —
-/// invalidates its thumbnails instead of showing the previous version's.
+/// The cache is keyed by the document's *content* fingerprint as well as its
+/// identifier, so a file edited in place — or replaced from outside the
+/// application — invalidates its thumbnails instead of showing the previous
+/// version's, while a move, rename or favourite (which leave the bytes alone)
+/// keeps them.
 library;
 
 import 'dart:io';
@@ -99,6 +101,18 @@ class DerivedThumbnailCache implements DocumentThumbnailCache {
     }
   }
 
+  /// Returns the path of a current cached thumbnail, or null when absent.
+  ///
+  /// Never renders and never touches the PDF, so it is cheap enough to call
+  /// while a list row builds: one `stat` of a file in the app's own container.
+  /// The result is only trustworthy for the document revision passed in — a
+  /// content change yields a different fingerprint and therefore a miss.
+  @override
+  String? cachedPathFor(Document document, {int pageNumber = 1}) {
+    final cached = File(_pathFor(document, pageNumber));
+    return cached.existsSync() ? cached.path : null;
+  }
+
   /// Removes every thumbnail belonging to [id].
   ///
   /// Called when a document is deleted, and when reconciliation finds its file
@@ -128,6 +142,10 @@ class DerivedThumbnailCache implements DocumentThumbnailCache {
       await for (final entity in directory.list()) {
         final name = entity.path.split(Platform.pathSeparator).last;
         if (name == current) continue;
+        // The per-document directory is shared with other derived data, so
+        // only directories that look like a thumbnail fingerprint — of this
+        // format or the earlier size-milliseconds one — are ever deleted.
+        if (!fingerprintPattern.hasMatch(name)) continue;
         if (entity is Directory) await entity.delete(recursive: true);
       }
       return const Result<void>.success(null);
@@ -135,6 +153,27 @@ class DerivedThumbnailCache implements DocumentThumbnailCache {
       return Result<void>.failure(Failure.storage(debugDetail: '$error'));
     }
   }
+
+  /// Removes obsolete thumbnail revisions for every one of [documents].
+  ///
+  /// Covers both content changes and fingerprints written by earlier builds.
+  /// Failures for one document do not stop the sweep: a leftover thumbnail
+  /// wastes a little space but is never displayed, because it no longer
+  /// matches its document's fingerprint.
+  ///
+  /// Returns the number of documents whose sweep failed.
+  @override
+  Future<int> sweepStale(Iterable<Document> documents) async {
+    var failures = 0;
+    for (final document in documents) {
+      final swept = await invalidateStale(document);
+      if (swept.isFailure) failures++;
+    }
+    return failures;
+  }
+
+  /// Matches the directory names this cache writes revisions into.
+  static final fingerprintPattern = RegExp(r'^\d+-\d+$');
 
   /// Total bytes the thumbnail cache currently holds.
   Future<Result<int>> totalBytes() async {
@@ -158,8 +197,11 @@ class DerivedThumbnailCache implements DocumentThumbnailCache {
 
   /// What the cached thumbnails were rendered from.
   ///
-  /// Size and modified time: an in-place edit changes at least one of them, and
-  /// a file replaced from outside the application changes both.
+  /// Size and *content* revision in whole seconds. Deliberately not
+  /// [Document.updatedAt]: that also moves on rename, move, favourite, archive
+  /// and restore, and keying on it threw away a perfectly good thumbnail on
+  /// every one of them — which is why every launch used to show spinners.
   static String _fingerprintOf(Document document) =>
-      '${document.sizeInBytes}-${document.updatedAt.millisecondsSinceEpoch}';
+      '${document.sizeInBytes}-'
+      '${document.contentRevisionInstant.millisecondsSinceEpoch ~/ 1000}';
 }

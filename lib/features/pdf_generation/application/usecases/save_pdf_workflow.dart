@@ -268,6 +268,7 @@ class SaveGeneratedPdf {
         title: request.title.trim(),
         createdAt: now,
         updatedAt: now,
+        contentModifiedAt: Document.contentStamp(now),
         pageCount: candidate.pageCount,
         sizeInBytes: candidate.exactBytes,
         libraryPath: libraryPath,

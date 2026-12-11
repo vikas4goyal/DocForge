@@ -42,6 +42,9 @@ enum DashboardBulkAction {
 
   /// Move active documents into recoverable Trash.
   trash,
+
+  /// Move documents into another library folder.
+  move,
 }
 
 /// Where the selection toolbar is in a bulk mutation.
@@ -94,6 +97,7 @@ class DashboardState extends Equatable {
     this.bulkStatus = DashboardBulkStatus.idle,
     this.bulkOutcome,
     this.bulkAction,
+    this.bulkMoveDestination,
     this.failure,
   });
 
@@ -187,6 +191,11 @@ class DashboardState extends Equatable {
   /// Whether the recents strip should be shown.
   bool get showsRecents => isAtRoot && !isSearching && recents.isNotEmpty;
 
+  /// The folder the last bulk Move targeted, kept so Retry reuses it.
+  ///
+  /// Empty is the library root; null when no Move has been submitted.
+  final List<String>? bulkMoveDestination;
+
   /// Whether a bulk mutation currently blocks another submission.
   bool get isBulkWorking => bulkStatus == DashboardBulkStatus.working;
 
@@ -220,6 +229,7 @@ class DashboardState extends Equatable {
     DashboardBulkStatus? bulkStatus,
     BulkDocumentOutcome? bulkOutcome,
     DashboardBulkAction? bulkAction,
+    List<String>? bulkMoveDestination,
     Failure? failure,
   }) => DashboardState._(
     status: status ?? this.status,
@@ -238,6 +248,7 @@ class DashboardState extends Equatable {
     bulkStatus: bulkStatus ?? this.bulkStatus,
     bulkOutcome: bulkOutcome,
     bulkAction: bulkAction ?? this.bulkAction,
+    bulkMoveDestination: bulkMoveDestination ?? this.bulkMoveDestination,
     failure: failure,
   );
 
@@ -259,6 +270,7 @@ class DashboardState extends Equatable {
     bulkStatus,
     bulkOutcome,
     bulkAction,
+    bulkMoveDestination,
     failure,
   ];
 }

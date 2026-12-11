@@ -273,6 +273,9 @@ abstract class PdfEditUseCase {
         pageCount: result.pageCount,
         sizeInBytes: result.sizeInBytes,
         updatedAt: context.clock.now(),
+        // The bytes were rewritten in place, so derived thumbnails of the
+        // previous revision must stop matching.
+        contentModifiedAt: document.revisedContentStamp(context.clock.now()),
         isProtected: isProtected ?? document.isProtected,
       ),
     );
@@ -336,6 +339,7 @@ abstract class PdfEditUseCase {
         title: title,
         createdAt: now,
         updatedAt: now,
+        contentModifiedAt: Document.contentStamp(now),
         pageCount: result.pageCount,
         sizeInBytes: result.sizeInBytes,
         libraryPath: libraryPath.valueOrNull!,

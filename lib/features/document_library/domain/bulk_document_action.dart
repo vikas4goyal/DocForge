@@ -14,6 +14,12 @@ abstract class BulkDocumentRequest with _$BulkDocumentRequest {
   const factory BulkDocumentRequest({
     required List<DocumentId> documentIds,
     @Default(false) bool destructiveActionConfirmed,
+
+    /// Where a bulk Move sends every document, as library folder segments.
+    ///
+    /// Null means no destination was reviewed and confirmed, which a bulk
+    /// Move refuses; an empty list is the library root.
+    List<String>? destinationFolders,
   }) = _BulkDocumentRequest;
 }
 

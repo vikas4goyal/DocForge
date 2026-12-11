@@ -83,6 +83,7 @@ void main() {
       expect(saved.title, 'Statement');
       expect(saved.pageCount, 7);
       expect(saved.sizeInBytes, 'pdf-bytes'.length);
+      expect(saved.contentModifiedAt, isNotNull);
     });
 
     test('reads the page count from the file itself', () async {

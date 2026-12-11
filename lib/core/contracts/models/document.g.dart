@@ -49,6 +49,10 @@ _Document _$DocumentFromJson(
       'trashedAt',
       (v) => v == null ? null : DateTime.parse(v as String),
     ),
+    contentModifiedAt: $checkedConvert(
+      'contentModifiedAt',
+      (v) => v == null ? null : DateTime.parse(v as String),
+    ),
   );
   return val;
 });
@@ -71,6 +75,7 @@ Map<String, dynamic> _$DocumentToJson(_Document instance) => <String, dynamic>{
       _$DocumentContentAvailabilityEnumMap[instance.contentAvailability]!,
   'trashId': instance.trashId?.toJson(),
   'trashedAt': instance.trashedAt?.toIso8601String(),
+  'contentModifiedAt': instance.contentModifiedAt?.toIso8601String(),
 };
 
 const _$DocumentContentAvailabilityEnumMap = {

@@ -13,11 +13,13 @@ import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/bulk_document_lifecycle.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/document_queries.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/library_display_density_usecases.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/library_folder_usecases.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/trash_usecases.dart';
 import 'package:doc_scanly/features/document_library/domain/bulk_document_action.dart';
 import 'package:doc_scanly/features/document_library/domain/library_display_density.dart';
+import 'package:doc_scanly/features/document_library/domain/move_destination.dart';
 import 'package:doc_scanly/features/document_library/domain/repositories/library_repositories.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_state.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -37,6 +39,9 @@ class DashboardCubit extends Cubit<DashboardState> {
     this.bulkTrashDocuments,
     this.loadDisplayDensity,
     this.saveDisplayDensity,
+    this.bulkMoveDocuments,
+    this.moveLibraryFolder,
+    this.loadMoveDestinations,
   }) : super(const DashboardState.initial());
 
   /// The library folder being browsed.
@@ -68,6 +73,15 @@ class DashboardCubit extends Cubit<DashboardState> {
 
   /// Moves selected documents to recoverable Trash with per-item outcomes.
   final BulkTrashDocuments? bulkTrashDocuments;
+
+  /// Moves selected documents to one reviewed destination.
+  final BulkMoveDocuments? bulkMoveDocuments;
+
+  /// Moves a folder subtree beneath another folder.
+  final MoveLibraryFolder? moveLibraryFolder;
+
+  /// Lists move destinations with their eligibility.
+  final LoadMoveDestinations? loadMoveDestinations;
 
   /// Loads the persisted Large/Small grid preference.
   final LoadLibraryDisplayDensity? loadDisplayDensity;
@@ -135,6 +149,7 @@ class DashboardCubit extends Cubit<DashboardState> {
   /// Leaves selection mode without mutating a document.
   void cancelSelection() {
     if (state.isBulkWorking) return;
+    _selectionResets++;
     emit(
       state.copyWith(
         selectionMode: false,
@@ -164,10 +179,134 @@ class DashboardCubit extends Cubit<DashboardState> {
         await archiveSelected();
       case DashboardBulkAction.trash:
         await trashSelected(confirmed: true);
+      case DashboardBulkAction.move:
+        final destination = state.bulkMoveDestination;
+        if (destination != null) await moveSelected(destination);
       case null:
         return;
     }
   }
+
+  /// Loads destinations for moving the current selection.
+  ///
+  /// A destination holding every selected document is reported ineligible.
+  /// Fails with `Failure.unexpected` when moving is not wired.
+  Future<Result<List<MoveDestination>>> loadSelectionMoveDestinations() {
+    final useCase = loadMoveDestinations;
+    if (useCase == null) {
+      return Future.value(
+        const Result<List<MoveDestination>>.failure(Failure.unexpected()),
+      );
+    }
+    final selected = state.selectedDocumentIds.toSet();
+    return useCase.forDocuments([
+      for (final document in state.documents)
+        if (selected.contains(document.id)) document.libraryPath.folders,
+    ]);
+  }
+
+  /// Loads destinations for moving the folder at [path].
+  ///
+  /// Fails with `Failure.unexpected` when moving is not wired.
+  Future<Result<List<MoveDestination>>> loadFolderMoveDestinations(
+    List<String> path,
+  ) {
+    final useCase = loadMoveDestinations;
+    if (useCase == null) {
+      return Future.value(
+        const Result<List<MoveDestination>>.failure(Failure.unexpected()),
+      );
+    }
+    return useCase.forFolder(path);
+  }
+
+  /// Moves the selected documents into [destination] once.
+  ///
+  /// [destination] is folder segments from the library root; empty is Root.
+  /// Documents that fail stay selected with a retryable summary, exactly as
+  /// for Archive and Trash. The open folder and counts are then refreshed.
+  Future<void> moveSelected(List<String> destination) async {
+    final useCase = bulkMoveDocuments;
+    if (useCase == null || state.isBulkWorking || state.selectedCount == 0) {
+      return;
+    }
+    emit(state.copyWith(bulkMoveDestination: destination));
+    await _runBulk(
+      DashboardBulkAction.move,
+      () => useCase(
+        BulkDocumentRequest(
+          documentIds: state.selectedDocumentIds,
+          destinationFolders: destination,
+        ),
+      ),
+    );
+    if (isClosed) return;
+    await _refreshKeepingOutcome();
+  }
+
+  /// Moves the folder at [path] beneath [destinationParent] and reloads.
+  ///
+  /// Returns the use case's result so the screen can report a refusal or a
+  /// failure; `Failure.unexpected` when moving is not wired.
+  ///
+  /// Reloads after a success and after any failure other than a refusal: a
+  /// move that failed part-way has had its index repaired, and the view must
+  /// show that repaired state rather than the pre-move one. A refusal touched
+  /// nothing, so there is nothing to re-read.
+  Future<Result<List<String>>> moveFolderPath(
+    List<String> path,
+    List<String> destinationParent,
+  ) async {
+    final useCase = moveLibraryFolder;
+    if (useCase == null) {
+      return const Result<List<String>>.failure(Failure.unexpected());
+    }
+    final result = await useCase(path, destinationParent);
+    final refused = result.failureOrNull is ValidationFailure;
+    if (!refused && !isClosed) await load();
+    return result;
+  }
+
+  /// Reloads the visible content without dropping a partial-failure summary.
+  ///
+  /// A move changes folder counts and, when searching, document paths, so the
+  /// view is re-read — but the reload's ordinary reset of the bulk outcome
+  /// would hide which documents failed and why.
+  ///
+  /// The failed documents are re-selected from the outcome itself rather than
+  /// from what the reload kept: a reload whose index read failed shows no
+  /// documents and so keeps no selection, and Try again would then have
+  /// nothing to retry.
+  ///
+  /// Nothing is restored when the user left the folder or cancelled the
+  /// selection while the reload ran: those documents may not even be visible
+  /// any more, and a later bulk action must never act on hidden documents.
+  Future<void> _refreshKeepingOutcome() async {
+    final outcome = state.bulkOutcome;
+    final status = state.bulkStatus;
+    final path = state.path;
+    final resets = _selectionResets;
+    await load();
+    if (isClosed || outcome == null) return;
+    if (resets != _selectionResets || !_samePath(path, state.path)) return;
+    final failedIds = [for (final item in outcome.failed) item.documentId];
+    emit(
+      state.copyWith(
+        bulkOutcome: outcome,
+        bulkStatus: status,
+        selectionMode: failedIds.isNotEmpty,
+        selectedDocumentIds: failedIds,
+      ),
+    );
+  }
+
+  /// How many times the user cleared the selection or left the folder; lets
+  /// a running reload tell whether its selection is still the user's.
+  int _selectionResets = 0;
+
+  static bool _samePath(List<String> a, List<String> b) =>
+      a.length == b.length &&
+      [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((same) => same);
 
   /// Moves selected documents to Trash after the UI's reviewed confirmation.
   Future<void> trashSelected({required bool confirmed}) async {
@@ -282,7 +421,12 @@ class DashboardCubit extends Cubit<DashboardState> {
       return const Result<void>.failure(Failure.unexpected());
     }
     final result = await useCase(path, newName);
-    if (result.isSuccess) await _loadFolder(path.sublist(0, path.length - 1));
+    // A failure other than a refusal may have renamed the directory before it
+    // failed; the use case repaired the index, so show that repaired state.
+    final refused = result.failureOrNull is ValidationFailure;
+    if (!refused && !isClosed) {
+      await _loadFolder(path.sublist(0, path.length - 1));
+    }
     return result;
   }
 
@@ -321,6 +465,7 @@ class DashboardCubit extends Cubit<DashboardState> {
   ///
   /// Used by the breadcrumb, which can jump several levels at once.
   Future<void> openPath(List<String> path) async {
+    _selectionResets++;
     emit(
       state.copyWith(
         query: '',

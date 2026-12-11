@@ -23,7 +23,7 @@ class FolderDetailScreen extends StatelessWidget {
     required this.folderName,
     required this.onOpenDocument,
     super.key,
-    this.loadThumbnail,
+    this.thumbnails,
   });
 
   /// Name of the folder being shown, used as the title.
@@ -33,7 +33,7 @@ class FolderDetailScreen extends StatelessWidget {
   final void Function(DocumentId id) onOpenDocument;
 
   /// Lazily resolves first-page previews for visible document rows.
-  final DocumentThumbnailLoader? loadThumbnail;
+  final DocumentThumbnailSource? thumbnails;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +48,7 @@ class FolderDetailScreen extends StatelessWidget {
       child: DocumentListScreen(
         title: folderName,
         onOpenDocument: onOpenDocument,
-        loadThumbnail: loadThumbnail,
+        thumbnails: thumbnails,
         emptyTitle: 'This folder is empty',
         emptyMessage: 'Move documents here to keep them together.',
       ),

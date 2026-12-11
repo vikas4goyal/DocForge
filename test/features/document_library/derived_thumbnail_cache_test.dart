@@ -15,7 +15,11 @@ void main() {
   late Failure? renderFailure;
   late DerivedThumbnailCache thumbnails;
 
-  Document document({int sizeBytes = 1024, DateTime? updatedAt}) => Document(
+  Document document({
+    int sizeBytes = 1024,
+    DateTime? updatedAt,
+    DateTime? contentModifiedAt,
+  }) => Document(
     id: const DocumentId('doc-1'),
     title: 'Invoice',
     createdAt: DateTime.utc(2026),
@@ -23,6 +27,7 @@ void main() {
     pageCount: 4,
     sizeInBytes: sizeBytes,
     libraryPath: LibraryPath.parse('Invoice.pdf'),
+    contentModifiedAt: contentModifiedAt,
   );
 
   setUp(() async {
@@ -125,16 +130,46 @@ void main() {
 
     test('a file replaced from outside gets a fresh thumbnail', () async {
       await thumbnails.thumbnailFor(
-        document(updatedAt: DateTime.utc(2026, 3)),
+        document(contentModifiedAt: DateTime.utc(2026, 3)),
         filePath: '/x',
       );
 
       await thumbnails.thumbnailFor(
-        document(updatedAt: DateTime.utc(2026, 4)),
+        document(contentModifiedAt: DateTime.utc(2026, 4)),
         filePath: '/x',
       );
 
       expect(renders, hasLength(2));
+    });
+
+    test('a metadata-only change keeps the cached thumbnail', () async {
+      await thumbnails.thumbnailFor(
+        document(updatedAt: DateTime.utc(2026, 3)),
+        filePath: '/x',
+      );
+
+      // Rename, move, favourite, archive and restore all bump updatedAt
+      // without touching the bytes.
+      await thumbnails.thumbnailFor(
+        document(updatedAt: DateTime.utc(2026, 9)),
+        filePath: '/x',
+      );
+
+      expect(renders, hasLength(1));
+    });
+
+    test('sub-second revision differences do not invalidate', () async {
+      await thumbnails.thumbnailFor(
+        document(contentModifiedAt: DateTime.utc(2026, 3, 1, 0, 0, 1, 100)),
+        filePath: '/x',
+      );
+
+      expect(
+        thumbnails.cachedPathFor(
+          document(contentModifiedAt: DateTime.utc(2026, 3, 1, 0, 0, 1, 900)),
+        ),
+        isNotNull,
+      );
     });
 
     test('invalidateStale removes only the superseded renders', () async {
@@ -155,8 +190,65 @@ void main() {
       expect(File(currentPath).existsSync(), isTrue);
     });
 
+    test('invalidateStale leaves non-thumbnail data alone', () async {
+      final subject = document();
+      await thumbnails.thumbnailFor(subject, filePath: '/x');
+      final other = Directory('${thumbnails.root.path}/doc-1/pages')
+        ..createSync(recursive: true);
+
+      await thumbnails.invalidateStale(subject);
+
+      expect(other.existsSync(), isTrue);
+    });
+
+    test('sweepStale removes the earlier size-milliseconds format', () async {
+      final subject = document();
+      final legacy = Directory(
+        '${thumbnails.root.path}/doc-1/1024-1772323200000',
+      )..createSync(recursive: true);
+      File('${legacy.path}/1.jpg').writeAsBytesSync([9]);
+      final current = (await thumbnails.thumbnailFor(
+        subject,
+        filePath: '/x',
+      )).valueOrNull!;
+
+      final failures = await thumbnails.sweepStale([subject]);
+
+      expect(failures, 0);
+      expect(legacy.existsSync(), isFalse);
+      expect(File(current).existsSync(), isTrue);
+    });
+
     test('invalidateStale on an unknown document succeeds', () async {
       expect((await thumbnails.invalidateStale(document())).isSuccess, isTrue);
+    });
+  });
+
+  group('cachedPathFor', () {
+    test('is null before a thumbnail is rendered', () {
+      expect(thumbnails.cachedPathFor(document()), isNull);
+    });
+
+    test('returns the rendered path without rendering', () async {
+      final rendered = (await thumbnails.thumbnailFor(
+        document(),
+        filePath: '/x',
+      )).valueOrNull!;
+
+      expect(thumbnails.cachedPathFor(document()), rendered);
+      expect(renders, hasLength(1));
+    });
+
+    test('misses after a content change', () async {
+      await thumbnails.thumbnailFor(document(), filePath: '/x');
+
+      expect(thumbnails.cachedPathFor(document(sizeBytes: 9)), isNull);
+    });
+
+    test('misses for a page that was never rendered', () async {
+      await thumbnails.thumbnailFor(document(), filePath: '/x');
+
+      expect(thumbnails.cachedPathFor(document(), pageNumber: 2), isNull);
     });
   });
 

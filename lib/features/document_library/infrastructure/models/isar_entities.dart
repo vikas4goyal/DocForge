@@ -116,6 +116,11 @@ class DocumentEntity {
   /// When this document was moved to Trash.
   DateTime? trashedAt;
 
+  /// When the PDF's bytes last changed; see [Document.contentModifiedAt].
+  ///
+  /// Nullable so rows written before it existed read without a migration.
+  DateTime? contentModifiedAt;
+
   /// Schema version this row was written with.
   late int schemaVersion;
 
@@ -149,6 +154,7 @@ class DocumentEntity {
     ..contentAvailability = document.contentAvailability.name
     ..trashUuid = document.trashId?.value
     ..trashedAt = document.trashedAt?.toUtc()
+    ..contentModifiedAt = document.contentModifiedAt?.toUtc()
     ..schemaVersion = librarySchemaVersion;
 
   /// Converts this row to its domain type.
@@ -181,6 +187,7 @@ class DocumentEntity {
     ),
     trashId: trashUuid == null ? null : TrashId(trashUuid!),
     trashedAt: trashedAt?.toUtc(),
+    contentModifiedAt: contentModifiedAt?.toUtc(),
   );
 }
 

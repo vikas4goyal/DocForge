@@ -109,8 +109,20 @@ abstract interface class DocumentThumbnailCache {
     String? password,
   });
 
+  /// Returns a current cached thumbnail path without rendering, or null.
+  ///
+  /// Synchronous and side-effect free so a list row can show a known preview
+  /// on its first frame. Never returns a path for a stale revision.
+  String? cachedPathFor(Document document, {int pageNumber = 1});
+
   /// Removes every cached thumbnail for [id].
   Future<Result<void>> evict(DocumentId id);
+
+  /// Deletes cached revisions that no longer match each of [documents].
+  ///
+  /// Best effort: returns how many documents could not be swept, and never
+  /// deletes the current revision or anything that is not a thumbnail.
+  Future<int> sweepStale(Iterable<Document> documents);
 }
 
 /// Stores recoverable Trash entries independently from active folders.

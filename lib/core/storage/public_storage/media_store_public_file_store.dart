@@ -157,6 +157,31 @@ class MediaStorePublicFileStore implements PublicFileStore {
           }
         }
 
+        // An empty folder has no file to infer it from, but it is still a real
+        // directory the user can open and move things into. Walk the
+        // directories themselves too, so it is listed like any other folder.
+        final pending = [folders];
+        while (pending.isNotEmpty) {
+          final parents = pending.removeLast();
+          final names = await channel.listFolders(_relativePathFor(parents));
+          for (final name in names) {
+            if (name.startsWith('.') || name == publicTrashFolderName) {
+              continue;
+            }
+            final path = [...parents, name];
+            if (seenFolders.add(path.join('/'))) {
+              entries.add(
+                PublicEntry(
+                  kind: PublicEntryKind.folder,
+                  name: name,
+                  folders: List.unmodifiable(parents),
+                ),
+              );
+            }
+            pending.add(path);
+          }
+        }
+
         return entries;
       });
 
@@ -341,6 +366,32 @@ class MediaStorePublicFileStore implements PublicFileStore {
 
     return _guard(
       () => channel.renameFolder(_relativePathFor(folders), newName),
+    );
+  }
+
+  @override
+  Future<Result<void>> moveFolder(List<String> from, List<String> toParent) {
+    if (from.isEmpty || _nestedFoldersUnsupported) {
+      // With the flat fallback there are no real folders to relocate; with an
+      // empty source the request would move the whole library into itself.
+      return Future.value(
+        const Result<void>.failure(
+          Failure.validation(
+            issue: ValidationIssue.illegalName,
+            debugDetail: 'folder cannot be moved on this device',
+          ),
+        ),
+      );
+    }
+    // The native side renames the directory and then re-points every indexed
+    // row's RELATIVE_PATH, the same mechanism Trash uses for a folder tree.
+    // It does not rewrite file contents, so DATE_MODIFIED — and with it the
+    // documents' content revisions — are unaffected.
+    return _guard(
+      () => channel.moveFolder(
+        _relativePathFor(from),
+        _relativePathFor([...toParent, from.last]),
+      ),
     );
   }
 

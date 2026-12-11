@@ -101,25 +101,83 @@ class MoveDocument {
   final FolderRepository? _folders;
 
   /// Moves [id] into [folderId], or unfiles it when [folderId] is null.
+  ///
+  /// Fails with `Failure.notFound` for an unknown document or folder, with
+  /// `Failure.validation(duplicateDocumentName)` when the destination already
+  /// holds a file of the same name (nothing is moved or overwritten), and with
+  /// the store's failure when the file cannot be relocated.
   Future<Result<Document>> call(DocumentId id, FolderId? folderId) async {
     final found = await _documents.findById(id);
     if (found case Failed(:final failure)) {
       return Result<Document>.failure(failure);
     }
+    final folderRepository = _folders;
+    var destinationFolders = const <String>[];
+    if (folderId != null && folderRepository != null) {
+      final folder = await folderRepository.findById(folderId);
+      if (folder case Failed(:final failure)) {
+        return Result<Document>.failure(failure);
+      }
+      final relative = folder.valueOrNull!.relativePath.trim();
+      destinationFolders = relative.isEmpty ? const [] : relative.split('/');
+    }
+    return _move(found.valueOrNull!, destinationFolders, folderId);
+  }
+
+  /// Moves [id] into the library folder at [destinationFolders].
+  ///
+  /// The path-addressed form the dashboard uses: folders there are the real
+  /// directories, and one created from the file browser has no record. The
+  /// document's folder assignment follows the destination's record when it
+  /// has one, and is cleared otherwise. A document already at the destination
+  /// succeeds without touching storage; only its folder assignment is
+  /// corrected when it does not match. Fails as [call] does.
+  Future<Result<Document>> toFolder(
+    DocumentId id,
+    List<String> destinationFolders,
+  ) async {
+    final found = await _documents.findById(id);
+    if (found case Failed(:final failure)) {
+      return Result<Document>.failure(failure);
+    }
     final document = found.valueOrNull!;
+    FolderId? folderId;
+    final folderRepository = _folders;
+    if (folderRepository != null && destinationFolders.isNotEmpty) {
+      final record = await folderRepository.findByRelativePath(
+        destinationFolders.join('/'),
+      );
+      if (record case Failed(:final failure)) {
+        return Result<Document>.failure(failure);
+      }
+      folderId = record.valueOrNull?.id;
+    }
+    // Already in place: storage is left alone, but a missing or stale folder
+    // assignment is still corrected, so a mixed selection gathered here ends
+    // up with every document assigned to the same folder.
+    if (_sameFolders(document.libraryPath.folders, destinationFolders) &&
+        (folderRepository == null || document.folderId == folderId)) {
+      return Result<Document>.success(document);
+    }
+    return _move(document, destinationFolders, folderId);
+  }
+
+  static bool _sameFolders(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var index = 0; index < a.length; index++) {
+      if (a[index] != b[index]) return false;
+    }
+    return true;
+  }
+
+  Future<Result<Document>> _move(
+    Document document,
+    List<String> destinationFolders,
+    FolderId? folderId,
+  ) async {
     var destinationPath = document.libraryPath;
     final store = _store;
-    final folderRepository = _folders;
-    if (store != null && folderRepository != null) {
-      var destinationFolders = const <String>[];
-      if (folderId != null) {
-        final folder = await folderRepository.findById(folderId);
-        if (folder case Failed(:final failure)) {
-          return Result<Document>.failure(failure);
-        }
-        final relative = folder.valueOrNull!.relativePath.trim();
-        destinationFolders = relative.isEmpty ? const [] : relative.split('/');
-      }
+    if (store != null && _folders != null) {
       destinationPath = LibraryPath.inFolder(
         destinationFolders,
         document.fileName,
@@ -156,10 +214,17 @@ class MoveDocument {
         isArchived: document.isArchived,
         isProtected: document.isProtected,
         cloudResourceIdentifier: document.cloudResourceIdentifier,
-        cloudRelativePath: document.cloudRelativePath,
+        // The iCloud byte path usually mirrors the library path; when it did,
+        // it follows the file.
+        cloudRelativePath: document.cloudRelativePath == document.relativePath
+            ? destinationPath.relative
+            : document.cloudRelativePath,
         contentAvailability: document.contentAvailability,
         trashId: document.trashId,
         trashedAt: document.trashedAt,
+        // A move relocates the file without rewriting it. Carrying the content
+        // revision over is what keeps its cached thumbnail valid.
+        contentModifiedAt: document.contentModifiedAt,
       ),
     );
     if (saved.isFailure &&
@@ -354,6 +419,7 @@ class DuplicateDocument {
       title: normalised,
       createdAt: now,
       updatedAt: now,
+      contentModifiedAt: Document.contentStamp(now),
       libraryPath: destination,
       folderId: request.destinationFolderId,
     );

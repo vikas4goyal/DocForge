@@ -83,6 +83,9 @@ ScreenBuilder buildHomeScreen({
         ),
         loadDisplayDensity: library.loadDisplayDensity,
         saveDisplayDensity: library.saveDisplayDensity,
+        bulkMoveDocuments: library.bulkMoveDocuments,
+        moveLibraryFolder: library.moveLibraryFolder,
+        loadMoveDestinations: library.loadMoveDestinations,
       )..load(),
       child: Builder(
         builder: (dashboardContext) => HomeRefreshListener(
@@ -99,7 +102,7 @@ ScreenBuilder buildHomeScreen({
             onContent: (paths) =>
                 importShared(dashboardContext, paths, importing, creationFlow),
             child: DashboardScreen(
-              loadThumbnail: library.loadDocumentPageThumbnail.call,
+              thumbnails: library.thumbnailSource,
               onLibraryRefresh: onLibraryRefresh,
               libraryRefreshKey: libraryRefreshKey,
               actions: DashboardActions(

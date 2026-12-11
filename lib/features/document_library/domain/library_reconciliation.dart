@@ -268,5 +268,7 @@ abstract final class LibraryReconciliation {
       change.document.copyWith(
         sizeInBytes: change.file.sizeBytes,
         updatedAt: change.file.modifiedAt ?? now,
+        // Detected by a size change, so the bytes are new by definition.
+        contentModifiedAt: Document.contentStamp(change.file.modifiedAt ?? now),
       );
 }
