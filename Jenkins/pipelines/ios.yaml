@@ -18,7 +18,7 @@ code_scan:
   scans: []
 
 app:
-  name: "DocForge"
+  name: "DocScanly"
   version: "1.0.0"              # bump per store release; the build number comes from CI
 
 flutter:                        # SDK: whatever the Mac agent has
