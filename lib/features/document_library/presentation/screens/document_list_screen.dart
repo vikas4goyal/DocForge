@@ -11,14 +11,15 @@ import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/document_list_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/document_list_state.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_card.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows the documents held by a [DocumentListCubit].
 class DocumentListScreen extends StatefulWidget {
@@ -175,7 +176,7 @@ class _DocumentList extends StatelessWidget {
 
     return GridView.builder(
       controller: controller,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.symmetric(vertical: context.tokens.spacing.s),
       physics: const AlwaysScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
@@ -185,11 +186,11 @@ class _DocumentList extends StatelessWidget {
       itemCount: itemCount,
       itemBuilder: (context, index) {
         if (index >= state.documents.length) {
-          return const Center(
+          return Center(
             key: LibraryKeys.documentListLoadMore,
             child: Padding(
-              padding: EdgeInsets.all(16),
-              child: SizedBox(
+              padding: EdgeInsets.all(context.tokens.spacing.l),
+              child: const SizedBox(
                 width: AppTheme.minimumTouchTarget,
                 height: AppTheme.minimumTouchTarget,
                 child: Center(child: CircularProgressIndicator.adaptive()),

@@ -11,8 +11,8 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_card.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 final _document = Document(
   id: const DocumentId('invoice'),

@@ -3,9 +3,11 @@ library;
 
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/document_creation/presentation/creation_keys.dart';
 import 'package:doc_scanly/features/document_creation/presentation/cubit/save_document_state.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Asks for a name before anything is written.
 ///
@@ -51,6 +53,11 @@ class SaveNameDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
+
+    // Shape (r28 on paper), inputs (mist, r16) and the accent Save come from
+    // the theme; this widget only lays them out.
     return AlertDialog(
       key: CreationKeys.saveDialog,
       title: const Text('Save PDF'),
@@ -71,7 +78,7 @@ class SaveNameDialog extends StatelessWidget {
               ),
               onChanged: onNameChanged,
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: spacing.s),
             SwitchListTile(
               key: CreationKeys.savePasswordToggle,
               contentPadding: EdgeInsets.zero,
@@ -94,7 +101,7 @@ class SaveNameDialog extends StatelessWidget {
                 ),
                 onChanged: onPasswordChanged,
               ),
-              const SizedBox(height: 8),
+              SizedBox(height: spacing.s),
               TextFormField(
                 key: CreationKeys.savePasswordConfirmField,
                 enabled: !state.isSaving,
@@ -108,14 +115,16 @@ class SaveNameDialog extends StatelessWidget {
               ),
             ],
             if (state.isSaving) ...[
-              const SizedBox(height: 16),
+              SizedBox(height: spacing.l),
               const LinearProgressIndicator(),
             ],
             if (state.failure != null) ...[
-              const SizedBox(height: 12),
+              SizedBox(height: spacing.m),
               Text(
                 state.message ?? '',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                style: AppTypography.body(
+                  context,
+                )?.copyWith(color: tokens.danger),
               ),
             ],
           ],

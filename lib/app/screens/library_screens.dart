@@ -19,9 +19,9 @@ import 'package:doc_scanly/features/document_library/presentation/screens/docume
 import 'package:doc_scanly/features/document_library/presentation/screens/folder_detail_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/folder_list_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/trash_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The library screens reachable as routes.
 class LibraryScreens {

@@ -9,9 +9,9 @@ import 'package:doc_scanly/features/document_creation/presentation/creation_keys
 import 'package:doc_scanly/features/document_creation/presentation/cubit/page_table_cubit.dart';
 import 'package:doc_scanly/features/document_creation/presentation/screens/page_table_screen.dart';
 import 'package:doc_scanly/features/document_creation/presentation/widgets/page_row.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 PageDraft page(String id) =>
     PageDraft(id: PageId(id), originalImagePath: '/staging/$id.jpg');

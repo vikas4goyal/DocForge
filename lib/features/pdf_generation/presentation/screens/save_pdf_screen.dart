@@ -6,11 +6,14 @@ import 'dart:async';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/jobs/pdf_jobs.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
+import 'package:doc_scanly/core/widgets/app_section_header.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/save_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/save_pdf_state.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/pdf_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Receives a verified private candidate handle for typed preview navigation.
 typedef OpenTemporaryPdfPreview = void Function(String candidateHandle);
@@ -46,7 +49,9 @@ class SavePdfScreen extends StatelessWidget {
       body: BlocBuilder<SavePdfCubit, SavePdfState>(
         builder: (context, state) => LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(
+              context.tokens.spacing.gutterFor(constraints.maxWidth),
+            ),
             child: Align(
               alignment: Alignment.topCenter,
               child: SizedBox(
@@ -79,29 +84,33 @@ class _SaveConfiguration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<SavePdfCubit>();
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         TextFormField(
           key: PdfKeys.saveNameField,
           initialValue: state.name,
+          // The theme's filled mist input (r16), not an outline.
           decoration: const InputDecoration(
             labelText: 'Document name',
             suffixText: '.pdf',
-            border: OutlineInputBorder(),
           ),
           onChanged: cubit.nameChanged,
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: spacing.xl),
         Semantics(
           label: PdfSemantics.quality(state.qualityPlan.documentQuality.value),
           slider: true,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
+              // A plain title rather than AppSectionHeader: it sits inside the
+              // slider's semantics node, where a header node would split it.
               Text(
                 'PDF quality · ${state.qualityPlan.documentQuality.value}%',
-                style: Theme.of(context).textTheme.titleMedium,
+                style: AppTypography.sectionTitle(context),
               ),
               Slider(
                 key: PdfKeys.saveQualitySlider,
@@ -117,67 +126,69 @@ class _SaveConfiguration extends StatelessWidget {
           ),
         ),
         _SizeStatus(state: state),
-        const SizedBox(height: 24),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                'Page quality',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            if (state.hasPageOverrides)
-              TextButton(
-                key: PdfKeys.pageQualityResetAll,
-                onPressed: cubit.resetPageQualities,
-                child: const Text('Reset all'),
-              ),
-          ],
+        SizedBox(height: spacing.xl),
+        AppSectionHeader(
+          title: 'Page quality',
+          padding: EdgeInsets.only(bottom: spacing.xs),
+          action: state.hasPageOverrides
+              ? TextButton(
+                  key: PdfKeys.pageQualityResetAll,
+                  onPressed: cubit.resetPageQualities,
+                  child: const Text('Reset all'),
+                )
+              : null,
         ),
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: state.pages.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (context, index) {
-            final page = state.pages[index];
-            final overridden = state.qualityPlan.pageOverrides.containsKey(
-              page.id.value,
-            );
-            final quality = state.qualityPlan.effectiveFor(page.id.value).value;
-            return Semantics(
-              label: PdfSemantics.pageQuality(
-                index + 1,
-                quality,
-                overridden: overridden,
-              ),
-              button: true,
-              child: ListTile(
-                key: PdfKeys.savePageQuality(page.id.value),
-                title: Text('Page ${index + 1}'),
-                subtitle: Text(
-                  overridden
-                      ? '$quality% · Custom quality'
-                      : '$quality% · Uses document quality',
-                ),
-                trailing: const Icon(Icons.tune),
-                onTap: () => _showPageQualityDialog(
-                  context,
-                  cubit,
-                  pageId: page.id.value,
-                  initial: quality,
+        // The page rows as one mist container (r16), split by hairlines.
+        Card(
+          margin: EdgeInsets.zero,
+          child: ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: state.pages.length,
+            separatorBuilder: (_, _) =>
+                Divider(height: 1, color: tokens.hairline),
+            itemBuilder: (context, index) {
+              final page = state.pages[index];
+              final overridden = state.qualityPlan.pageOverrides.containsKey(
+                page.id.value,
+              );
+              final quality = state.qualityPlan
+                  .effectiveFor(page.id.value)
+                  .value;
+              return Semantics(
+                label: PdfSemantics.pageQuality(
+                  index + 1,
+                  quality,
                   overridden: overridden,
                 ),
-              ),
-            );
-          },
+                button: true,
+                child: ListTile(
+                  key: PdfKeys.savePageQuality(page.id.value),
+                  title: Text('Page ${index + 1}'),
+                  trailing: Icon(Icons.tune, color: tokens.slate),
+                  subtitle: Text(
+                    overridden
+                        ? '$quality% · Custom quality'
+                        : '$quality% · Uses document quality',
+                  ),
+                  onTap: () => _showPageQualityDialog(
+                    context,
+                    cubit,
+                    pageId: page.id.value,
+                    initial: quality,
+                    overridden: overridden,
+                  ),
+                ),
+              );
+            },
+          ),
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: spacing.xl),
         _PasswordControls(state: state),
-        const SizedBox(height: 28),
+        SizedBox(height: spacing.xl),
         Wrap(
-          spacing: 12,
-          runSpacing: 12,
+          spacing: spacing.m,
+          runSpacing: spacing.m,
           alignment: WrapAlignment.end,
           children: <Widget>[
             OutlinedButton.icon(
@@ -234,18 +245,30 @@ class _SizeStatus extends StatelessWidget {
         false,
       ),
     };
+    final tokens = context.tokens;
     return Semantics(
       liveRegion: true,
       child: ListTile(
         key: PdfKeys.outputSizeStatus,
         contentPadding: EdgeInsets.zero,
-        leading: Icon(icon),
-        title: Text(text),
-        trailing: failed
-            ? TextButton(
-                key: PdfKeys.outputSizeRetry,
-                onPressed: context.read<SavePdfCubit>().recalculate,
-                child: const Text('Retry'),
+        // Danger only when the calculation failed; otherwise quiet slate.
+        leading: Icon(icon, color: failed ? tokens.danger : tokens.slate),
+        title: Text(
+          text,
+          style: AppTypography.body(
+            context,
+          )?.copyWith(color: failed ? tokens.danger : null),
+        ),
+        // Below the message rather than trailing it: at large text sizes a
+        // trailing button squeezes the message into a column of single words.
+        subtitle: failed
+            ? Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  key: PdfKeys.outputSizeRetry,
+                  onPressed: context.read<SavePdfCubit>().recalculate,
+                  child: const Text('Try again'),
+                ),
               )
             : null,
       ),
@@ -369,6 +392,7 @@ class _PasswordDialogState extends State<_PasswordDialog> {
             obscureText: true,
             decoration: const InputDecoration(labelText: 'Password'),
           ),
+          SizedBox(height: context.tokens.spacing.m),
           TextField(
             key: PdfKeys.savePasswordConfirmField,
             controller: _confirmation,
@@ -471,8 +495,8 @@ class _JobProgressDialog extends StatelessWidget {
               key: PdfKeys.jobProgressIndicator,
               value: progress / 100,
             ),
-            const SizedBox(height: 12),
-            Text('$progress percent'),
+            SizedBox(height: context.tokens.spacing.m),
+            Text('$progress percent', style: AppTypography.supporting(context)),
           ],
         ),
         actions: <Widget>[
@@ -584,15 +608,16 @@ class SavePdfDialogPreview extends StatelessWidget {
     ),
     SavePdfDialogPreviewKind.password => AlertDialog(
       title: const Text('Set PDF password'),
-      content: const Column(
+      content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          TextField(
+          const TextField(
             key: PdfKeys.savePasswordField,
             obscureText: true,
             decoration: InputDecoration(labelText: 'Password'),
           ),
-          TextField(
+          SizedBox(height: context.tokens.spacing.m),
+          const TextField(
             key: PdfKeys.savePasswordConfirmField,
             obscureText: true,
             decoration: InputDecoration(labelText: 'Confirm password'),
@@ -611,15 +636,15 @@ class SavePdfDialogPreview extends StatelessWidget {
     SavePdfDialogPreviewKind.progress => AlertDialog(
       key: PdfKeys.jobProgressDialog,
       title: const Text('Saving PDF'),
-      content: const Column(
+      content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          LinearProgressIndicator(
+          const LinearProgressIndicator(
             key: PdfKeys.jobProgressIndicator,
             value: 0.58,
           ),
-          SizedBox(height: 12),
-          Text('58 percent'),
+          SizedBox(height: context.tokens.spacing.m),
+          Text('58 percent', style: AppTypography.supporting(context)),
         ],
       ),
       actions: <Widget>[

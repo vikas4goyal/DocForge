@@ -17,9 +17,9 @@ import 'package:doc_scanly/features/onboarding/domain/repositories/onboarding_re
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_cubit.dart';
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_state.dart';
 import 'package:doc_scanly/features/onboarding/presentation/screens/onboarding_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A repository that records nothing, for previews.
 class _InertRepository implements OnboardingRepository {

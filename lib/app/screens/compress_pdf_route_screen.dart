@@ -23,8 +23,8 @@ import 'package:doc_scanly/features/pdf_editing/domain/compression_candidate.dar
 import 'package:doc_scanly/features/pdf_editing/domain/repositories/pdf_editor_repository.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/compress_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/screens/compress_pdf_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Loads route inputs and owns candidate/source cleanup for Compress PDF.
 class CompressPdfRouteScreen extends StatefulWidget {

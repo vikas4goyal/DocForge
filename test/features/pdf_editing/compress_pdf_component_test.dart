@@ -23,8 +23,8 @@ import 'package:doc_scanly/features/pdf_editing/domain/repositories/pdf_editor_r
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/compress_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/pdf_edit_keys.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/screens/compress_pdf_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   late _Harness harness;

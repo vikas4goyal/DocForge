@@ -1,7 +1,7 @@
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/screens/crop_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   const available = Rect.fromLTWH(20, 20, 360, 640);

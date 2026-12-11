@@ -4,9 +4,11 @@ library;
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/formatting/display_formatting.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/document_thumbnail.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A single document in a list.
 ///
@@ -41,7 +43,7 @@ class DocumentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.tokens;
 
     // The whole row is one semantics node: a screen reader announces the title,
     // page count, modified date and favourite status together, rather than
@@ -69,6 +71,7 @@ class DocumentCard extends StatelessWidget {
                   document.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                  style: AppTypography.itemTitle(context),
                 ),
               ),
               if (document.isProtected)
@@ -76,21 +79,21 @@ class DocumentCard extends StatelessWidget {
                 // the badge is what tells the user which of their documents
                 // another app could actually read.
                 Padding(
-                  padding: const EdgeInsets.only(left: 8),
+                  padding: EdgeInsets.only(left: tokens.spacing.s),
                   child: Semantics(
                     label: LibrarySemantics.passwordProtected,
                     child: Icon(
                       key: LibraryKeys.documentProtectedBadge,
                       Icons.lock_outline,
                       size: 16,
-                      color: theme.colorScheme.onSurfaceVariant,
+                      color: tokens.slate,
                     ),
                   ),
                 ),
               if (document.contentAvailability !=
                   DocumentContentAvailability.local)
                 Padding(
-                  padding: const EdgeInsets.only(left: 8),
+                  padding: EdgeInsets.only(left: tokens.spacing.s),
                   child: DocumentCloudStatusIcon(document: document),
                 ),
             ],
@@ -103,11 +106,12 @@ class DocumentCard extends StatelessWidget {
                 DisplayFormatting.documentSubtitle(document),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+                style: AppTypography.supporting(context),
               ),
               if (document.contentAvailability ==
                   DocumentContentAvailability.downloading)
                 Padding(
-                  padding: const EdgeInsets.only(top: 4),
+                  padding: EdgeInsets.only(top: tokens.spacing.xs),
                   child: LinearProgressIndicator(
                     key: LibraryKeys.documentCloudDownload(document.id.value),
                   ),
@@ -186,7 +190,7 @@ class DocumentCloudStatusIcon extends StatelessWidget {
         key: LibraryKeys.documentCloudStatus(document.id.value),
         icon,
         size: 17,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        color: context.tokens.slate,
       ),
     );
   }

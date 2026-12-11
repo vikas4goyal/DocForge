@@ -28,9 +28,9 @@ import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_st
 import 'package:doc_scanly/features/document_scanning/presentation/screens/crop_screen.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/screens/page_review_screen.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/screens/scan_capture_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A correction job that writes nothing.
 String goldenCorrectionJob(PageCorrectionRequest request) =>

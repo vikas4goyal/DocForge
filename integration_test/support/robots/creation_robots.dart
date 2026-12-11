@@ -13,9 +13,9 @@ import 'package:doc_scanly/features/document_creation/presentation/creation_keys
 import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/enhance_keys.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/pdf_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../pump.dart';
 import 'robot.dart';

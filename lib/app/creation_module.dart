@@ -28,8 +28,8 @@ import 'package:doc_scanly/features/document_creation/presentation/widgets/add_p
 import 'package:doc_scanly/features/document_scanning/domain/scan_session.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_cubits.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/screens/scan_capture_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Route-stable inputs handed from the page table to the Save PDF flow.
 class CreationSaveSession {

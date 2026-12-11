@@ -8,9 +8,9 @@ import 'package:doc_scanly/features/document_creation/application/usecases/rende
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_cubits.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/screens/crop_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 PageQuad box(double left, double top, double right, double bottom) => PageQuad(
   topLeft: NormalisedPoint(x: left, y: top),

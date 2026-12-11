@@ -8,9 +8,9 @@ import 'package:doc_scanly/features/document_library/application/usecases/trash_
 import 'package:doc_scanly/features/document_library/presentation/cubit/trash_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/trash_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/trash_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'fakes.dart';
 
@@ -84,6 +84,22 @@ void main() {
 
     expect(find.byKey(TrashKeys.empty), findsOneWidget);
     expect(find.textContaining('30 days'), findsOneWidget);
+  });
+
+  testWidgets('the list keeps clear of an edge-to-edge bottom inset', (
+    tester,
+  ) async {
+    seed();
+    tester.view.padding = const FakeViewPadding(bottom: 48);
+    addTearDown(tester.view.resetPadding);
+    await pump(tester);
+
+    final list = tester.widget<ListView>(find.byType(ListView));
+    expect((list.padding! as EdgeInsets).bottom, greaterThanOrEqualTo(48 / 3));
+    expect(
+      (list.padding! as EdgeInsets).bottom,
+      greaterThan((list.padding! as EdgeInsets).top),
+    );
   });
 
   testWidgets('permanent deletion requires explicit confirmation', (

@@ -13,8 +13,8 @@ library;
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/previews/preview_scaffold.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
+import 'package:material_ui/material_ui.dart';
 
 // ---------------------------------------------------------------- loading
 

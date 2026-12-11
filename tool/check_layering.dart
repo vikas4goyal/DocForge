@@ -102,9 +102,7 @@ List<LayeringViolation> checkFile(String path, String content) {
     final importPath = match.group(1)!;
     final lineNumber = i + 1;
 
-    if (inDomain &&
-        (importPath.startsWith('package:flutter/') ||
-            importPath.startsWith('package:flutter_bloc/'))) {
+    if (inDomain && _isFlutterImport(importPath)) {
       violations.add(
         LayeringViolation(
           file: path,
@@ -343,3 +341,18 @@ void main() {
   }
   exit(1);
 }
+
+/// The packages that bring Flutter into a file.
+///
+/// Since Flutter 3.50 the Material and Cupertino libraries ship as the
+/// `material_ui` and `cupertino_ui` packages rather than under
+/// `package:flutter/`, so they are listed explicitly.
+const _flutterPackages = [
+  'package:flutter/',
+  'package:flutter_bloc/',
+  'package:material_ui/',
+  'package:cupertino_ui/',
+];
+
+bool _isFlutterImport(String importPath) =>
+    _flutterPackages.any(importPath.startsWith);

@@ -7,11 +7,14 @@ import 'dart:math' as math;
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/contracts/models/page_draft.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_cubits.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_states.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:doc_scanly/features/document_scanning/presentation/widgets/on_scrim_spinner.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// How far below the page the rotate handle sits, in logical pixels.
 const _rotateHandleReach = 56.0;
@@ -302,7 +305,7 @@ class _CropScreenState extends State<CropScreen> {
         appBar: AppBar(
           title: Text(
             'Adjust edges',
-            style: Theme.of(context).textTheme.titleMedium,
+            style: AppTypography.sectionTitle(context),
           ),
           leading: IconButton(
             key: ScanKeys.cropCancelButton,
@@ -334,8 +337,17 @@ class _CropScreenState extends State<CropScreen> {
             ),
           ],
         ),
+        // The page is judged on the camera's dark surround in both themes, as
+        // it was captured: the dimmed area outside the selection reads as
+        // "cut away" only against a dark frame, and a paper frame would make
+        // a white page's edges disappear into it.
         body: Stack(
           children: [
+            Positioned.fill(
+              child: ColoredBox(
+                color: context.tokens.cameraScrim.withValues(alpha: 1),
+              ),
+            ),
             Positioned.fill(
               child: _CropCanvas(
                 state: state,
@@ -358,17 +370,17 @@ class _CropScreenState extends State<CropScreen> {
               ),
             ),
             if (state.isWorking)
-              const Positioned.fill(
+              Positioned.fill(
                 child: ColoredBox(
-                  color: Colors.black54,
-                  child: Center(child: CircularProgressIndicator.adaptive()),
+                  color: context.tokens.cameraScrim,
+                  child: const Center(child: OnScrimSpinner()),
                 ),
               ),
           ],
         ),
         bottomNavigationBar: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(context.tokens.spacing.l),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -377,7 +389,7 @@ class _CropScreenState extends State<CropScreen> {
                   enabled: !state.isWorking,
                   onChanged: (value) => _rotate(context, value),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: context.tokens.spacing.s),
                 FilledButton(
                   key: ScanKeys.cropConfirmButton,
                   // Applies in place and stays put. The screen showing the
@@ -396,7 +408,7 @@ class _CropScreenState extends State<CropScreen> {
                       : null,
                   child: const Text('Apply crop'),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: context.tokens.spacing.s),
                 // Below Apply, as the specification places it: the user reaches
                 // for it after a crop they dislike, not before one.
                 TextButton(
@@ -482,7 +494,7 @@ class _RotationSlider extends StatelessWidget {
         // "about right" into square.
         Text(
           ScanSemantics.rotationDisplay(reading),
-          style: Theme.of(context).textTheme.labelMedium,
+          style: AppTypography.supporting(context),
         ),
         Row(
           children: [
@@ -675,7 +687,8 @@ class _CropCanvasState extends State<_CropCanvas> {
               painter: _SelectionPainter(
                 quad: widget.state.quad,
                 transform: transform,
-                colour: Theme.of(context).colorScheme.primary,
+                colour: context.tokens.accent,
+                scrim: context.tokens.cameraScrim,
               ),
             ),
             for (var edge = 0; edge < 4; edge++)
@@ -733,7 +746,7 @@ class _CropCanvasState extends State<_CropCanvas> {
           // contain agree — and fill cannot letterbox the overlay out of step.
           fit: BoxFit.fill,
           errorBuilder: (context, error, stackTrace) =>
-              const ColoredBox(color: Colors.black12),
+              ColoredBox(color: context.tokens.mist),
         ),
       ),
     );
@@ -781,10 +794,7 @@ class _CornerMagnifier extends StatelessWidget {
           focalPointOffset: focus - centre,
           decoration: MagnifierDecoration(
             shape: CircleBorder(
-              side: BorderSide(
-                color: Theme.of(context).colorScheme.primary,
-                width: 2,
-              ),
+              side: BorderSide(color: context.tokens.accent, width: 2),
             ),
           ),
         ),
@@ -799,11 +809,15 @@ class _SelectionPainter extends CustomPainter {
     required this.quad,
     required this.transform,
     required this.colour,
+    required this.scrim,
   });
 
   final PageQuad quad;
   final PageTransform transform;
   final Color colour;
+
+  /// Dims everything outside the selection.
+  final Color scrim;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -822,7 +836,7 @@ class _SelectionPainter extends CustomPainter {
           Path()..addRect(Offset.zero & size),
           path,
         ),
-        Paint()..color = Colors.black54,
+        Paint()..color = scrim,
       )
       ..drawPath(
         path,
@@ -865,6 +879,7 @@ class _SelectionPainter extends CustomPainter {
   bool shouldRepaint(_SelectionPainter oldDelegate) =>
       oldDelegate.quad != quad ||
       oldDelegate.colour != colour ||
+      oldDelegate.scrim != scrim ||
       oldDelegate.transform != transform;
 }
 
@@ -946,8 +961,11 @@ class _CornerHandleState extends State<_CornerHandle> {
                   height: _CornerHandle._radius * 2,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Theme.of(context).colorScheme.primary,
-                    border: Border.all(color: Colors.white, width: 2),
+                    color: context.tokens.accent,
+                    border: Border.all(
+                      color: context.tokens.cameraOnScrim,
+                      width: 2,
+                    ),
                   ),
                 ),
               ),
@@ -1075,9 +1093,12 @@ class _EdgeHandleState extends State<_EdgeHandle> {
                     width: 28,
                     height: 8,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(4),
-                      color: Theme.of(context).colorScheme.primary,
-                      border: Border.all(color: Colors.white, width: 2),
+                      borderRadius: context.tokens.radii.pillRadius,
+                      color: context.tokens.accent,
+                      border: Border.all(
+                        color: context.tokens.cameraOnScrim,
+                        width: 2,
+                      ),
                     ),
                   ),
                 ),

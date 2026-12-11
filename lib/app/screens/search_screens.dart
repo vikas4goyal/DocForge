@@ -6,9 +6,9 @@ import 'package:doc_scanly/app/router/app_router.dart';
 import 'package:doc_scanly/app/router/app_routes.dart';
 import 'package:doc_scanly/features/document_search/presentation/bloc/search_bloc.dart';
 import 'package:doc_scanly/features/document_search/presentation/screens/search_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Builds search over the [library] module's search use case.
 ///

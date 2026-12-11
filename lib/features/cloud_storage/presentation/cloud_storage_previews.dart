@@ -11,9 +11,9 @@ import 'package:doc_scanly/features/cloud_storage/infrastructure/repositories/pl
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/storage_location_cubit.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/storage_location_state.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/screens/storage_location_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A status Cubit fixed to one fixture state; it never reads iCloud.
 class _PreviewStorageLocationCubit extends StorageLocationCubit {

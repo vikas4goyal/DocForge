@@ -8,9 +8,9 @@ import 'package:doc_scanly/features/cloud_storage/presentation/cloud_storage_key
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/storage_location_cubit.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/storage_location_state.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/screens/storage_location_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 class _SeededCubit extends StorageLocationCubit {
   _SeededCubit(StorageLocationState seeded, {super.onMoveNow})

@@ -13,8 +13,8 @@
 library;
 
 import 'package:doc_scanly/app/router/app_router.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A screen that renders [name], so a test can assert which one resolved.
 Widget markerScreen(String name) => Scaffold(body: Center(child: Text(name)));

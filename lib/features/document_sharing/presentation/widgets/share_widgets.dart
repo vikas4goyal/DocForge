@@ -1,8 +1,9 @@
 /// The building blocks of the sharing options.
 library;
 
+import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/features/document_sharing/domain/share_content.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// One option in the share sheet.
 ///
@@ -51,6 +52,11 @@ class ShareOptionTile extends StatelessWidget {
       // screen reader reading the label and then the visible text after it.
       excludeSemantics: true,
       child: ListTile(
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: context.tokens.spacing.gutterFor(
+            MediaQuery.sizeOf(context).width,
+          ),
+        ),
         leading: Icon(icon),
         title: Text(label),
         subtitle: subtitle == null ? null : Text(subtitle!),

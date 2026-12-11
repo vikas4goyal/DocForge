@@ -12,8 +12,8 @@ import 'package:doc_scanly/app/router/route_gates.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/widgets/app_state_views.dart';
 import 'package:doc_scanly/core/widgets/core_keys.dart';
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Builds the widget for a route that takes no parameters.
 typedef ScreenBuilder = Widget Function(BuildContext context);

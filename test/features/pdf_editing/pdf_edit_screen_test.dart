@@ -24,9 +24,11 @@ import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_cubi
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_state.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/pdf_edit_keys.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/screens/pdf_edit_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:doc_scanly/features/pdf_editing/presentation/widgets/pdf_edit_widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// An inert library, because the stub Cubit never reaches it.
 class _Inert implements DocumentReader, DocumentWriter {
@@ -460,8 +462,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final handle = find.byKey(PdfEditKeys.pageDragHandle(0));
+      // Two rows down, measured rather than fixed, so a row height change in
+      // the theme does not silently turn this into a one-row move.
+      final rowPitch =
+          tester.getCenter(find.byKey(PdfEditKeys.pageDragHandle(1))).dy -
+          tester.getCenter(handle).dy;
       final gesture = await tester.startGesture(tester.getCenter(handle));
-      await gesture.moveBy(const Offset(0, 180));
+      await gesture.moveBy(Offset(0, rowPitch * 1.6));
+      await tester.pumpAndSettle();
+      await gesture.moveBy(Offset(0, rowPitch * 0.4));
       await tester.pumpAndSettle();
       await gesture.up();
       await tester.pumpAndSettle();
@@ -796,5 +805,27 @@ void main() {
 
       expect(tester.takeException(), isNull);
     });
+  });
+
+  testWidgets('a long watermark is scaled to fit, never cut off', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const Scaffold(
+          body: WatermarkPreview(text: 'CONFIDENTIAL — INTERNAL ONLY'),
+        ),
+      ),
+    );
+
+    final label = find.text('CONFIDENTIAL — INTERNAL ONLY');
+    final paragraph = tester.renderObject<RenderParagraph>(label);
+    expect(paragraph.didExceedMaxLines, isFalse);
+    final fitted = find.ancestor(of: label, matching: find.byType(FittedBox));
+    expect(fitted, findsOneWidget);
+    // The label is laid out at full size and drawn scaled into the sheet.
+    final sheet = tester.getSize(find.byKey(PdfEditKeys.watermarkPreview));
+    expect(tester.getSize(fitted).width, lessThanOrEqualTo(sheet.width));
   });
 }

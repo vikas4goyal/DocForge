@@ -12,13 +12,14 @@ import 'package:doc_scanly/features/document_library/application/usecases/trash_
 import 'package:doc_scanly/features/document_library/presentation/cubit/trash_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/trash_state.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/trash_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../fakes.dart';
 
 const _phone = Size(390, 844);
+const _tablet = Size(1024, 1366);
 
 class _SeededTrashCubit extends TrashCubit {
   _SeededTrashCubit(this._seeded)
@@ -104,9 +105,15 @@ void main() {
     ],
   );
 
-  for (final brightness in Brightness.values) {
-    testWidgets('phone ${brightness.name}', (tester) async {
-      tester.view.physicalSize = _phone;
+  for (final (name, size, brightness, textScale) in [
+    ('phone_light', _phone, Brightness.light, 1.0),
+    ('phone_dark', _phone, Brightness.dark, 1.0),
+    ('tablet_light', _tablet, Brightness.light, 1.0),
+    ('tablet_dark', _tablet, Brightness.dark, 1.0),
+    ('phone_max_text', _phone, Brightness.light, 2.0),
+  ]) {
+    testWidgets(name.replaceAll('_', ' '), (tester) async {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final cubit = _SeededTrashCubit(state);
@@ -115,6 +122,12 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: brightness == Brightness.dark ? AppTheme.dark : AppTheme.light,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
           home: BlocProvider<TrashCubit>.value(
             value: cubit,
             child: const TrashScreen(),
@@ -125,7 +138,7 @@ void main() {
 
       await expectLater(
         find.byType(TrashScreen),
-        matchesGoldenFile('trash_phone_${brightness.name}.png'),
+        matchesGoldenFile('trash_$name.png'),
       );
     });
   }

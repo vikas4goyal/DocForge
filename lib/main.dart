@@ -10,7 +10,7 @@ import 'dart:ui';
 import 'package:doc_scanly/app/doc_scanly.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _deploymentEnvironment = String.fromEnvironment(
   'ENVIRONMENT',
@@ -123,7 +123,7 @@ class _BootstrapAppState extends State<_BootstrapApp> {
                         const SizedBox(height: 16),
                         FilledButton(
                           onPressed: _retry,
-                          child: const Text('Retry'),
+                          child: const Text('Try again'),
                         ),
                       ],
                     )

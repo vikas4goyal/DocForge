@@ -11,8 +11,8 @@ import 'package:doc_scanly/features/document_library/domain/folder_move_rules.da
 import 'package:doc_scanly/features/document_library/domain/move_destination.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/widgets/library_move_destination_sheet.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _phone = Size(390, 844);
 const _tablet = Size(1024, 1366);

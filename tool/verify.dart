@@ -114,6 +114,11 @@ const hostStages = <Stage>[
     arguments: ['run', 'tool/check_layering.dart'],
   ),
   Stage(
+    name: 'design tokens',
+    executable: 'dart',
+    arguments: ['run', 'tool/check_design_tokens.dart'],
+  ),
+  Stage(
     name: 'platforms',
     executable: 'dart',
     arguments: ['run', 'tool/check_platforms.dart'],

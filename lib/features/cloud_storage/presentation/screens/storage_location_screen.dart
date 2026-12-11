@@ -1,11 +1,13 @@
 /// Accessible iOS-only storage-location status screen.
 library;
 
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cloud_storage_keys.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/storage_location_cubit.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/storage_location_state.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// An asynchronous storage-screen action.
 typedef CloudStorageAction = Future<void> Function();
@@ -38,6 +40,8 @@ class StorageLocationScreen extends StatelessWidget {
     return BlocBuilder<StorageLocationCubit, StorageLocationState>(
       builder: (context, state) {
         final cubit = context.read<StorageLocationCubit>();
+        final spacing = context.tokens.spacing;
+        final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
         return Scaffold(
           key: CloudStorageKeys.screen,
           appBar: AppBar(
@@ -46,15 +50,18 @@ class StorageLocationScreen extends StatelessWidget {
           ),
           body: SafeArea(
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.symmetric(
+                horizontal: gutter,
+                vertical: spacing.l,
+              ),
               children: [
                 Text(
                   'DocScanly keeps your PDFs in iCloud Drive whenever iCloud '
                   'is available. Thumbnails, settings, and passwords stay '
                   'only on this device.',
-                  style: Theme.of(context).textTheme.bodyLarge,
+                  style: AppTypography.body(context),
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: spacing.l),
                 switch (state.status) {
                   StorageLocationStatus.loading => const Center(
                     child: CircularProgressIndicator(),
@@ -79,19 +86,23 @@ class StorageLocationScreen extends StatelessWidget {
                   ),
                 },
                 if (onImportFolder != null) ...[
-                  const Divider(height: 32),
+                  Divider(height: spacing.xxl),
                   Semantics(
                     label: CloudStorageSemantics.importFolder,
                     button: true,
-                    child: ListTile(
-                      key: CloudStorageKeys.importFolder,
-                      leading: const Icon(Icons.drive_folder_upload_outlined),
-                      title: const Text('Import an existing folder'),
-                      subtitle: const Text(
-                        'Select an external iCloud Drive folder to copy its '
-                        'supported PDFs into DocScanly.',
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        key: CloudStorageKeys.importFolder,
+                        leading: const Icon(Icons.drive_folder_upload_outlined),
+                        title: const Text('Import an existing folder'),
+                        subtitle: const Text(
+                          'Select an external iCloud Drive folder to copy its '
+                          'supported PDFs into DocScanly.',
+                        ),
+                        onTap: () => onImportFolder!(),
                       ),
-                      onTap: () => onImportFolder!(),
                     ),
                   ),
                 ],
@@ -124,6 +135,7 @@ class _StatusCard extends StatelessWidget {
     child: ExcludeSemantics(
       child: Card(
         key: CloudStorageKeys.status,
+        margin: EdgeInsets.zero,
         child: ListTile(
           leading: Icon(icon),
           title: Text(title),
@@ -156,7 +168,7 @@ class _LocalFallback extends StatelessWidget {
               'documents there automatically.',
           semanticsLabel: '${CloudStorageSemantics.storedOnDevice}. $reason',
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: context.tokens.spacing.m),
         Semantics(
           label: CloudStorageSemantics.moveNow,
           button: true,
@@ -181,34 +193,41 @@ class _Unavailable extends StatelessWidget {
   final CloudStorageAction onRetry;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: CloudStorageSemantics.unavailable,
-    child: Card(
-      key: CloudStorageKeys.unavailable,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            const Icon(Icons.cloud_off_outlined, size: 40),
-            const SizedBox(height: 8),
-            const Text(
-              'Your DocScanly iCloud library is unavailable. DocScanly will not '
-              'switch to local storage or create a second library.',
-            ),
-            Semantics(
-              label: CloudStorageSemantics.retryConnection,
-              button: true,
-              child: FilledButton.tonal(
-                key: CloudStorageKeys.retry,
-                onPressed: onRetry,
-                child: const Text('Retry'),
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Semantics(
+      label: CloudStorageSemantics.unavailable,
+      child: Card(
+        key: CloudStorageKeys.unavailable,
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: EdgeInsets.all(tokens.spacing.l),
+          child: Column(
+            children: [
+              Icon(Icons.cloud_off_outlined, size: 40, color: tokens.slate),
+              SizedBox(height: tokens.spacing.s),
+              Text(
+                'Your DocScanly iCloud library is unavailable. DocScanly will not '
+                'switch to local storage or create a second library.',
+                style: AppTypography.body(context),
+                textAlign: TextAlign.center,
               ),
-            ),
-          ],
+              SizedBox(height: tokens.spacing.m),
+              Semantics(
+                label: CloudStorageSemantics.retryConnection,
+                button: true,
+                child: FilledButton.tonal(
+                  key: CloudStorageKeys.retry,
+                  onPressed: onRetry,
+                  child: const Text('Try again'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Failure extends StatelessWidget {
@@ -218,20 +237,24 @@ class _Failure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(context.tokens.spacing.l),
       child: Column(
         children: [
-          const Text(
+          Text(
             'DocScanly could not check iCloud. Your documents are safe.',
+            style: AppTypography.body(context),
+            textAlign: TextAlign.center,
           ),
+          SizedBox(height: context.tokens.spacing.m),
           Semantics(
             label: CloudStorageSemantics.retryConnection,
             button: true,
             child: FilledButton.tonal(
               key: CloudStorageKeys.retry,
               onPressed: onRetry,
-              child: const Text('Retry'),
+              child: const Text('Try again'),
             ),
           ),
         ],

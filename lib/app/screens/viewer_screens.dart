@@ -22,6 +22,7 @@ import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/document_file_resolver.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/document_detail_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/document_detail_screen.dart';
 import 'package:doc_scanly/features/document_sharing/presentation/cubit/share_cubit.dart';
@@ -35,9 +36,9 @@ import 'package:doc_scanly/features/document_viewer/presentation/viewer_keys.dar
 import 'package:doc_scanly/features/pdf_editing/domain/pdf_edit_rules.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_cubit.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/screens/pdf_edit_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 /// The viewer and the route that stands in for a document's editing tools.
@@ -162,7 +163,15 @@ ViewerScreens buildViewerScreens({
                 child: PdfViewer.file(
                   filePath,
                   passwordProvider: () => password,
+                  // The renderer paints each page on its own white face; only
+                  // the canvas and the page edge follow the theme: paper
+                  // behind, a hairline instead of a blurred drop shadow.
                   params: PdfViewerParams(
+                    backgroundColor: context.tokens.paper,
+                    pageDropShadow: BoxShadow(
+                      color: context.tokens.hairline,
+                      spreadRadius: 1,
+                    ),
                     onPageChanged: (page) => onPageChanged(page ?? 1),
                   ),
                 ),
@@ -359,12 +368,14 @@ Future<void> openEditor(
               // The real thumbnail is a rendered PDF page. Supplied here rather
               // than by the screen, because rendering is plugin-backed and a
               // screen that built its own could be neither previewed nor tested.
+              // Until the page renders, the placeholder is the mist underlay
+              // a blank paper sheet uses; the page itself renders unchanged.
               thumbnailBuilder: (context, index) => path == null
-                  ? const ColoredBox(color: Color(0xFFE0E0E0))
+                  ? ColoredBox(color: context.tokens.mist)
                   : PdfDocumentViewBuilder.file(
                       path,
                       builder: (context, document) => document == null
-                          ? const ColoredBox(color: Color(0xFFE0E0E0))
+                          ? ColoredBox(color: context.tokens.mist)
                           : PdfPageView(
                               document: document,
                               pageNumber: index + 1,

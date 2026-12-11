@@ -6,6 +6,7 @@ import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_scanning/application/usecases/scanning_usecases.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/scanner_repository.dart';
@@ -15,9 +16,9 @@ import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_cu
 import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/screens/page_review_screen.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/screens/scan_capture_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A correction job that reports the destination without writing.
 String passthroughJob(PageCorrectionRequest request) => request.destinationPath;
@@ -113,7 +114,11 @@ void main() {
         home: child,
       );
 
-  Widget captureScreen({ScanCaptureCubit? cubit}) => host(
+  Widget captureScreen({
+    ScanCaptureCubit? cubit,
+    Brightness brightness = Brightness.light,
+  }) => host(
+    brightness: brightness,
     BlocProvider.value(
       value: cubit ?? captureCubit(),
       child: ScanCaptureScreen(
@@ -448,6 +453,49 @@ void main() {
         );
       }
     });
+
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'the shutter is the only accent control (${brightness.name})',
+        (tester) async {
+          await tester.pumpWidget(captureScreen(brightness: brightness));
+          await tester.pumpAndSettle();
+          // With batch mode on, so the toggle's active state is checked too.
+          await tester.tap(find.byKey(ScanKeys.batchModeToggle));
+          await tester.pumpAndSettle();
+
+          final screen = find.byKey(ScanKeys.cameraScreen);
+          final accent = tester.element(screen).tokens.accent;
+          final accentFills = find.descendant(
+            of: screen,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Material && widget.color == accent,
+            ),
+          );
+          expect(accentFills, findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byKey(ScanKeys.shutterButton),
+              matching: accentFills,
+            ),
+            findsOneWidget,
+          );
+
+          final accentIcons = find
+              .descendant(of: screen, matching: find.byType(Icon))
+              .evaluate()
+              // An explicit colour overrides the inherited one, so both forms
+              // are checked.
+              .where(
+                (element) =>
+                    ((element.widget as Icon).color ??
+                        IconTheme.of(element).color) ==
+                    accent,
+              );
+          expect(accentIcons, isEmpty);
+        },
+      );
+    }
   });
 
   group('PageReviewScreen', () {

@@ -56,23 +56,18 @@ class CompressionDraft with _$CompressionDraft {
   );
 
   /// Stable source document identity.
-  @override
   final String sourceDocumentId;
 
   /// Positive verified source page count.
-  @override
   final int pageCount;
 
   /// Exact non-negative source byte count.
-  @override
   final int originalBytes;
 
   /// Document quality and explicit zero-based page exceptions.
-  @override
   final PageQualityPlan qualityPlan;
 
   /// Pending explicit copy-or-overwrite choice.
-  @override
   final CompressionDestination? destination;
 
   /// Converts this draft to generated JSON.
@@ -128,19 +123,15 @@ class CompressionCommitResult with _$CompressionCommitResult {
       _$CompressionCommitResultFromJson(json);
 
   /// Result document identity: source for overwrite, new id for copy.
-  @override
   final String documentId;
 
   /// Explicit destination chosen by the user.
-  @override
   final CompressionDestination destination;
 
   /// Exact source bytes before compression.
-  @override
   final int originalBytes;
 
   /// Exact committed result bytes.
-  @override
   final int resultBytes;
 
   /// Converts this result to generated JSON.

@@ -20,9 +20,9 @@ import 'package:doc_scanly/features/image_enhancement/presentation/cubit/enhance
 import 'package:doc_scanly/features/image_enhancement/presentation/cubit/enhancement_state.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/screens/enhancement_screen.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/widgets/enhancement_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// An enhancement job that touches no pixels.
 String previewEnhancementJob(EnhancementRequest request) =>
@@ -176,6 +176,25 @@ Widget enhanceTabletLight() => _screen(_base());
   theme: appPreviewTheme,
 )
 Widget enhanceTabletDark() => _screen(_base());
+
+/// The failure view in dark mode.
+@Preview(
+  name: 'Enhance — error, dark',
+  group: 'Enhancement',
+  brightness: Brightness.dark,
+  theme: appPreviewTheme,
+)
+Widget enhanceErrorDark() => enhanceError();
+
+/// The controls at double text scale, where the slider labels must wrap
+/// rather than collide with their values.
+@Preview(
+  name: 'Enhance — large text',
+  group: 'Enhancement',
+  textScaleFactor: 2,
+  theme: appPreviewTheme,
+)
+Widget enhanceLargeText() => _screen(_base());
 
 // ---------------------------------------------------------------------------
 // Filter chip

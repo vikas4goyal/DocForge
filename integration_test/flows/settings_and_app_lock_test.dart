@@ -11,11 +11,13 @@
 library;
 
 import 'package:doc_scanly/core/storage/storage_keys.dart';
+import 'package:doc_scanly/core/theme/app_palette.dart';
 import 'package:doc_scanly/features/app_settings/domain/app_settings.dart';
 import 'package:doc_scanly/features/app_settings/presentation/settings_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:doc_scanly/features/app_shell/presentation/shell_keys.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/app_boot.dart';
 import '../support/robots/app_robots.dart';
@@ -107,6 +109,31 @@ void main() {
       )).valueOrNull,
       NamingPattern.sequential.id,
     );
+  });
+
+  testWidgets('switching to dark repaints the shell on the dark tokens', (
+    tester,
+  ) async {
+    await bootDocScanly(tester);
+    await DashboardRobot(tester).waitUntilLoaded();
+    final shell = TabShellRobot(tester);
+    await shell.openSettings();
+    final settings = SettingsRobot(tester);
+    await settings.waitUntilVisible();
+
+    // The shell's surface is read from what is on screen, so the assertion is
+    // about the theme the user sees rather than the mode that was recorded.
+    Color shellSurface() => Theme.of(
+      tester.element(find.byKey(ShellKeys.tabScaffold)),
+    ).scaffoldBackgroundColor;
+
+    await settings.choose(SettingsKeys.theme, 'dark');
+    await tester.pumpAndSettle();
+    expect(shellSurface(), AppPalette.dark.paper);
+
+    await settings.choose(SettingsKeys.theme, 'light');
+    await tester.pumpAndSettle();
+    expect(shellSurface(), AppPalette.light.paper);
   });
 
   testWidgets('a successful unlock reaches the library', (tester) async {

@@ -5,9 +5,9 @@ import 'package:doc_scanly/features/onboarding/infrastructure/repositories/onboa
 import 'package:doc_scanly/features/onboarding/presentation/cubit/onboarding_cubit.dart';
 import 'package:doc_scanly/features/onboarding/presentation/onboarding_keys.dart';
 import 'package:doc_scanly/features/onboarding/presentation/screens/onboarding_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Pumps the onboarding flow with fake collaborators.
 Future<InMemoryPreferenceStore> pumpOnboarding(

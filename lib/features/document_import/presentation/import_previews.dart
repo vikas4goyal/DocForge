@@ -23,9 +23,9 @@ import 'package:doc_scanly/features/document_import/presentation/cubit/import_cu
 import 'package:doc_scanly/features/document_import/presentation/cubit/import_state.dart';
 import 'package:doc_scanly/features/document_import/presentation/screens/import_options_sheet.dart';
 import 'package:doc_scanly/features/document_import/presentation/widgets/import_widgets.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A writer no preview reaches.
 class _PreviewWriter implements DocumentWriter {

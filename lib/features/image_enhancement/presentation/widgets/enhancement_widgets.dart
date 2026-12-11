@@ -4,9 +4,11 @@ library;
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/models/page.dart';
+import 'package:doc_scanly/core/theme/app_tokens.dart';
+import 'package:doc_scanly/core/theme/app_typography.dart';
 import 'package:doc_scanly/features/image_enhancement/domain/enhancement_rules.dart';
 import 'package:doc_scanly/features/image_enhancement/presentation/enhance_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A selectable enhancement filter.
 ///
@@ -97,8 +99,6 @@ class AdjustmentSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Semantics(
       slider: true,
       enabled: enabled,
@@ -111,8 +111,11 @@ class AdjustmentSlider extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(label, style: theme.textTheme.labelLarge),
-                Text(_displayValue, style: theme.textTheme.labelMedium),
+                Flexible(
+                  child: Text(label, style: AppTypography.itemTitle(context)),
+                ),
+                SizedBox(width: context.tokens.spacing.s),
+                Text(_displayValue, style: AppTypography.supporting(context)),
               ],
             ),
             // Deliberately unkeyed. The key belongs to this widget, which is
@@ -177,7 +180,7 @@ class _EnhancementPreviewState extends State<EnhancementPreview> {
             child: ColoredBox(
               // A fixed neutral grey in both themes, so the same enhancement
               // is judged against the same surround whichever theme is active.
-              color: const Color(0xFF757575),
+              color: _neutralSurround(context.tokens),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -196,11 +199,11 @@ class _EnhancementPreviewState extends State<EnhancementPreview> {
                   // Keep the previous preview visible while its replacement
                   // renders so slider changes never make the image blink.
                   if (widget.isRendering)
-                    const Align(
+                    Align(
                       alignment: Alignment.topRight,
                       child: Padding(
-                        padding: EdgeInsets.all(12),
-                        child: SizedBox(
+                        padding: EdgeInsets.all(context.tokens.spacing.m),
+                        child: const SizedBox(
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
@@ -234,12 +237,30 @@ class _EnhancementPreviewState extends State<EnhancementPreview> {
   }
 }
 
+/// The mid grey the page preview sits on, identical in every theme.
+///
+/// The palette has no neutral-grey role, so it is mixed from the two colours
+/// that never change with the theme: the page white and the camera scrim at
+/// full opacity. 54% of the way to black gives #757575, within a step of the
+/// 18%-reflectance mid grey a photo is conventionally judged against: neither
+/// so dark that every result looks brighter than it is, nor so light that it
+/// does the opposite.
+Color _neutralSurround(AppTokens tokens) => Color.lerp(
+  tokens.pageWhite,
+  tokens.cameraScrim.withValues(alpha: 1),
+  0.54,
+)!;
+
 /// Stands in for a page image that cannot be displayed.
 class _PreviewPlaceholder extends StatelessWidget {
   const _PreviewPlaceholder();
 
   @override
-  Widget build(BuildContext context) => const Center(
-    child: Icon(Icons.image_outlined, size: 48, color: Colors.white70),
+  Widget build(BuildContext context) => Center(
+    child: Icon(
+      Icons.image_outlined,
+      size: 48,
+      color: context.tokens.cameraOnScrim.withValues(alpha: 0.7),
+    ),
   );
 }

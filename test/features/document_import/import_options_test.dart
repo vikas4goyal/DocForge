@@ -22,9 +22,9 @@ import 'package:doc_scanly/features/document_import/presentation/cubit/import_cu
 import 'package:doc_scanly/features/document_import/presentation/cubit/import_state.dart';
 import 'package:doc_scanly/features/document_import/presentation/import_keys.dart';
 import 'package:doc_scanly/features/document_import/presentation/screens/import_options_sheet.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A Cubit frozen at a chosen state that records what was asked of it.
 ///

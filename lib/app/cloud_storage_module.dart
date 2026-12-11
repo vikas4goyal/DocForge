@@ -24,9 +24,9 @@ import 'package:doc_scanly/features/cloud_storage/presentation/cubit/cloud_migra
 import 'package:doc_scanly/features/cloud_storage/presentation/cubit/storage_location_cubit.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/screens/cloud_migration_gate_screen.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/screens/storage_location_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// iOS cloud-storage dependencies and the startup decision they produced.
 class CloudStorageModule {
@@ -240,6 +240,8 @@ class _CloudMigrationGateAppState extends State<CloudMigrationGateApp> {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
+        highContrastTheme: AppTheme.highContrastLight,
+        highContrastDarkTheme: AppTheme.highContrastDark,
         home: BlocProvider.value(
           value: _cubit,
           child: CloudMigrationGateScreen(
@@ -342,6 +344,8 @@ class _CloudLibraryUnavailableAppState
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
+        highContrastTheme: AppTheme.highContrastLight,
+        highContrastDarkTheme: AppTheme.highContrastDark,
         home: Builder(
           builder: (context) => Scaffold(
             appBar: AppBar(title: const Text('DocScanly')),

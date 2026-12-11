@@ -84,9 +84,9 @@ import 'package:doc_scanly/features/onboarding/infrastructure/repositories/onboa
 import 'package:doc_scanly/features/pdf_editing/domain/repositories/pdf_editor_repository.dart';
 import 'package:doc_scanly/features/pdf_editing/infrastructure/repositories/pdf_manipulator_editor.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/screens/save_pdf_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:isar_community/isar.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
 

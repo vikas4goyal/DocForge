@@ -17,9 +17,9 @@ import 'package:doc_scanly/features/document_creation/presentation/screens/page_
 import 'package:doc_scanly/features/document_creation/presentation/screens/save_name_dialog.dart';
 import 'package:doc_scanly/features/document_creation/presentation/widgets/add_page_sheet.dart';
 import 'package:doc_scanly/features/document_creation/presentation/widgets/page_row.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A page with nothing applied.
 PageDraft _page(int index) => PageDraft(
@@ -231,6 +231,25 @@ Widget addPageLongContent() => MediaQuery.withClampedTextScaling(
   child: Scaffold(body: AddPageSheet(onChosen: (_) {})),
 );
 
+/// A row on a phone, dark: the paper sheet keeps its white face.
+@Preview(
+  name: 'Row — phone, dark',
+  group: 'Creation',
+  size: PreviewSize.phone,
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget rowPhoneDark() => _row(_editedPage(0));
+
+/// A row on a tablet, light.
+@Preview(
+  name: 'Row — tablet, light',
+  group: 'Creation',
+  size: PreviewSize.tablet,
+  theme: appPreviewTheme,
+)
+Widget rowTabletLight() => _row(_editedPage(0));
+
 // ---------------------------------------------------------------------------
 // Save dialog
 // ---------------------------------------------------------------------------
@@ -304,3 +323,27 @@ Widget saveLongContent() => _saveDialog(
         'period ending 30 September',
   ),
 );
+
+/// The dialog on a phone, dark, with password protection on.
+@Preview(
+  name: 'Save — phone, dark',
+  group: 'Creation',
+  size: PreviewSize.phone,
+  theme: appPreviewTheme,
+  brightness: Brightness.dark,
+)
+Widget savePhoneDark() => _saveDialog(
+  const SaveDocumentState.initial(
+    name: 'Invoice',
+  ).copyWith(passwordEnabled: true, passwordReady: true),
+);
+
+/// The dialog on a tablet, light.
+@Preview(
+  name: 'Save — tablet, light',
+  group: 'Creation',
+  size: PreviewSize.tablet,
+  theme: appPreviewTheme,
+)
+Widget saveTabletLight() =>
+    _saveDialog(const SaveDocumentState.initial(name: 'Scan 2026-07-28'));

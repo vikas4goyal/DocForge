@@ -50,15 +50,17 @@ The subject is a personal document scanner and library. Its audience is people f
   - The accent pair is raised too, not only `slate`: light `accent #26338A` on `onAccent #FFFFFF`, and dark `accent #D3D8FF` on `onAccent #0A0F33`. Both are above 7:1, up from about 6.9:1 for the default light pair. The default-theme values are unchanged.
 - The values in `app_palette.dart` are the *only* colour literals in `lib/` (apart from preview fixtures).
 
-**Type.** The platform default family (Roboto / SF Pro) uses the Material 3 2021 scale, re-mapped to five product roles in `AppTypography`:
+**Type.** The platform default family (Roboto / SF Pro), with five product roles in `AppTypography` set one step above the Material 3 2021 defaults. After the first on-device review the default 14/12 read too small on a phone over large thumbnails, so the roles were raised:
 
 | Product role | Material style | Size | Weight | Notes |
 | --- | --- | --- | --- | --- |
-| `screenTitle` | `headlineSmall` | 24 | 600 | |
-| `sectionTitle` | `titleMedium` | 16 | 600 | Sentence case, no all-caps labels |
-| `itemTitle` | `titleSmall` | 14 | 500 | |
-| `body` | `bodyMedium` | 14 | — | Line height 1.45 |
-| `supporting` | `bodySmall` | 12 | — | Uses `slate` |
+| `screenTitle` | `headlineSmall` | 28 | 600 | |
+| `sectionTitle` | `titleMedium` | 18 | 600 | Sentence case, no all-caps labels |
+| `itemTitle` | `titleSmall` | 16 | 500 | |
+| `body` | `bodyMedium` | 16 | — | Line height 1.45 |
+| `supporting` | `bodySmall` | 14 | — | Uses `slate`; never below 14 because it is the lower-contrast colour |
+
+List rows take `bodyLarge` (16) for the title and `bodySmall` (14, slate) for the subtitle.
 
 Hierarchy comes from weight and colour, not from extra decoration.
 

@@ -24,8 +24,8 @@ import 'package:doc_scanly/features/pdf_generation/domain/pdf_composition.dart';
 import 'package:doc_scanly/features/pdf_generation/domain/repositories/pdf_repository.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/cubit/save_pdf_cubit.dart';
 import 'package:doc_scanly/features/pdf_generation/presentation/screens/save_pdf_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// App-private lookup from opaque route handles to creation-session snapshots.
 class SavePdfSessionRegistry {
@@ -247,7 +247,7 @@ class _SavePdfRouteScreenState extends State<SavePdfRouteScreen> {
     if (cubit == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Save PDF')),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AppLoadingIndicator(),
       );
     }
     return SavePdfScreen(
