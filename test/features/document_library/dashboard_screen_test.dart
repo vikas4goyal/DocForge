@@ -270,6 +270,7 @@ void main() {
       tester,
     ) async {
       await openRename(tester);
+      expect(find.widgetWithText(TextFormField, 'Name'), findsOneWidget);
 
       await tester.enterText(field, 'Clients');
       await tester.tap(find.byKey(DashboardKeys.renameFolderConfirm));

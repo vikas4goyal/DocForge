@@ -322,6 +322,46 @@ void main() {
     expect(repairs, 1);
   });
 
+  test('a rename the index cannot follow fails and repairs', () async {
+    given('Tax/Receipt.pdf');
+    documents.failure = const Failure.storage();
+    var repairs = 0;
+
+    final result = await RenameLibraryFolder(
+      store,
+      folders,
+      documents,
+      repairIndex: () async => repairs++,
+    )(const ['Tax'], 'Taxes');
+
+    expect(result.failureOrNull, isA<StorageFailure>());
+    expect(repairs, 1);
+    expect(store.files.keys, contains('Taxes/Receipt.pdf'));
+  });
+
+  test('a rename carries archived documents and nested folders', () async {
+    final createFolder = create();
+    await createFolder('Tax');
+    await createFolder('2026', parent: const ['Tax']);
+    final archived = given('Tax/2026/Old.pdf');
+    documents.documents[archived.id] = archived.copyWith(
+      isArchived: true,
+      cloudRelativePath: 'Tax/2026/Old.pdf',
+    );
+    final result = await rename()(const ['Tax'], 'Taxes');
+
+    expect(result.isSuccess, isTrue);
+    final moved = documents.documents[archived.id]!;
+    expect(moved.relativePath, 'Taxes/2026/Old.pdf');
+    expect(moved.cloudRelativePath, 'Taxes/2026/Old.pdf');
+    expect(
+      folders.folders.values.map(
+        (folder) => (folder.name, folder.relativePath),
+      ),
+      unorderedEquals([('Taxes', 'Taxes'), ('2026', 'Taxes/2026')]),
+    );
+  });
+
   test('a refused rename does not repair anything', () async {
     var repairs = 0;
 

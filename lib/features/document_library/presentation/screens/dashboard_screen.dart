@@ -853,6 +853,7 @@ class _Body extends StatelessWidget {
           key: DashboardKeys.renameFolderField,
           autofocus: true,
           initialValue: name,
+          decoration: const InputDecoration(labelText: 'Name'),
           onChanged: (value) => newName = value,
           onFieldSubmitted: (_) => Navigator.pop(context, true),
         ),
@@ -990,8 +991,9 @@ class _Body extends StatelessWidget {
     messenger.showSnackBar(
       SnackBar(
         content: const Text('Moved to Trash'),
-        // A snackbar with an action stays until dismissed unless told otherwise.
-        persist: false,
+        // Leaves by itself, except for a screen-reader user, who needs longer
+        // than its few seconds to reach Undo.
+        persist: MediaQuery.accessibleNavigationOf(messenger.context),
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () => cubit.undoTrash(entry.id),

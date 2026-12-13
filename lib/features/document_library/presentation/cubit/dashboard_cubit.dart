@@ -278,17 +278,22 @@ class DashboardCubit extends Cubit<DashboardState> {
   /// documents and so keeps no selection, and Try again would then have
   /// nothing to retry.
   ///
-  /// Nothing is restored when the user left the folder or cancelled the
-  /// selection while the reload ran: those documents may not even be visible
+  /// Nothing is restored when the user left the folder, searched or cancelled
+  /// the selection while the reload ran: those documents may not even be visible
   /// any more, and a later bulk action must never act on hidden documents.
   Future<void> _refreshKeepingOutcome() async {
     final outcome = state.bulkOutcome;
     final status = state.bulkStatus;
     final path = state.path;
+    final query = state.query;
     final resets = _selectionResets;
     await load();
     if (isClosed || outcome == null) return;
-    if (resets != _selectionResets || !_samePath(path, state.path)) return;
+    if (resets != _selectionResets ||
+        query != state.query ||
+        !_samePath(path, state.path)) {
+      return;
+    }
     final failedIds = [for (final item in outcome.failed) item.documentId];
     emit(
       state.copyWith(
