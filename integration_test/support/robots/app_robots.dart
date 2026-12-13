@@ -117,6 +117,32 @@ class DashboardRobot extends Robot {
   @override
   Key get screenKey => DashboardKeys.screen;
 
+  /// Taps [key], scrolling the dashboard to it first when it is in the list.
+  ///
+  /// How much of the library fits above the tab bar depends on the device, so
+  /// a tile that is on screen on a tall phone is half hidden on a smaller one.
+  @override
+  Future<void> tap(Key key, {Duration timeout = defaultTimeout}) async {
+    await _reveal(key, timeout: timeout);
+    await super.tap(key, timeout: timeout);
+  }
+
+  /// Waits for [key], then scrolls the dashboard until it can be touched.
+  ///
+  /// Controls outside the scrolling list — the app bar, dialogs, menus — are
+  /// left where they are.
+  Future<void> _reveal(Key key, {Duration timeout = defaultTimeout}) async {
+    await waitFor(key, timeout: timeout);
+    final inList = find.descendant(
+      of: find.byKey(DashboardKeys.scrollView),
+      matching: find.byKey(key),
+    );
+    if (inList.evaluate().isEmpty) return;
+    // Centred, so neither the tab bar nor the pinned toolbar covers it.
+    await Scrollable.ensureVisible(tester.element(inList), alignment: 0.5);
+    await tester.pump();
+  }
+
   /// Waits until the dashboard has finished its initial load.
   ///
   /// Waits for the content list *or* the empty state, because an empty library
@@ -159,6 +185,7 @@ class DashboardRobot extends Robot {
   Future<void> selectDocument(String documentId) =>
       step('selecting document $documentId', () async {
         await waitUntilVisible();
+        await _reveal(DashboardKeys.documentTile(documentId));
         await tester.longPress(
           find.byKey(DashboardKeys.documentTile(documentId)),
         );

@@ -165,8 +165,13 @@ class DashboardScreen extends StatelessWidget {
                     child: _SearchField(state: state, cubit: cubit),
                   ),
                   if (state.selectionMode)
-                    SliverToBoxAdapter(
-                      child: _SelectionToolbar(state: state, cubit: cubit),
+                    // Pinned: selection usually starts on a document further
+                    // down, where an unpinned toolbar is out of sight.
+                    PinnedHeaderSliver(
+                      child: ColoredBox(
+                        color: context.tokens.paper,
+                        child: _SelectionToolbar(state: state, cubit: cubit),
+                      ),
                     ),
                   if (!state.isSearching && !state.isAtRoot)
                     SliverToBoxAdapter(

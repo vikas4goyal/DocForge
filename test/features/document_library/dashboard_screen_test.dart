@@ -17,6 +17,7 @@ import 'package:doc_scanly/features/document_library/application/usecases/trash_
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_dashboard_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/dashboard_screen.dart';
+import 'package:doc_scanly/features/document_library/presentation/widgets/dashboard_grid_tile.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -186,6 +187,31 @@ void main() {
 
       expect(order, ['reconcile', 'loaded']);
     });
+  });
+
+  testWidgets('selection actions stay on screen in a scrolled library', (
+    tester,
+  ) async {
+    for (var index = 10; index < 40; index++) {
+      given('Document $index.pdf');
+    }
+    await pumpDashboard(tester);
+    final toolbar = find.byKey(DashboardKeys.selectionToolbar).hitTestable();
+    final list = find.byKey(DashboardKeys.scrollView);
+
+    await tester.drag(list, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.longPress(
+      find.byType(DashboardDocumentGridTile).hitTestable().first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(toolbar, findsOneWidget);
+
+    await tester.drag(list, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(toolbar, findsOneWidget);
   });
 
   group('folder rename', () {
