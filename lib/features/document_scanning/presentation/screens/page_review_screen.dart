@@ -263,6 +263,8 @@ class _PageRow extends StatelessWidget {
       ..showSnackBar(
         SnackBar(
           content: Text('Page ${index + 1} deleted'),
+          // A snackbar with an action stays until dismissed unless told otherwise.
+          persist: false,
           action: SnackBarAction(
             label: ScanSemantics.undoDelete,
             onPressed: cubit.undoDelete,

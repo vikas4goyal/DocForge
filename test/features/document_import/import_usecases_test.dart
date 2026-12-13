@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/contracts.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
+import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
@@ -199,13 +200,16 @@ void main() {
       FakePdfInspector? inspector,
       _Writer? writer,
       Clock? clock,
+      InMemoryPublicFileStore? store,
+      FolderIdResolver? resolveFolderId,
     }) => ImportPdf(
       inspector ?? FakePdfInspector(pageCount: 7),
       writer ?? _Writer(),
       (id) => '${temporary.path}/documents/${id.value}.pdf',
-      InMemoryPublicFileStore(),
+      store ?? InMemoryPublicFileStore(),
       clock ?? FixedClock(DateTime.utc(2026, 3, 14, 9)),
       SequentialIdGenerator(),
+      resolveFolderId: resolveFolderId,
     );
 
     test('copies the file and records the page count and size', () async {
@@ -226,6 +230,17 @@ void main() {
       // rather than a device one.
       expect(document.relativePath, 'Invoice.pdf');
       expect(writer.saved, hasLength(1));
+    });
+
+    test('files the document in the folder it is imported into', () async {
+      final result = await build(
+        store: InMemoryPublicFileStore()..folderPaths.add('Work/2026'),
+        resolveFolderId: (folders) async => FolderId(folders.join('/')),
+      )(writeSource('Invoice.pdf'), folders: ['Work', '2026']);
+
+      final document = (result as Success<Document>).value;
+      expect(document.relativePath, 'Work/2026/Invoice.pdf');
+      expect(document.folderId, const FolderId('Work/2026'));
     });
 
     test('leaves the source file where it was', () async {

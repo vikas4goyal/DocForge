@@ -137,6 +137,19 @@ class StorageLocationRoute {
   String get location => AppRoutes.storageLocation;
 }
 
+/// Typed creation destination carrying the folder the document is saved into.
+class CreateDocumentRoute {
+  /// Creates the destination value for [folders], relative to the library root.
+  CreateDocumentRoute({required List<String> folders})
+    : folders = List<String>.unmodifiable(folders);
+
+  /// The library folder that was open when creation started; empty at the root.
+  final List<String> folders;
+
+  /// Stable route location.
+  String get location => AppRoutes.scan;
+}
+
 /// Typed Save PDF destination carrying an app-private creation session handle.
 class SavePdfRoute {
   /// Creates the destination value.

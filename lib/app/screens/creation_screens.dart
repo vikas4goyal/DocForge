@@ -10,9 +10,12 @@ import 'package:go_router/go_router.dart';
 ///
 /// Cancellation returns Home; a successful save opens the new document in the
 /// Viewer, which owns the app's reading journey.
-ScreenBuilder buildCreationScreen({required CreationModule creationFlow}) =>
-    (context) => CreationFlow(
+CreateDocumentScreenBuilder buildCreationScreen({
+  required CreationModule creationFlow,
+}) =>
+    (context, folders) => CreationFlow(
       module: creationFlow,
+      folders: folders,
       onExit: () => context.go(AppRoutes.home),
       onSaved: (document) =>
           context.pushReplacement(AppRoutes.documentView(document.id)),

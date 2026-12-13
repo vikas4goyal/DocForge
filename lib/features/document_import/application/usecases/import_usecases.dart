@@ -223,8 +223,9 @@ class ImportPdf {
     this._destination,
     this._store,
     this._clock,
-    this._ids,
-  );
+    this._ids, {
+    this.resolveFolderId,
+  });
 
   final ImportedPdfInspector _inspector;
   final DocumentWriter _writer;
@@ -233,7 +234,10 @@ class ImportPdf {
   final Clock _clock;
   final IdGenerator _ids;
 
-  /// Imports the PDF at [sourcePath].
+  /// Finds the folder record an imported document belongs to.
+  final FolderIdResolver? resolveFolderId;
+
+  /// Imports the PDF at [sourcePath] into [folders], relative to the root.
   ///
   /// [password] is supplied on a second attempt, after the first reported that
   /// the file is protected.
@@ -303,6 +307,7 @@ class ImportPdf {
       return Result<Document>.failure(failure);
     }
 
+    final folderId = await resolveFolderId?.call(folders);
     final now = _clock.now();
     final document = Document(
       id: id,
@@ -315,6 +320,7 @@ class ImportPdf {
       // the record is what was actually written.
       sizeInBytes: sizeInBytes,
       libraryPath: libraryPath.valueOrNull!,
+      folderId: folderId,
       isProtected: password != null,
     );
 
@@ -395,11 +401,14 @@ class ImportFiles {
   /// images that remain are gathered into a single bundle for review. That
   /// split is what makes a mixed selection behave the way each half of the spec
   /// describes, rather than forcing one rule onto both.
+  ///
+  /// PDFs are written into [folders], relative to the library root.
   Stream<ImportEvent> call(
     List<String> paths, {
     required ImportSource source,
     CancellationToken? token,
     String? password,
+    List<String> folders = const [],
   }) async* {
     final candidates = ImportRules.classify(paths);
 
@@ -423,7 +432,7 @@ class ImportFiles {
         return;
       }
 
-      final result = await _pdf(path, password: password);
+      final result = await _pdf(path, password: password, folders: folders);
 
       switch (result) {
         case Success(:final value):

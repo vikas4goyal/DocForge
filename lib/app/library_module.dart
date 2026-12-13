@@ -11,6 +11,7 @@ library;
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/contracts.dart';
+import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/document_file_resolver.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
@@ -176,6 +177,13 @@ class LibraryModule {
 
   /// The folder index, exposed to the iOS-only cloud reconciler.
   final FolderRepository folders;
+
+  /// Finds the record of the library folder at [path]; see [FolderIdResolver].
+  Future<FolderId?> folderIdAt(List<String> path) async {
+    if (path.isEmpty) return null;
+    final found = await folders.findByRelativePath(path.join('/'));
+    return found.valueOrNull?.id;
+  }
 
   /// Page rows removed when cloud reconciliation observes external deletion.
   final PageRepository pages;

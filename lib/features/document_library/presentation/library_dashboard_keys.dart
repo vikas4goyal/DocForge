@@ -127,6 +127,15 @@ abstract final class DashboardKeys {
   /// Rename action in an open folder menu.
   static const folderRename = Key('dashboard_folder_rename');
 
+  /// The rename dialog.
+  static const renameFolderDialog = Key('dashboard_rename_folder_dialog');
+
+  /// The renamed folder's new name.
+  static const renameFolderField = Key('dashboard_rename_folder_field');
+
+  /// Confirms renaming the folder.
+  static const renameFolderConfirm = Key('dashboard_rename_folder_confirm');
+
   /// Move-into-another-folder action in an open folder menu.
   static const folderMove = Key('dashboard_folder_move');
 

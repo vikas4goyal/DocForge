@@ -487,6 +487,7 @@ Future<Widget> buildDocScanly({
     gallery: gallery,
     files: files,
     shared: sharedContent,
+    resolveFolderId: library.folderIdAt,
   );
 
   // The creation flow: one page table, and the loop that fills it.
@@ -511,6 +512,7 @@ Future<Widget> buildDocScanly({
     suggestName: () =>
         creation.generateName(settingsModel.current.namingPattern),
     store: store,
+    resolveFolderId: library.folderIdAt,
     desiredCameraResolution: () => settingsModel.current.cameraResolution,
     openSavePdf: (context, session) {
       final handle = savePdfSessions.register(session);

@@ -91,6 +91,7 @@ ImportModule buildImportModule({
   GalleryPicker gallery = const SystemGalleryPicker(),
   FileBrowser files = const SystemFileBrowser(),
   SharedContentSource? shared,
+  FolderIdResolver? resolveFolderId,
 }) {
   Directory staging() {
     final directory = Directory(
@@ -117,6 +118,7 @@ ImportModule buildImportModule({
         store,
         clock,
         ids,
+        resolveFolderId: resolveFolderId,
       ),
     ),
     takePending: TakePendingSharedContent(source),

@@ -214,6 +214,8 @@ class _PageList extends StatelessWidget {
       ..showSnackBar(
         SnackBar(
           content: Text('Page $pageNumber deleted'),
+          // A snackbar with an action stays until dismissed unless told otherwise.
+          persist: false,
           action: SnackBarAction(
             label: CreationSemantics.undoDelete,
             onPressed: cubit.undoDelete,

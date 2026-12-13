@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'package:doc_scanly/app/scanning_module.dart';
+import 'package:doc_scanly/core/contracts/contracts.dart';
 import 'package:doc_scanly/core/contracts/models/camera_resolution.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
@@ -79,6 +80,7 @@ class CreationModule {
     required this.save,
     required this.suggestName,
     required this.store,
+    required this.resolveFolderId,
     required this.desiredCameraResolution,
     this.openSavePdf,
   });
@@ -110,6 +112,9 @@ class CreationModule {
   /// The library folder, so a duplicate name can be spotted before writing.
   final PublicFileStore store;
 
+  /// Finds the folder record a document saved into a folder belongs to.
+  final FolderIdResolver resolveFolderId;
+
   /// Reads the current camera preference before each capture.
   final DesiredCameraResolution Function() desiredCameraResolution;
 
@@ -136,7 +141,6 @@ class CreationFlow extends StatefulWidget {
     super.key,
     this.initialPages = const [],
     this.folders = const [],
-    this.folderId,
   });
 
   /// The creation object graph.
@@ -153,9 +157,6 @@ class CreationFlow extends StatefulWidget {
 
   /// The folder the document is written into, relative to the library root.
   final List<String> folders;
-
-  /// The folder record the document belongs to, when it is in one.
-  final FolderId? folderId;
 
   @override
   State<CreationFlow> createState() => _CreationFlowState();
@@ -344,6 +345,7 @@ class _CreationFlowState extends State<CreationFlow> {
   /// Asks for a name, then writes the document.
   Future<void> _save() async {
     final suggested = await widget.module.suggestName();
+    final folderId = await widget.module.resolveFolderId(widget.folders);
     if (!mounted) return;
 
     final openSavePdf = widget.module.openSavePdf;
@@ -355,7 +357,7 @@ class _CreationFlowState extends State<CreationFlow> {
           pages: _table.state.pages,
           suggestedName: suggested,
           folders: widget.folders,
-          folderId: widget.folderId,
+          folderId: folderId,
         ),
       );
       if (saved != null && mounted) widget.onSaved(saved);
@@ -366,7 +368,7 @@ class _CreationFlowState extends State<CreationFlow> {
       pages: _table.state.pages,
       save: widget.module.save,
       folders: widget.folders,
-      folderId: widget.folderId,
+      folderId: folderId,
       suggestedName: suggested,
       isNameTaken: (fileName, folders) async {
         final listed = await widget.module.store.list(folders);

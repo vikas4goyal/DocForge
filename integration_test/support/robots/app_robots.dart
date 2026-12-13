@@ -291,6 +291,18 @@ class DashboardRobot extends Robot {
         await tap(DashboardKeys.folderTile(folderId));
       });
 
+  /// Renames the folder called [name] through its menu.
+  Future<void> renameFolder(String name, String newName) =>
+      step('renaming folder "$name" to "$newName"', () async {
+        await tap(DashboardKeys.folderMenu(name));
+        await tap(DashboardKeys.folderRename);
+        await waitFor(DashboardKeys.renameFolderDialog);
+        await type(DashboardKeys.renameFolderField, newName);
+        await tap(DashboardKeys.renameFolderConfirm);
+        await waitUntilGone(DashboardKeys.renameFolderDialog);
+        await waitFor(DashboardKeys.folderTile(newName));
+      });
+
   /// Returns to the library root through the stable breadcrumb control.
   Future<void> openRoot() => step('returning to the library root', () async {
     await tap(DashboardKeys.breadcrumbRoot);

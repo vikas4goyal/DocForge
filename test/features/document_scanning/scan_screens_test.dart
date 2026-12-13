@@ -533,6 +533,10 @@ void main() {
 
       expect(find.text('Page 2'), findsNothing);
       expect(find.text('Undo'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
     });
 
     testWidgets('undoing a delete restores the page', (tester) async {

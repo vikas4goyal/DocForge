@@ -186,6 +186,10 @@ void main() {
 
       expect(cubit.state.pageCount, 2);
       expect(find.text('Undo'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
     });
 
     testWidgets('undo puts the page back', (tester) async {

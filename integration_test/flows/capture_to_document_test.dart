@@ -272,6 +272,46 @@ void main() {
     );
   });
 
+  testWidgets('a document created inside a folder is saved in that folder', (
+    tester,
+  ) async {
+    final app = await bootDocScanly(tester);
+    final dashboard = DashboardRobot(tester);
+    await dashboard.waitUntilLoaded();
+    await dashboard.createFolder('Receipts');
+    await dashboard.waitUntilLoaded();
+    await dashboard.openFolder('Receipts');
+    await dashboard.waitUntilLoaded();
+
+    await TabShellRobot(tester).startCreation();
+    final pageTable = PageTableRobot(tester);
+    await pageTable.waitUntilLoaded();
+    await pageTable.beginAddingPageFromCamera();
+    await CropRobot(tester).acceptAndContinue();
+    await EnhanceRobot(tester).done();
+    await pageTable.waitUntilLoaded();
+    await pageTable.save('Lunch');
+
+    final viewer = ViewerRobot(tester);
+    await viewer.waitUntilOpen();
+    await viewer.goBack();
+    await dashboard.waitUntilLoaded();
+    expect(
+      dashboard.visibleDocumentIds,
+      hasLength(1),
+      reason: 'Back should show the open folder, now holding the document.',
+    );
+
+    final inFolder = await app.publicStore.list(const ['Receipts']);
+    expect(inFolder.valueOrNull!.map((entry) => entry.name), ['Lunch.pdf']);
+    final atRoot = await app.publicStore.list(const []);
+    expect(atRoot.valueOrNull!.where((entry) => !entry.isFolder), isEmpty);
+
+    final folder = (await app.isar.folderEntitys.where().findAll()).single;
+    final record = (await app.isar.documentEntitys.where().findAll()).single;
+    expect(record.folderUuid, folder.uuid);
+  });
+
   testWidgets('a page abandoned at crop is not added', (tester) async {
     final app = await bootDocScanly(tester);
 

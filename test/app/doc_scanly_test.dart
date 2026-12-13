@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:doc_scanly/app/app.dart';
 import 'package:doc_scanly/app/app_dependencies.dart';
 import 'package:doc_scanly/app/cloud_storage_module.dart';
+import 'package:doc_scanly/app/creation_module.dart';
 import 'package:doc_scanly/app/doc_scanly.dart';
 import 'package:doc_scanly/app/fake_dependencies.dart';
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
@@ -27,12 +28,14 @@ import 'package:doc_scanly/features/app_security/infrastructure/repositories/loc
 import 'package:doc_scanly/features/app_security/presentation/screens/unlock_screen.dart';
 import 'package:doc_scanly/features/app_security/presentation/security_keys.dart';
 import 'package:doc_scanly/features/app_security/presentation/widgets/app_lock_observer.dart';
+import 'package:doc_scanly/features/app_shell/presentation/shell_keys.dart';
 import 'package:doc_scanly/features/cloud_storage/infrastructure/datasource/ios_icloud_channel.dart';
 import 'package:doc_scanly/features/cloud_storage/infrastructure/datasource/scripted_icloud_platform.dart';
 import 'package:doc_scanly/features/cloud_storage/presentation/cloud_storage_keys.dart';
 import 'package:doc_scanly/features/document_import/domain/repositories/import_repository.dart';
 import 'package:doc_scanly/features/document_import/presentation/import_keys.dart';
 import 'package:doc_scanly/features/document_library/infrastructure/models/isar_entities.dart';
+import 'package:doc_scanly/features/document_library/presentation/library_dashboard_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/dashboard_screen.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/document_list_screen.dart';
@@ -212,6 +215,55 @@ void main() {
       expect(find.byKey(SecurityKeys.appLockObserver), findsOneWidget);
       expect(find.byKey(LibraryKeys.libraryReconciler), findsOneWidget);
       expect(find.byKey(ImportKeys.sharedContentWatcher), findsOneWidget);
+    });
+
+    compositionTestWidgets('the tab bar follows the open folder', (
+      tester,
+    ) async {
+      final dependencies = buildFakeAppDependencies();
+      await dependencies.preferences.writeBool(
+        PreferenceKeys.onboardingComplete,
+        true,
+      );
+      Directory(
+        '${documentsDirectory.path}/DocScanly/Receipts',
+      ).createSync(recursive: true);
+
+      await tester.pumpWidget(await boot(tester, dependencies: dependencies));
+      final folder = find.byKey(DashboardKeys.folderTile('Receipts'));
+      for (var turn = 0; turn < 20 && folder.evaluate().isEmpty; turn++) {
+        await settle(tester);
+      }
+
+      await tester.tap(folder);
+      for (var turn = 0; turn < 20 && folder.evaluate().isNotEmpty; turn++) {
+        await settle(tester);
+      }
+
+      // Settings and back keeps the open folder.
+      await tester.tap(find.byKey(ShellKeys.settingsTab));
+      await settle(tester);
+      await tester.tap(find.byKey(ShellKeys.dashboardTab));
+      await settle(tester);
+      expect(folder, findsNothing);
+
+      // Tapping Dashboard while on it returns to the root.
+      await tester.tap(find.byKey(ShellKeys.dashboardTab));
+      for (var turn = 0; turn < 20 && folder.evaluate().isEmpty; turn++) {
+        await settle(tester);
+      }
+      expect(folder, findsOneWidget);
+
+      await tester.tap(folder);
+      for (var turn = 0; turn < 20 && folder.evaluate().isNotEmpty; turn++) {
+        await settle(tester);
+      }
+      await tester.tap(find.byKey(ShellKeys.createTab));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+
+      final flow = tester.widget<CreationFlow>(find.byType(CreationFlow));
+      expect(flow.folders, ['Receipts']);
     });
 
     compositionTestWidgets(

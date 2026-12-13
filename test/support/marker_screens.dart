@@ -85,6 +85,7 @@ abstract final class RouteMarkers {
 AppScreens markerScreens({
   bool includeStorageLocation = false,
   DocumentScreenBuilder? viewer,
+  CreateDocumentScreenBuilder? scan,
   SavePdfScreenBuilder? savePdf,
   PdfTemporaryPreviewScreenBuilder? pdfTemporaryPreview,
   CompressPdfScreenBuilder? compressPdf,
@@ -92,7 +93,7 @@ AppScreens markerScreens({
   onboarding: (_) => markerScreen(RouteMarkers.onboarding),
   unlock: (_) => markerScreen(RouteMarkers.unlock),
   home: (_) => markerScreen(RouteMarkers.home),
-  scan: (_) => markerScreen(RouteMarkers.scan),
+  scan: scan ?? (_, _) => markerScreen(RouteMarkers.scan),
   documents: (_) => markerScreen(RouteMarkers.documents),
   documentDetail: (_, id) =>
       markerScreen(RouteMarkers.documentDetail(id.value)),
