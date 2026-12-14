@@ -191,6 +191,37 @@ void main() {
     });
   });
 
+  group('archived', () {
+    void givenArchived(String relative) {
+      documents.documents[const DocumentId('a')] = indexed(
+        'a',
+        relative,
+      ).copyWith(isArchived: true);
+    }
+
+    test('an archived document is not indexed a second time', () async {
+      store.files['Old.pdf'] = 'pdf-bytes';
+      givenArchived('Old.pdf');
+
+      final result = await build()(force: true);
+
+      expect(result.valueOrNull!.changedAnything, isFalse);
+      expect(documents.documents.values.single.isArchived, isTrue);
+    });
+
+    test('an archived document that moved stays archived', () async {
+      store.files['Taxes/Old.pdf'] = 'pdf-bytes';
+      givenArchived('Tax/Old.pdf');
+
+      await build()(force: true);
+
+      final kept = documents.documents.values.single;
+      expect(kept.id, const DocumentId('a'));
+      expect(kept.relativePath, 'Taxes/Old.pdf');
+      expect(kept.isArchived, isTrue);
+    });
+  });
+
   group('throttling', () {
     test('a second run inside the window does not walk the tree', () async {
       final reconcile = build();

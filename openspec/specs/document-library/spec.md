@@ -125,6 +125,10 @@ Every library and Trash operation SHALL act on the file identified by its librar
 - **WHEN** the user archives a document
 - **THEN** the document is excluded from the main lists but its file remains in the folder where the user put it and no Trash entry is created
 
+#### Scenario: Refreshing the library keeps archived documents archived
+- **WHEN** the library index is brought in step with the folder while an archived document's file is in it
+- **THEN** the archived document keeps its single record and archive status, and no second, active document is created for the same file
+
 ### Requirement: Document lifecycle operations
 The application SHALL allow the user to rename, move, duplicate, archive, restore from Archive, move to Trash, restore from Trash and permanently remove documents.
 

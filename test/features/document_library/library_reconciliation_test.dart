@@ -212,6 +212,44 @@ void main() {
       expect(diff.added, hasLength(2));
     });
 
+    test('same-sized documents in a moved folder pair by file name', () {
+      final diff = LibraryReconciliation.diff(
+        indexed: [
+          indexed('a', 'Tax/One.pdf', sizeBytes: 100),
+          indexed('b', 'Tax/Two.pdf', sizeBytes: 100),
+        ],
+        found: [
+          found('Taxes/Two.pdf', sizeBytes: 100),
+          found('Taxes/One.pdf', sizeBytes: 100),
+        ],
+      );
+
+      expect(diff.added, isEmpty);
+      expect(diff.removed, isEmpty);
+      expect(
+        {
+          for (final rename in diff.renamed)
+            rename.document.id.value: rename.file.path.relative,
+        },
+        {'a': 'Taxes/One.pdf', 'b': 'Taxes/Two.pdf'},
+      );
+    });
+
+    test('same size and same name in two folders is still ambiguous', () {
+      final diff = LibraryReconciliation.diff(
+        indexed: [
+          indexed('a', 'Tax/Jan/Scan.pdf', sizeBytes: 100),
+          indexed('b', 'Tax/Feb/Scan.pdf', sizeBytes: 100),
+        ],
+        found: [
+          found('Taxes/Jan/Scan.pdf', sizeBytes: 100),
+          found('Taxes/Feb/Scan.pdf', sizeBytes: 100),
+        ],
+      );
+
+      expect(diff.renamed, isEmpty);
+    });
+
     test('a unique rename beside an ambiguous pair still resolves', () {
       final diff = LibraryReconciliation.diff(
         indexed: [

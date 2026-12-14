@@ -293,9 +293,26 @@ class _FolderRepath {
   final DocumentRepository _documents;
 
   /// Re-points everything at or below [source] to [target].
+  ///
+  /// A failed pass is tried once more. This is the only place that knows where
+  /// each record went: the library-wide repair has to infer it from the files,
+  /// and cannot tell identical ones apart. Records the first pass saved are no
+  /// longer below [source], so the second touches only what was missed.
   Future<Result<void>> call(List<String> source, List<String> target) async {
+    final first = await _repathAll(source, target);
+    return first.isSuccess ? first : _repathAll(source, target);
+  }
+
+  /// Runs both halves even when the first fails, because the repair that
+  /// follows a failure re-reads documents only and would leave the folder
+  /// records on their old paths.
+  Future<Result<void>> _repathAll(
+    List<String> source,
+    List<String> target,
+  ) async {
     final documents = await _repathDocuments(source, target);
-    return documents.isSuccess ? _repathFolders(source, target) : documents;
+    final folders = await _repathFolders(source, target);
+    return documents.isSuccess ? folders : documents;
   }
 
   /// Re-points every active and archived document beneath [source].

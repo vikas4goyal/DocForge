@@ -163,9 +163,11 @@ abstract final class LibraryReconciliation {
   /// 2. Whatever is left over on each side is matched by size, and *only when
   ///    that match is unique* — exactly one orphaned document and exactly one
   ///    unclaimed file of that length. Then it is the same document under a new
-  ///    name. Two documents of identical length renamed in the same pass are
-  ///    genuinely indistinguishable, so they are reported as removals and
-  ///    additions rather than paired by guesswork.
+  ///    name. When several share a length, the file name may still single one
+  ///    out, which is what a moved or renamed folder looks like: every path
+  ///    changes but no file name does. Two documents of identical length that
+  ///    both changed name are genuinely indistinguishable, so they are reported
+  ///    as removals and additions rather than paired by guesswork.
   /// 3. Only then is the remainder called added and removed.
   ///
   /// Reversing 2 and 3 would make every rename look like a delete followed by
@@ -227,13 +229,16 @@ abstract final class LibraryReconciliation {
       // Unique on both sides or not at all. Pairing one of three same-sized
       // documents with one of three same-sized files would be a coin toss
       // whose loser silently inherits another document's history.
-      if (files.length != 1 || peers.length != 1) {
+      final match = files.length == 1 && peers.length == 1
+          ? files.single
+          : _uniqueByName(document, files, peers);
+      if (match == null) {
         stillMissing.add(document);
         continue;
       }
 
-      claimedFiles.add(files.single.path.relative);
-      renamed.add(RenamedDocument(document: document, file: files.single));
+      claimedFiles.add(match.path.relative);
+      renamed.add(RenamedDocument(document: document, file: match));
     }
 
     // 3. What nothing claimed.
@@ -247,6 +252,22 @@ abstract final class LibraryReconciliation {
       renamed: renamed,
       folders: folders,
     );
+  }
+
+  /// The one file among same-sized [files] that kept [document]'s file name.
+  ///
+  /// Null unless that name is unique among both [files] and [peers].
+  static LibraryFile? _uniqueByName(
+    Document document,
+    List<LibraryFile> files,
+    List<Document> peers,
+  ) {
+    final name = document.fileName;
+    final namedPeers = peers.where((peer) => peer.fileName == name);
+    final namedFiles = files.where((file) => file.path.fileName == name);
+    return namedPeers.length == 1 && namedFiles.length == 1
+        ? namedFiles.single
+        : null;
   }
 
   /// Whether [document] already describes [file].

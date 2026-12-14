@@ -103,14 +103,20 @@ class ReconcileLibrary {
       return Result<ReconcileOutcome>.failure(failure);
     }
 
-    final indexed = await documents.query();
-    if (indexed case Failed(:final failure)) {
+    final active = await documents.query();
+    if (active case Failed(:final failure)) {
+      return Result<ReconcileOutcome>.failure(failure);
+    }
+    // Archiving leaves the file where it is, so the walk finds it too. Left out
+    // here, it would be indexed again as a new, unarchived document.
+    final archived = await documents.query(filter: DocumentFilter.archived);
+    if (archived case Failed(:final failure)) {
       return Result<ReconcileOutcome>.failure(failure);
     }
 
     final entries = walked.valueOrNull!;
     final diff = LibraryReconciliation.diff(
-      indexed: indexed.valueOrNull!,
+      indexed: [...active.valueOrNull!, ...archived.valueOrNull!],
       found: [
         for (final entry in entries)
           if (!entry.isFolder && _isPdf(entry.name))
