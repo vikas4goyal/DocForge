@@ -388,6 +388,32 @@ class InMemoryPublicFileStore implements PublicFileStore {
   }
 
   @override
+  Future<Result<CreatedFile>> createFile(
+    LibraryPath path,
+    String sourcePath,
+  ) async {
+    final pending = _pendingFailure<CreatedFile>('createFile');
+    if (pending != null) return pending;
+
+    if (files.containsKey(path.relative) ||
+        folderPaths.contains(path.relative)) {
+      return const Result<CreatedFile>.failure(
+        Failure.validation(issue: ValidationIssue.duplicateDocumentName),
+      );
+    }
+    final written = await writeFile(path, sourcePath);
+    return written.map(
+      (_) => CreatedFile(path: path, token: files[path.relative]!),
+    );
+  }
+
+  @override
+  Future<Result<void>> deleteCreated(CreatedFile created) async =>
+      files[created.path.relative] == created.token
+      ? delete(created.path)
+      : const Result<void>.success(null);
+
+  @override
   Future<Result<String>> materialise(LibraryPath path) async {
     final pending = _pendingFailure<String>('materialise');
     if (pending != null) return pending;

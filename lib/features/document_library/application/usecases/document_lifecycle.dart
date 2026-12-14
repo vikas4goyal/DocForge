@@ -485,22 +485,72 @@ class DuplicateDocument {
   }
 }
 
-/// Permanently removes a document and everything belonging to it.
-class PurgeDocument {
+/// Removes everything the application holds about a document except its file.
+///
+/// For a document whose file is already gone from the library folder. Kept
+/// apart from [PurgeDocument] so a library refresh has no way to delete
+/// anything from the user's folder.
+class ForgetDocument {
   /// Creates the use case.
-  const PurgeDocument(
+  const ForgetDocument(
     this._documents,
     this._pages,
-    this._store,
-    this._thumbnails,
+    this._derivedFiles,
     this._secureStorage,
   );
 
   final DocumentRepository _documents;
   final PageRepository _pages;
-  final PublicFileStore _store;
-  final DocumentFileStore _thumbnails;
+  final DocumentFileStore _derivedFiles;
   final SecureStore _secureStorage;
+
+  /// Removes [id]'s stored password, private files, page rows and record.
+  ///
+  /// Stops at the first failure. The record goes last, so it is still there to
+  /// retry from whenever anything private is.
+  Future<Result<void>> call(DocumentId id) async {
+    final secrets = await _removeSecrets(id);
+    return secrets.isSuccess ? _removeData(id) : secrets;
+  }
+
+  Future<Result<void>> _removeSecrets(DocumentId id) async {
+    final passwordRemoved = await _secureStorage.delete(
+      SecureStorageKeys.pdfPassword(id.value),
+    );
+    if (passwordRemoved case Failed<void>()) return passwordRemoved;
+
+    return _secureStorage.delete(
+      SecureStorageKeys.pdfPasswordRemembered(id.value),
+    );
+  }
+
+  Future<Result<void>> _removeData(DocumentId id) async {
+    // Cached thumbnails are derived from the file that has just gone, so they
+    // go with it rather than being left to be re-rendered from nothing.
+    final filesRemoved = await _derivedFiles.deleteDocument(id);
+    if (filesRemoved case Failed<void>()) return filesRemoved;
+
+    final pagesRemoved = await _pages.deleteForDocument(id);
+    if (pagesRemoved case Failed<void>()) return pagesRemoved;
+
+    return _documents.delete(id);
+  }
+}
+
+/// Permanently removes a document and everything belonging to it.
+class PurgeDocument {
+  /// Creates the use case.
+  PurgeDocument(
+    this._documents,
+    PageRepository pages,
+    this._store,
+    DocumentFileStore thumbnails,
+    SecureStore secureStorage,
+  ) : _forget = ForgetDocument(_documents, pages, thumbnails, secureStorage);
+
+  final DocumentRepository _documents;
+  final PublicFileStore _store;
+  final ForgetDocument _forget;
 
   /// Permanently removes [id].
   ///
@@ -509,18 +559,8 @@ class PurgeDocument {
   /// orphaned file is recoverable, whereas a record pointing at deleted files
   /// renders as a broken document the user cannot fix.
   Future<Result<void>> call(DocumentId id) async {
-    final passwordRemoved = await _secureStorage.delete(
-      SecureStorageKeys.pdfPassword(id.value),
-    );
-    if (passwordRemoved case Failed<void>(:final failure)) {
-      return Result<void>.failure(failure);
-    }
-    final consentRemoved = await _secureStorage.delete(
-      SecureStorageKeys.pdfPasswordRemembered(id.value),
-    );
-    if (consentRemoved case Failed<void>(:final failure)) {
-      return Result<void>.failure(failure);
-    }
+    final secretsRemoved = await _forget._removeSecrets(id);
+    if (secretsRemoved case Failed<void>()) return secretsRemoved;
 
     final found = await _documents.findById(id);
     if (found case Success<Document>(:final value)) {
@@ -530,19 +570,7 @@ class PurgeDocument {
       }
     }
 
-    // Cached thumbnails are derived from the file that has just gone, so they
-    // go with it rather than being left to be re-rendered from nothing.
-    final thumbnailsRemoved = await _thumbnails.deleteDocument(id);
-    if (thumbnailsRemoved case Failed<void>(:final failure)) {
-      return Result<void>.failure(failure);
-    }
-
-    final pagesRemoved = await _pages.deleteForDocument(id);
-    if (pagesRemoved case Failed<void>(:final failure)) {
-      return Result<void>.failure(failure);
-    }
-
-    return _documents.delete(id);
+    return _forget._removeData(id);
   }
 }
 

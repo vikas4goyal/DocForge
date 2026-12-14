@@ -123,6 +123,23 @@ class PublicEntry {
   }
 }
 
+/// A file [PublicFileStore.createFile] put into the library.
+///
+/// The folder belongs to the user, who can delete or replace anything in it at
+/// any moment, so a path alone does not say whose file is there. This carries
+/// what the store needs to recognise the one it created.
+@immutable
+class CreatedFile {
+  /// Creates a record of a created file.
+  const CreatedFile({required this.path, required this.token});
+
+  /// Where the file is. Use this rather than the path that was asked for.
+  final LibraryPath path;
+
+  /// The store's own identification of the file; opaque to callers.
+  final String token;
+}
+
 /// Reads and writes the user-visible `DocScanly` folder.
 ///
 /// Every method returns a [Result] rather than throwing, and every one of them
@@ -224,6 +241,25 @@ abstract interface class PublicFileStore {
   /// caller's decision, because only the caller knows whether the user asked
   /// to replace or to keep both.
   Future<Result<String>> writeFile(LibraryPath path, String sourcePath);
+
+  /// Copies the file at [sourcePath] into the library at [path], never
+  /// replacing what is already there.
+  ///
+  /// Fails with `Failure.validation` carrying
+  /// `ValidationIssue.duplicateDocumentName` when [path] is occupied. The check
+  /// belongs to the write, so a file that arrived after the caller last listed
+  /// the folder is kept. A failure leaves nothing of this call behind.
+  ///
+  /// The result's path can carry a different file name from [path]: Android
+  /// picks a free one itself when a file this application may not see has the
+  /// requested name.
+  Future<Result<CreatedFile>> createFile(LibraryPath path, String sourcePath);
+
+  /// Deletes [created], unless something else has taken its place.
+  ///
+  /// For undoing a [createFile]. Succeeds without deleting anything when the
+  /// file is gone, or when its path now holds a file this store did not create.
+  Future<Result<void>> deleteCreated(CreatedFile created);
 
   /// Returns a readable device path for the file at [path].
   ///

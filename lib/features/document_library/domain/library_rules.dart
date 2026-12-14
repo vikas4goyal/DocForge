@@ -71,6 +71,7 @@ abstract final class DocumentRules {
         document.trashId == null && document.isArchived,
       DocumentFilter.folder =>
         document.isVisibleInLibrary && (folderMatcher?.call(document) ?? false),
+      DocumentFilter.activeAndArchived => document.trashId == null,
     };
   }
 

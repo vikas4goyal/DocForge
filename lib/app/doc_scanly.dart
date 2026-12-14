@@ -400,7 +400,7 @@ Future<Widget> buildDocScanly({
           cloud: cloudStorage!.cloud,
           documents: library.documents,
           folders: library.folders,
-          pages: library.pages,
+          forgetDocument: library.forgetDocument,
           clock: resolvedDependencies.clock,
           ids: resolvedDependencies.idGenerator,
         )

@@ -411,6 +411,33 @@ class MediaStorePublicFileStore implements PublicFileStore {
       });
 
   @override
+  Future<Result<CreatedFile>> createFile(LibraryPath path, String sourcePath) =>
+      _guardValue(() async {
+        final created = await channel.createFile(
+          relativePath: _relativePathFor(_effectiveFolders(path.folders)),
+          displayName: path.fileName,
+          sourcePath: sourcePath,
+        );
+        return CreatedFile(
+          path: LibraryPath.raw(
+            folders: path.folders,
+            fileName: created.displayName,
+          ),
+          token: created.token,
+        );
+      });
+
+  @override
+  Future<Result<void>> deleteCreated(CreatedFile created) => _guard(() async {
+    await channel.deleteCreatedFile(
+      relativePath: _relativePathFor(_effectiveFolders(created.path.folders)),
+      displayName: created.path.fileName,
+      token: created.token,
+    );
+    await releaseMaterialised(created.path);
+  });
+
+  @override
   Future<Result<String>> materialise(LibraryPath path) => _guardValue(() async {
     final destination = _cachePathFor(path);
     await channel.copyToCache(
@@ -567,6 +594,12 @@ Failure mapMediaStoreError(Object error) {
     }
     if (error.isNotFound) {
       return Failure.notFound(debugDetail: '$error');
+    }
+    if (error.isAlreadyExists) {
+      return Failure.validation(
+        issue: ValidationIssue.duplicateDocumentName,
+        debugDetail: '$error',
+      );
     }
     return Failure.storage(debugDetail: '$error');
   }

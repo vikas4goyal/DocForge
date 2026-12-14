@@ -17,6 +17,7 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/isolates/background_worker.dart';
 import 'package:doc_scanly/core/isolates/cancellation.dart';
 import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_store.dart';
+import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_import/application/usecases/import_usecases.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
@@ -26,9 +27,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// A writer recording what was saved, and optionally refusing to.
 class _Writer implements DocumentWriter {
-  _Writer({this.failure});
+  _Writer({this.failure, this.onSave});
 
   final Failure? failure;
+
+  /// Runs when a save is attempted, before its outcome.
+  final void Function()? onSave;
 
   final List<Document> saved = [];
 
@@ -37,6 +41,7 @@ class _Writer implements DocumentWriter {
     Document document,
     List<DocumentPage> pages,
   ) async {
+    onSave?.call();
     final configured = failure;
     if (configured != null) return Result<Document>.failure(configured);
 
@@ -47,6 +52,21 @@ class _Writer implements DocumentWriter {
   @override
   Future<Result<Document>> updateMetadata(Document document) async =>
       Result<Document>.success(document);
+}
+
+/// A folder another application writes to just after it has been listed.
+class _ContestedStore extends InMemoryPublicFileStore {
+  /// Files that appear once the next listing has been taken.
+  final List<String> arrivals = [];
+
+  @override
+  Future<Result<List<PublicEntry>>> list(List<String> folders) async {
+    final listed = await super.list(folders);
+    for (final name in arrivals) {
+      files[name] = 'theirs';
+    }
+    return listed;
+  }
 }
 
 void main() {
@@ -314,14 +334,40 @@ void main() {
       expect(inspector.inspected.single, endsWith('.partial'));
     });
 
-    test('removes the stored file when the record cannot be written', () async {
-      // Without a record the file is unreachable, so leaving it would be an
-      // orphan that only shows up as missing storage.
+    test('a file arriving at the chosen name is kept', () async {
+      final store = _ContestedStore()..arrivals.add('a.pdf');
+
+      final result = await build(store: store)(writeSource('a.pdf'));
+
+      expect(result.valueOrNull!.relativePath, 'a (2).pdf');
+      expect(store.files['a.pdf'], 'theirs');
+    });
+
+    test('a failed record keeps a file that replaced the import', () async {
+      final store = InMemoryPublicFileStore();
       final result = await build(
-        writer: _Writer(failure: const Failure.storage()),
+        store: store,
+        writer: _Writer(
+          failure: const Failure.storage(),
+          onSave: () => store.files['a.pdf'] = 'theirs',
+        ),
       )(writeSource('a.pdf'));
 
       expect(result, isA<Failed<Document>>());
+      expect(store.files, {'a.pdf': 'theirs'});
+    });
+
+    test('removes the stored file when the record cannot be written', () async {
+      // Without a record the file is unreachable, so leaving it would be an
+      // orphan that only shows up as missing storage.
+      final store = InMemoryPublicFileStore();
+      final result = await build(
+        writer: _Writer(failure: const Failure.storage()),
+        store: store,
+      )(writeSource('a.pdf'));
+
+      expect(result, isA<Failed<Document>>());
+      expect(store.files, isEmpty);
       expect(Directory('${temporary.path}/documents').listSync(), isEmpty);
     });
   });

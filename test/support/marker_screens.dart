@@ -17,9 +17,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A screen that renders [name], so a test can assert which one resolved.
-Widget markerScreen(String name) => Scaffold(body: Center(child: Text(name)));
+class MarkerScreen extends StatelessWidget {
+  /// Creates the screen announcing [name].
+  const MarkerScreen(this.name, {super.key});
 
-/// The name [markerScreen] renders for each route.
+  /// The text shown.
+  final String name;
+
+  @override
+  Widget build(BuildContext context) =>
+      Scaffold(body: Center(child: Text(name)));
+}
+
+/// The name [MarkerScreen] renders for each route.
 ///
 /// Exposed as constants rather than left as literals in each test, so a test
 /// asserts on the same string the screen set produces and a rename cannot make
@@ -90,26 +100,26 @@ AppScreens markerScreens({
   PdfTemporaryPreviewScreenBuilder? pdfTemporaryPreview,
   CompressPdfScreenBuilder? compressPdf,
 }) => AppScreens(
-  onboarding: (_) => markerScreen(RouteMarkers.onboarding),
-  unlock: (_) => markerScreen(RouteMarkers.unlock),
-  home: (_) => markerScreen(RouteMarkers.home),
-  scan: scan ?? (_, _) => markerScreen(RouteMarkers.scan),
-  documents: (_) => markerScreen(RouteMarkers.documents),
+  onboarding: (_) => const MarkerScreen(RouteMarkers.onboarding),
+  unlock: (_) => const MarkerScreen(RouteMarkers.unlock),
+  home: (_) => const MarkerScreen(RouteMarkers.home),
+  scan: scan ?? (_, _) => const MarkerScreen(RouteMarkers.scan),
+  documents: (_) => const MarkerScreen(RouteMarkers.documents),
   documentDetail: (_, id) =>
-      markerScreen(RouteMarkers.documentDetail(id.value)),
-  viewer: viewer ?? (_, id) => markerScreen(RouteMarkers.viewer(id.value)),
-  documentEdit: (_, id) => markerScreen(RouteMarkers.documentEdit(id.value)),
-  folders: (_) => markerScreen(RouteMarkers.folders),
-  folderDetail: (_, id) => markerScreen(RouteMarkers.folderDetail(id.value)),
-  search: (_) => markerScreen(RouteMarkers.search),
-  favourites: (_) => markerScreen(RouteMarkers.favourites),
-  archive: (_) => markerScreen(RouteMarkers.archive),
-  trash: (_) => markerScreen(RouteMarkers.trash),
-  settings: (_) => markerScreen(RouteMarkers.settings),
-  about: (_) => markerScreen(RouteMarkers.about),
-  privacy: (_) => markerScreen(RouteMarkers.privacy),
+      MarkerScreen(RouteMarkers.documentDetail(id.value)),
+  viewer: viewer ?? (_, id) => MarkerScreen(RouteMarkers.viewer(id.value)),
+  documentEdit: (_, id) => MarkerScreen(RouteMarkers.documentEdit(id.value)),
+  folders: (_) => const MarkerScreen(RouteMarkers.folders),
+  folderDetail: (_, id) => MarkerScreen(RouteMarkers.folderDetail(id.value)),
+  search: (_) => const MarkerScreen(RouteMarkers.search),
+  favourites: (_) => const MarkerScreen(RouteMarkers.favourites),
+  archive: (_) => const MarkerScreen(RouteMarkers.archive),
+  trash: (_) => const MarkerScreen(RouteMarkers.trash),
+  settings: (_) => const MarkerScreen(RouteMarkers.settings),
+  about: (_) => const MarkerScreen(RouteMarkers.about),
+  privacy: (_) => const MarkerScreen(RouteMarkers.privacy),
   storageLocation: includeStorageLocation
-      ? (_) => markerScreen('storageLocation')
+      ? (_) => const MarkerScreen('storageLocation')
       : null,
   savePdf: savePdf,
   pdfTemporaryPreview: pdfTemporaryPreview,

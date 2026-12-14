@@ -413,6 +413,70 @@ class FilesystemPublicFileStore implements PublicFileStore {
   }
 
   @override
+  Future<Result<CreatedFile>> createFile(
+    LibraryPath path,
+    String sourcePath,
+  ) async {
+    final File destination;
+    try {
+      if (!File(sourcePath).existsSync()) {
+        return const Result<CreatedFile>.failure(Failure.notFound());
+      }
+      destination = _fileFor(path);
+      destination.parent.createSync(recursive: true);
+      // Takes the name in one step that fails if anything has it. A check
+      // followed by a copy would replace a file arriving in between.
+      destination.createSync(exclusive: true);
+    } on PathExistsException catch (error) {
+      return Result<CreatedFile>.failure(
+        Failure.validation(
+          issue: ValidationIssue.duplicateDocumentName,
+          debugDetail: '$error',
+        ),
+      );
+    } on Object catch (error) {
+      return Result<CreatedFile>.failure(mapFileSystemError(error));
+    }
+
+    try {
+      await File(sourcePath).copy(destination.path);
+      return Result<CreatedFile>.success(
+        CreatedFile(path: path, token: _tokenFor(destination)),
+      );
+    } on Object catch (error) {
+      try {
+        // The name was reserved above, so what is there is this call's own
+        // empty or partial file.
+        if (destination.existsSync()) destination.deleteSync();
+      } on FileSystemException {
+        // The copy's own failure is the one worth reporting.
+      }
+      return Result<CreatedFile>.failure(mapFileSystemError(error));
+    }
+  }
+
+  @override
+  Future<Result<void>> deleteCreated(CreatedFile created) async {
+    try {
+      final file = _fileFor(created.path);
+      if (file.existsSync() && _tokenFor(file) == created.token) {
+        await file.delete();
+      }
+      return const Result<void>.success(null);
+    } on Object catch (error) {
+      return Result<void>.failure(mapFileSystemError(error));
+    }
+  }
+
+  /// Tells the file now at a path from any other that could be put there.
+  ///
+  /// Size and modification time, because `dart:io` exposes no file identity.
+  String _tokenFor(File file) {
+    final stat = file.statSync();
+    return '${stat.size}:${stat.modified.microsecondsSinceEpoch}';
+  }
+
+  @override
   Future<Result<String>> materialise(LibraryPath path) async {
     final file = _fileFor(path);
     // Nothing to materialise: the file already has a path every plugin can

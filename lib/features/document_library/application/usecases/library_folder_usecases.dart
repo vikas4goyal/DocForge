@@ -325,36 +325,36 @@ class _FolderRepath {
     List<String> source,
     List<String> target,
   ) async {
+    final indexed = await _documents.query(
+      filter: DocumentFilter.activeAndArchived,
+    );
+    if (indexed case Failed(:final failure)) {
+      return Result<void>.failure(failure);
+    }
     Failure? firstFailure;
-    for (final filter in const [DocumentFilter.all, DocumentFilter.archived]) {
-      final indexed = await _documents.query(filter: filter);
-      if (indexed case Failed(:final failure)) {
-        return Result<void>.failure(failure);
-      }
-      for (final document in indexed.valueOrNull!) {
-        final folders = document.libraryPath.folders;
-        if (!FolderMoveRules.isAtOrBelow(folders, source)) continue;
+    for (final document in indexed.valueOrNull!) {
+      final folders = document.libraryPath.folders;
+      if (!FolderMoveRules.isAtOrBelow(folders, source)) continue;
 
-        final moved = LibraryPath.raw(
-          folders: List.unmodifiable([
-            ...target,
-            ...folders.sublist(source.length),
-          ]),
-          fileName: document.fileName,
-        );
-        // The iCloud byte path usually mirrors the library path; when it did,
-        // keep it in step so a download reads the file where it now is.
-        final cloudPath = document.cloudRelativePath;
-        final saved = await _documents.save(
-          document.copyWith(
-            libraryPath: moved,
-            cloudRelativePath: cloudPath == document.relativePath
-                ? moved.relative
-                : cloudPath,
-          ),
-        );
-        if (saved case Failed(:final failure)) firstFailure ??= failure;
-      }
+      final moved = LibraryPath.raw(
+        folders: List.unmodifiable([
+          ...target,
+          ...folders.sublist(source.length),
+        ]),
+        fileName: document.fileName,
+      );
+      // The iCloud byte path usually mirrors the library path; when it did,
+      // keep it in step so a download reads the file where it now is.
+      final cloudPath = document.cloudRelativePath;
+      final saved = await _documents.save(
+        document.copyWith(
+          libraryPath: moved,
+          cloudRelativePath: cloudPath == document.relativePath
+              ? moved.relative
+              : cloudPath,
+        ),
+      );
+      if (saved case Failed(:final failure)) firstFailure ??= failure;
     }
     return firstFailure == null
         ? const Result<void>.success(null)

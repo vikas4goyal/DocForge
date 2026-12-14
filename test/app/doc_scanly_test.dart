@@ -678,6 +678,14 @@ class _CountingPublicFileStore implements PublicFileStore {
       _inner.writeFile(path, sourcePath);
 
   @override
+  Future<Result<CreatedFile>> createFile(LibraryPath path, String sourcePath) =>
+      _inner.createFile(path, sourcePath);
+
+  @override
+  Future<Result<void>> deleteCreated(CreatedFile created) =>
+      _inner.deleteCreated(created);
+
+  @override
   Future<Result<String>> materialise(LibraryPath path) =>
       _inner.materialise(path);
 

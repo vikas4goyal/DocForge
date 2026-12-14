@@ -48,6 +48,7 @@ class FakeDocumentReader implements DocumentReader {
             DocumentFilter.favourites => !d.isArchived && d.isFavourite,
             DocumentFilter.archived => d.isArchived,
             DocumentFilter.folder => !d.isArchived && d.folderId == folderId,
+            DocumentFilter.activeAndArchived => d.trashId == null,
           },
         )
         .toList();

@@ -101,6 +101,14 @@ The application SHALL address every document by its path relative to `DocScanly`
 - **WHEN** a document is saved into a folder
 - **THEN** its record stores the folder path relative to `DocScanly` and the file name, and no absolute device path is persisted
 
+#### Scenario: Saving never replaces another file
+- **WHEN** a new or imported document is saved and a file takes the chosen name after the folder was read
+- **THEN** that file is left unchanged and the document is saved under the next free name
+
+#### Scenario: A failed save removes only its own file
+- **WHEN** a save fails or is cancelled after its PDF was published, and another file has since taken that path
+- **THEN** the other file is left unchanged
+
 #### Scenario: Move updates the file
 - **WHEN** the user moves a document to a different folder inside the application
 - **THEN** the file is moved in the public tree and its recorded path is updated in the same operation
@@ -124,7 +132,7 @@ Reconciliation remains asymmetric on Android because MediaStore visibility is ow
 
 #### Scenario: File removed externally
 - **WHEN** an active PDF is deleted outside DocScanly and DocScanly confirms the authoritative item is absent
-- **THEN** it disappears and associated metadata is cleaned without creating a Trash entry or promising recovery
+- **THEN** it disappears and associated metadata, private files and any stored password are removed without creating a Trash entry or promising recovery
 
 #### Scenario: Folder added externally
 - **WHEN** a folder is created inside the authoritative active `DocScanly` root by another application and DocScanly resumes

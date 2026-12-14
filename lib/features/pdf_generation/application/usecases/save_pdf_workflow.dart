@@ -7,13 +7,13 @@ import 'dart:io';
 import 'package:doc_scanly/core/contracts/contracts.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
-import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/isolates/cancellation.dart';
 import 'package:doc_scanly/core/jobs/pdf_jobs.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
+import 'package:doc_scanly/core/storage/public_storage/create_under_free_name.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/core/time/clock.dart';
@@ -243,22 +243,22 @@ class SaveGeneratedPdf {
       return Result<Document>.failure(failure);
     }
 
-    LibraryPath? libraryPath;
     try {
       if (token.isCancelled) {
         return const Result<Document>.failure(Failure.cancelled());
       }
-      final path = await _availablePath(request.title, request.folders);
-      if (path case Failed(:final failure)) {
-        return Result<Document>.failure(failure);
-      }
-      libraryPath = path.valueOrNull!;
-      final published = await _store.writeFile(libraryPath, promotedPath);
+      final published = await createUnderFreeName(
+        _store,
+        title: request.title.trim(),
+        folders: request.folders,
+        sourcePath: promotedPath,
+      );
       if (published case Failed(:final failure)) {
         return Result<Document>.failure(failure);
       }
+      final created = published.valueOrNull!;
       if (token.isCancelled) {
-        await _store.delete(libraryPath);
+        await _store.deleteCreated(created);
         return const Result<Document>.failure(Failure.cancelled());
       }
 
@@ -271,7 +271,7 @@ class SaveGeneratedPdf {
         contentModifiedAt: Document.contentStamp(now),
         pageCount: candidate.pageCount,
         sizeInBytes: candidate.exactBytes,
-        libraryPath: libraryPath,
+        libraryPath: created.path,
         folderId: request.folderId,
         isProtected: candidate.isProtected,
       );
@@ -288,7 +288,7 @@ class SaveGeneratedPdf {
       ];
       final saved = await _documents.save(document, pages);
       if (saved case Failed(:final failure)) {
-        await _store.delete(libraryPath);
+        await _store.deleteCreated(created);
         return Result<Document>.failure(failure);
       }
 
@@ -300,7 +300,7 @@ class SaveGeneratedPdf {
         );
         if (secured case Failed(:final failure)) {
           await _rollbackDocument(id);
-          await _store.delete(libraryPath);
+          await _store.deleteCreated(created);
           return Result<Document>.failure(failure);
         }
       }
@@ -321,35 +321,6 @@ class SaveGeneratedPdf {
           // Private commit staging cleanup is best effort after rollback.
         }
       }
-    }
-  }
-
-  Future<Result<LibraryPath>> _availablePath(
-    String title,
-    List<String> folders,
-  ) async {
-    final listed = await _store.list(folders);
-    if (listed case Failed(:final failure)) {
-      return Result<LibraryPath>.failure(failure);
-    }
-    final taken = <String>{
-      for (final entry in listed.valueOrNull!)
-        if (!entry.isFolder) entry.name,
-    };
-    try {
-      final desired = LibraryPath.pdfFileName(
-        LibraryPath.sanitiseName(title.trim()),
-      );
-      return Result<LibraryPath>.success(
-        LibraryPath.inFolder(folders, LibraryPath.deduplicate(desired, taken)),
-      );
-    } on InvalidLibraryPath catch (error) {
-      return Result<LibraryPath>.failure(
-        Failure.validation(
-          issue: ValidationIssue.illegalName,
-          debugDetail: '$error',
-        ),
-      );
     }
   }
 }

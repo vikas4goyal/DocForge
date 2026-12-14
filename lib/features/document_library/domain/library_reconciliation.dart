@@ -217,6 +217,19 @@ abstract final class LibraryReconciliation {
     for (final document in unmatchedDocuments) {
       documentsBySize.putIfAbsent(document.sizeInBytes, () => []).add(document);
     }
+    // The same, with the file name added. Grouped once here rather than
+    // searched per document, which is quadratic in a large moved folder.
+    final filesByName = <(int, String), List<LibraryFile>>{};
+    for (final file in unmatchedFiles) {
+      filesByName
+          .putIfAbsent((file.fingerprint, file.path.fileName), () => [])
+          .add(file);
+    }
+    final documentsByName = <(int, String), int>{};
+    for (final document in unmatchedDocuments) {
+      final key = (document.sizeInBytes, document.fileName);
+      documentsByName[key] = (documentsByName[key] ?? 0) + 1;
+    }
 
     final renamed = <RenamedDocument>[];
     final claimedFiles = <String>{};
@@ -229,9 +242,13 @@ abstract final class LibraryReconciliation {
       // Unique on both sides or not at all. Pairing one of three same-sized
       // documents with one of three same-sized files would be a coin toss
       // whose loser silently inherits another document's history.
+      final nameKey = (document.sizeInBytes, document.fileName);
+      final namesakes = filesByName[nameKey] ?? const <LibraryFile>[];
       final match = files.length == 1 && peers.length == 1
           ? files.single
-          : _uniqueByName(document, files, peers);
+          : namesakes.length == 1 && documentsByName[nameKey] == 1
+          ? namesakes.single
+          : null;
       if (match == null) {
         stillMissing.add(document);
         continue;
@@ -252,22 +269,6 @@ abstract final class LibraryReconciliation {
       renamed: renamed,
       folders: folders,
     );
-  }
-
-  /// The one file among same-sized [files] that kept [document]'s file name.
-  ///
-  /// Null unless that name is unique among both [files] and [peers].
-  static LibraryFile? _uniqueByName(
-    Document document,
-    List<LibraryFile> files,
-    List<Document> peers,
-  ) {
-    final name = document.fileName;
-    final namedPeers = peers.where((peer) => peer.fileName == name);
-    final namedFiles = files.where((file) => file.path.fileName == name);
-    return namedPeers.length == 1 && namedFiles.length == 1
-        ? namedFiles.single
-        : null;
   }
 
   /// Whether [document] already describes [file].

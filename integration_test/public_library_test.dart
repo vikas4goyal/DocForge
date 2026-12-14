@@ -12,7 +12,9 @@ library;
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
+import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/storage/capture_staging.dart';
+import 'package:doc_scanly/core/storage/public_storage/create_under_free_name.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_storage_factory.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +63,59 @@ void main() {
       final resolved = await store.materialise(path);
       expect(File(resolved.valueOrNull!).existsSync(), isTrue);
       expect(File(resolved.valueOrNull!).readAsStringSync(), '%PDF-1.7');
+
+      await store.delete(path);
+    });
+
+    testWidgets('creating never replaces an existing file', (tester) async {
+      final path = LibraryPath.parse('Integration Create.pdf');
+      await store.writeFile(path, await sourceFile('a.pdf', contents: 'first'));
+
+      final refused = await store.createFile(
+        path,
+        await sourceFile('b.pdf', contents: 'second'),
+      );
+
+      expect(
+        (refused.failureOrNull! as ValidationFailure).issue,
+        ValidationIssue.duplicateDocumentName,
+      );
+      final kept = await store.materialise(path);
+      expect(File(kept.valueOrNull!).readAsStringSync(), 'first');
+
+      final second = await createUnderFreeName(
+        store,
+        title: 'Integration Create',
+        folders: const [],
+        sourcePath: await sourceFile('b.pdf', contents: 'second'),
+      );
+      expect(second.valueOrNull!.path.relative, 'Integration Create (2).pdf');
+
+      await store.delete(path);
+      await store.deleteCreated(second.valueOrNull!);
+      expect(
+        (await store.exists(second.valueOrNull!.path)).valueOrNull,
+        isFalse,
+      );
+    });
+
+    testWidgets('undoing a create spares its replacement', (tester) async {
+      final path = LibraryPath.parse('Integration Undo.pdf');
+      final created = await store.createFile(
+        path,
+        await sourceFile('mine.pdf', contents: 'mine'),
+      );
+      await store.delete(path);
+      await store.writeFile(
+        path,
+        await sourceFile('theirs.pdf', contents: 'theirs'),
+      );
+
+      final undone = await store.deleteCreated(created.valueOrNull!);
+
+      expect(undone.isSuccess, isTrue);
+      final kept = await store.materialise(path);
+      expect(File(kept.valueOrNull!).readAsStringSync(), 'theirs');
 
       await store.delete(path);
     });

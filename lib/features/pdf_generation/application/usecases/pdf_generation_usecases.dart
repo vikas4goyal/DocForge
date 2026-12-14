@@ -4,13 +4,13 @@ library;
 import 'package:doc_scanly/core/contracts/contracts.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
-import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/contracts/models/scanned_page_bundle.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/isolates/cancellation.dart';
 import 'package:doc_scanly/core/jobs/pdf_jobs.dart';
+import 'package:doc_scanly/core/storage/public_storage/create_under_free_name.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/pdf_generation/domain/pdf_composition.dart';
@@ -280,15 +280,6 @@ class SaveDocument {
 
       final now = _clock.now().toUtc();
 
-      // Composed into private storage, then published into the user-visible
-      // library. Composing straight into the library would let a half-written
-      // PDF appear in the user's file browser while it was still being built.
-      final libraryPath = await _availablePathFor(title, folders);
-      if (libraryPath case Failed(:final failure)) {
-        await _deleteFile(pdf.filePath);
-        return Result<Document>.failure(failure);
-      }
-
       // Protected before publishing, never after: encrypting in place would
       // mean an unprotected copy existed in a folder other applications can
       // read, however briefly.
@@ -302,9 +293,14 @@ class SaveDocument {
         sourcePath = protected.valueOrNull!;
       }
 
-      final published = await _store.writeFile(
-        libraryPath.valueOrNull!,
-        sourcePath,
+      // Composed into private storage, then published into the user-visible
+      // library. Composing straight into the library would let a half-written
+      // PDF appear in the user's file browser while it was still being built.
+      final published = await createUnderFreeName(
+        _store,
+        title: title,
+        folders: folders,
+        sourcePath: sourcePath,
       );
       await _deleteFile(pdf.filePath);
       if (sourcePath != pdf.filePath) await _deleteFile(sourcePath);
@@ -312,6 +308,7 @@ class SaveDocument {
       if (published case Failed(:final failure)) {
         return Result<Document>.failure(failure);
       }
+      final created = published.valueOrNull!;
 
       final document = Document(
         id: id,
@@ -321,7 +318,7 @@ class SaveDocument {
         contentModifiedAt: Document.contentStamp(now),
         pageCount: pdf.pageCount,
         sizeInBytes: pdf.sizeInBytes,
-        libraryPath: libraryPath.valueOrNull!,
+        libraryPath: created.path,
         folderId: folderId,
         isProtected: password != null,
         // Retained in the stored model for compatibility with older libraries.
@@ -346,45 +343,11 @@ class SaveDocument {
         // The PDF exists but nothing references it. The library folder is
         // visible in the user's file browser, so an orphan is something they
         // would actually see — it goes with the failed record.
-        await _store.delete(libraryPath.valueOrNull!);
+        await _store.deleteCreated(created);
       }
 
       return saved;
     });
-  }
-
-  /// A library path for [title] in [folders] that nothing already occupies.
-  Future<Result<LibraryPath>> _availablePathFor(
-    String title,
-    List<String> folders,
-  ) async {
-    final existing = await _store.list(folders);
-    // Propagated, not defaulted to empty: without the listing there is no way
-    // to know whether the name is free, and writing anyway would silently
-    // overwrite a document the user still has.
-    if (existing case Failed(:final failure)) {
-      return Result<LibraryPath>.failure(failure);
-    }
-
-    final taken = <String>{
-      for (final entry in existing.valueOrNull!)
-        if (!entry.isFolder) entry.name,
-    };
-
-    final desired = LibraryPath.pdfFileName(LibraryPath.sanitiseName(title));
-
-    try {
-      return Result<LibraryPath>.success(
-        LibraryPath.inFolder(folders, LibraryPath.deduplicate(desired, taken)),
-      );
-    } on InvalidLibraryPath catch (error) {
-      return Result<LibraryPath>.failure(
-        Failure.validation(
-          issue: ValidationIssue.illegalName,
-          debugDetail: '$error',
-        ),
-      );
-    }
   }
 }
 

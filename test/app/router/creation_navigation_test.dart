@@ -68,7 +68,7 @@ void main() {
       final router = await pumpAt(
         tester,
         AppRoutes.home,
-        scan: (_, folders) => markerScreen('into:${folders.join('/')}'),
+        scan: (_, folders) => MarkerScreen('into:${folders.join('/')}'),
       );
 
       unawaited(router.push(route.location, extra: route));
@@ -83,7 +83,7 @@ void main() {
       await pumpAt(
         tester,
         AppRoutes.scan,
-        scan: (_, folders) => markerScreen('into:${folders.join('/')}'),
+        scan: (_, folders) => MarkerScreen('into:${folders.join('/')}'),
       );
 
       expect(find.text('into:'), findsOneWidget);
