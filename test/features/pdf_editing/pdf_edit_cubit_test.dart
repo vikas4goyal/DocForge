@@ -156,7 +156,9 @@ void main() {
       secrets: secrets,
       store: store,
       files: PublicStoreDocumentFileResolver(store),
-      workingDirectory: Directory.systemTemp,
+      // Its own folder: ids are sequential, so a shared one lets a second test
+      // run on the same machine take or delete these working files.
+      workingDirectory: temporary,
       clock: FixedClock(DateTime.utc(2026, 6)),
       ids: SequentialIdGenerator(),
     );
