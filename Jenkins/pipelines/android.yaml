@@ -80,5 +80,5 @@ zealot:
   token_credential_id: "zealot-api-token"
   app: "DocScanly"
   channel: "Android"
-  changelog: ""                 # = the last 10 commit subjects
+  changelog: ""                 # = the commits since the last successful build
   notify_collaborators: true    # Jenkins emails the people added to the app in Zealot
