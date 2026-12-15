@@ -43,7 +43,7 @@ credentials:
   play_service_account: "GOOGLE_SERVICE_ACCOUNT_JSON_KEY_PATH"
 
 # Every push to main or develop builds and uploads to the Play alpha track (production).
-# No staging (Firebase). Other branches and pull requests only build and test.
+# No staging (Firebase). Every branch also uploads a QA build to Zealot (zealot, below).
 environments:
   development:
     dart_defines: {}
@@ -67,3 +67,14 @@ firebase:
   testers: ""
   release_notes: "Improvements and bug fixes"
   service_account_credential_id: "FIREBASE_DISTRIBUTION_SERVICE_ACCOUNT"
+
+# Every branch (main and develop too) and every pull request uploads a QA build here. The app, scheme and
+# channel are created in Zealot when they don't exist.
+zealot:
+  url: "http://192.168.0.52:8901"
+  token_credential_id: "zealot-api-token"
+  app: "DocScanly"
+  scheme: "QA"
+  channel: "Android"
+  branches: ["*"]
+  changelog: ""                 # = the last 10 commit subjects
