@@ -9,3 +9,17 @@ pipelines:
     type: flutter-ios
   android:
     type: flutter-android
+
+# Zealot (QA builds), shared by both pipelines. Which environments deploy there: deploy_to in each one's file.
+# Builds go to app > environment > channel, created when they don't exist.
+zealot:
+  url: "http://192.168.0.52:8901"
+  token_credential_id: "zealot-api-token"
+  app: "DocScanly"
+  changelog: ""                 # = the commits since the last successful build
+  notify_collaborators: true    # Jenkins emails the people added to the app in Zealot
+  # Builds kept per environment, in each channel, all branches together; Zealot deletes older ones for good.
+  keep_builds:
+    development: 20
+    staging: 10
+    production: 30

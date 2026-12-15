@@ -55,18 +55,24 @@ credentials:
   appstore_issuer_id: "APPSTORE_ISSUER_ID"
   appstore_api_key_file: "APPSTORE_API_KEY_PATH"
 
-# Every push to main or develop builds and uploads to TestFlight (production).
-# No staging (Firebase). Other branches and pull requests only build and test.
+# Where each environment deploys: deploy_to lists any of "zealot", "firebase" (both get an Ad Hoc .ipa) and
+# "store" (TestFlight); [] = nowhere. A push deploys one environment, an exact branch name before "*": main and
+# develop deploy production, every other branch development. Staging runs when picked in Build with Parameters.
 environments:
   development:
+    branches: ["*"]
+    auto_deploy: true
+    deploy_to: ["zealot"]
     dart_defines: {}
   staging:
-    branches: []
-    auto_deploy: false
-    dart_defines: {}
+    branches: ["*"]
+    auto_deploy: true
+    deploy_to: ["zealot"]
+    dart_defines: { ENVIRONMENT: "staging" }
   production:
     branches: ["main", "develop"]
     auto_deploy: true            # every push deploys without asking
+    deploy_to: ["zealot", "store"]
     dart_defines: { ENVIRONMENT: "production" }   # read by lib/main.dart
 
 testflight:
@@ -82,3 +88,7 @@ firebase:
   release_notes: ""             # = testflight.changelog
   upload_crashlytics_symbols: true
   service_account_credential_id: "FIREBASE_DISTRIBUTION_SERVICE_ACCOUNT"
+
+# The server and everything shared with the other pipeline: zealot in Jenkins/jenkins-config.yaml.
+zealot:
+  channel: "iOS"
