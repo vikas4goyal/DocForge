@@ -216,7 +216,9 @@ class DashboardScreen extends StatelessWidget {
         content: TextField(
           key: DashboardKeys.createFolderField,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Name'),
+          decoration: const InputDecoration(
+            labelText: LibrarySemantics.nameField,
+          ),
           onChanged: (value) => name = value,
           onSubmitted: (_) => Navigator.of(dialogContext).pop(true),
         ),
@@ -853,7 +855,9 @@ class _Body extends StatelessWidget {
           key: DashboardKeys.renameFolderField,
           autofocus: true,
           initialValue: name,
-          decoration: const InputDecoration(labelText: 'Name'),
+          decoration: const InputDecoration(
+            labelText: LibrarySemantics.nameField,
+          ),
           onChanged: (value) => newName = value,
           onFieldSubmitted: (_) => Navigator.pop(context, true),
         ),

@@ -147,8 +147,8 @@ class DashboardRobot extends Robot {
   /// Scrolls through the library until [key] is built.
   ///
   /// The grid only builds tiles near the visible area, so waiting alone never
-  /// finds a distant one. Given up on quietly: [key] may belong to a menu or
-  /// dialog still opening, which the caller goes on to wait for.
+  /// finds a distant one. Gives up quietly if [key] is not found: it may belong
+  /// to a menu or dialog still opening, which the caller then waits for.
   Future<void> _buildFromList(Key key) async {
     for (var frame = 0; frame < 10 && !has(key); frame++) {
       await tester.pump(const Duration(milliseconds: 100));
