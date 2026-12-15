@@ -81,3 +81,4 @@ zealot:
   app: "DocScanly"
   channel: "Android"
   changelog: ""                 # = the last 10 commit subjects
+  notify_collaborators: true    # Jenkins emails the people added to the app in Zealot
