@@ -30,14 +30,23 @@ Document doc(
   isArchived: isArchived,
 );
 
-/// A store whose listing of chosen folders waits to be released.
+/// A store that can pause folder listings and the next library-wide search.
 class _GatedStore extends InMemoryPublicFileStore {
   final Map<String, Completer<void>> gates = {};
+  Completer<void>? nextSearch;
 
   @override
   Future<Result<List<PublicEntry>>> list(List<String> folders) async {
     await gates[folders.join('/')]?.future;
     return super.list(folders);
+  }
+
+  @override
+  Future<Result<List<PublicEntry>>> listRecursive(List<String> folders) async {
+    final gate = nextSearch;
+    nextSearch = null;
+    await gate?.future;
+    return super.listRecursive(folders);
   }
 }
 
@@ -223,6 +232,23 @@ void main() {
   });
 
   group('searching', () {
+    test('a slow search cannot replace results for newer text', () async {
+      final gate = Completer<void>();
+      store = _GatedStore()..nextSearch = gate;
+      given('Invoices/Receipt.pdf');
+      given('Statement.pdf');
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      final older = cubit.search('receipt');
+      await cubit.search('statement');
+      gate.complete();
+      await older;
+
+      expect(cubit.state.query, 'statement');
+      expect(cubit.state.documents.single.title, 'Statement');
+    });
+
     blocTest<DashboardCubit, DashboardState>(
       'spans the whole library, not the open folder',
       build: build,

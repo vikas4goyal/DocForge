@@ -250,6 +250,23 @@ void main() {
       expect(diff.renamed, isEmpty);
     });
 
+    test('one matching file cannot inherit either of two records', () {
+      final diff = LibraryReconciliation.diff(
+        indexed: [
+          indexed('jan', 'Tax/Jan/Scan.pdf', sizeBytes: 100),
+          indexed('feb', 'Tax/Feb/Scan.pdf', sizeBytes: 100),
+        ],
+        found: [found('Taxes/Scan.pdf', sizeBytes: 100)],
+      );
+
+      expect(diff.renamed, isEmpty);
+      expect(
+        diff.removed.map((document) => document.id.value),
+        unorderedEquals(['jan', 'feb']),
+      );
+      expect(diff.added.single.path.relative, 'Taxes/Scan.pdf');
+    });
+
     test('a unique rename beside an ambiguous pair still resolves', () {
       final diff = LibraryReconciliation.diff(
         indexed: [

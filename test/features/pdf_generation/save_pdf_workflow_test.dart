@@ -259,6 +259,26 @@ void main() {
     expect(writer.saved, isEmpty);
   });
 
+  test('saves a distinct copy in the requested folder', () async {
+    const folderId = FolderId('invoices-2026');
+    store
+      ..folderPaths.add('Work/2026')
+      ..files['Work/2026/Invoice.pdf'] = 'existing invoice';
+
+    final result = await save()(
+      _request(folders: const ['Work', '2026'], folderId: folderId),
+      token: CancellationToken(),
+      onProgress: (_) {},
+    );
+
+    final document = result.valueOrNull!;
+    expect(document.relativePath, 'Work/2026/Invoice (2).pdf');
+    expect(document.folderId, folderId);
+    expect(writer.saved.single, document);
+    expect(store.files['Work/2026/Invoice.pdf'], 'existing invoice');
+    expect(store.files, contains(document.relativePath));
+  });
+
   test('record failure keeps a file that replaced the saved one', () async {
     writer
       ..failure = const Failure.storage()
@@ -456,6 +476,8 @@ void main() {
 SavePdfWorkflowRequest _request({
   List<int> qualities = const <int>[70, 70],
   String? password,
+  List<String> folders = const [],
+  FolderId? folderId,
 }) {
   final pages = <PageRef>[
     for (var index = 0; index < qualities.length; index++)
@@ -469,7 +491,8 @@ SavePdfWorkflowRequest _request({
   );
   return SavePdfWorkflowRequest(
     title: 'Invoice',
-    folders: const <String>[],
+    folders: folders,
+    folderId: folderId,
     sourcePages: pages,
     candidateRequest: GeneratedPdfCandidateRequest(
       pages: <GeneratedPdfCandidatePage>[

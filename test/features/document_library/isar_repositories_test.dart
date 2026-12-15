@@ -135,6 +135,28 @@ void main() {
       expect(archived.valueOrNull!.single.id, archivedDocument.id);
     });
 
+    test('includes active and archived records and excludes Trash', () async {
+      await documents.save(sampleDocument);
+      await documents.save(archivedDocument);
+      final trashed = await documents.save(
+        archivedDocument.copyWith(
+          id: const DocumentId('trashed-archive'),
+          trashId: const TrashId('trash-1'),
+          trashedAt: DateTime.utc(2026),
+        ),
+      );
+      expect(trashed.isSuccess, isTrue);
+
+      final result = await documents.query(
+        filter: DocumentFilter.activeAndArchived,
+      );
+
+      expect(
+        result.valueOrNull!.map((document) => document.id),
+        unorderedEquals([sampleDocument.id, archivedDocument.id]),
+      );
+    });
+
     test('returns only non-archived favourites', () async {
       await documents.save(sampleDocument);
       await documents.save(favouriteDocument);

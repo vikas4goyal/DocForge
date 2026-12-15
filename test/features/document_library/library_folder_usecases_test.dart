@@ -405,6 +405,21 @@ void main() {
     );
   });
 
+  test('a rename preserves an independent iCloud byte path', () async {
+    final document = given('Tax/Receipt.pdf');
+    const cloudPath = 'Cloud archive/Original.pdf';
+    documents.documents[document.id] = document.copyWith(
+      cloudRelativePath: cloudPath,
+    );
+
+    final result = await rename()(const ['Tax'], 'Taxes');
+
+    expect(result.isSuccess, isTrue);
+    final moved = documents.documents[document.id]!;
+    expect(moved.relativePath, 'Taxes/Receipt.pdf');
+    expect(moved.cloudRelativePath, cloudPath);
+  });
+
   test('a refused rename does not repair anything', () async {
     var repairs = 0;
 

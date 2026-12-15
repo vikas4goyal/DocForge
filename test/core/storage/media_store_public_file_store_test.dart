@@ -331,6 +331,28 @@ void main() {
       expect(call['displayName'], 'Receipt.pdf');
     });
 
+    test('create and undo use the flat location and platform name', () async {
+      await store.createFolder(const ['Invoices']);
+      channel.createdName = 'Receipt (1).pdf';
+
+      final created = (await store.createFile(
+        LibraryPath.parse('Invoices/Receipt.pdf'),
+        await sourceFile('in.pdf'),
+      )).valueOrNull!;
+      final undone = await store.deleteCreated(created);
+
+      expect(undone.isSuccess, isTrue);
+      expect(created.path.relative, 'Invoices/Receipt (1).pdf');
+      expect(
+        channel.callTo('createFile')['relativePath'],
+        'Documents/DocScanly/',
+      );
+      final undo = channel.callTo('deleteCreatedFile');
+      expect(undo['relativePath'], 'Documents/DocScanly/');
+      expect(undo['displayName'], 'Receipt (1).pdf');
+      expect(undo['token'], created.token);
+    });
+
     test('a refusal at the root is a real failure', () async {
       // Nothing to fall back to: the library folder itself could not be made.
       final result = await store.createFolder(const []);

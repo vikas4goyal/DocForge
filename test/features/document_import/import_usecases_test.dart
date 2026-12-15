@@ -357,6 +357,19 @@ void main() {
       expect(store.files, {'a.pdf': 'theirs'});
     });
 
+    test('failed import leaves the original with the requested name', () async {
+      final store = _ContestedStore()
+        ..folderPaths.add('Work')
+        ..arrivals.add('Work/a.pdf');
+      final result = await build(
+        writer: _Writer(failure: const Failure.storage()),
+        store: store,
+      )(writeSource('a.pdf'), folders: const ['Work']);
+
+      expect(result.failureOrNull, const Failure.storage());
+      expect(store.files, {'Work/a.pdf': 'theirs'});
+    });
+
     test('removes the stored file when the record cannot be written', () async {
       // Without a record the file is unreachable, so leaving it would be an
       // orphan that only shows up as missing storage.
