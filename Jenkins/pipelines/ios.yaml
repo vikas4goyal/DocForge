@@ -97,3 +97,5 @@ zealot:
   channel: "iOS"
   changelog: ""                 # = the commits since the last successful build
   notify_collaborators: true    # Jenkins emails the people added to the app in Zealot
+  # Builds Zealot keeps per environment, all branches together; older ones are deleted. Same in ios and android.
+  keep_builds: { development: 20, staging: 10, production: 30 }
