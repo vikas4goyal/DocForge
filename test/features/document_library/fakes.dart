@@ -25,6 +25,9 @@ class FakeDocumentRepository implements DocumentRepository {
 
   final Map<DocumentId, Document> documents = {};
 
+  /// The filter of each query made, in order.
+  final List<DocumentFilter> queriedFilters = [];
+
   /// When set, every operation fails with this failure.
   Failure? failure;
 
@@ -52,6 +55,7 @@ class FakeDocumentRepository implements DocumentRepository {
     int? limit,
     int offset = 0,
   }) async {
+    queriedFilters.add(filter);
     if (gate != null) await gate!.future;
     if (failure != null) return Result<List<Document>>.failure(failure!);
 

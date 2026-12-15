@@ -117,6 +117,72 @@ class DashboardRobot extends Robot {
   @override
   Key get screenKey => DashboardKeys.screen;
 
+  /// Taps [key], scrolling the dashboard to it first when it is in the list.
+  ///
+  /// How much of the library fits above the tab bar depends on the device, so
+  /// a tile that is on screen on a tall phone is half hidden on a smaller one.
+  @override
+  Future<void> tap(Key key, {Duration timeout = defaultTimeout}) async {
+    await _reveal(key, timeout: timeout);
+    await super.tap(key, timeout: timeout);
+  }
+
+  /// Waits for [key], then scrolls the dashboard until it can be touched.
+  ///
+  /// Controls outside the scrolling list — the app bar, dialogs, menus — are
+  /// left where they are.
+  Future<void> _reveal(Key key, {Duration timeout = defaultTimeout}) async {
+    await _buildFromList(key);
+    await waitFor(key, timeout: timeout);
+    final inList = find.descendant(
+      of: find.byKey(DashboardKeys.scrollView),
+      matching: find.byKey(key),
+    );
+    if (inList.evaluate().isEmpty) return;
+    // Centred, so neither the tab bar nor the pinned toolbar covers it.
+    await Scrollable.ensureVisible(tester.element(inList), alignment: 0.5);
+    await tester.pump();
+  }
+
+  /// Scrolls through the library until [key] is built.
+  ///
+  /// The grid only builds tiles near the visible area, so waiting alone never
+  /// finds a distant one. Gives up quietly if [key] is not found: it may belong
+  /// to a menu or dialog still opening, which the caller then waits for.
+  Future<void> _buildFromList(Key key) async {
+    for (var frame = 0; frame < 10 && !has(key); frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    if (has(key) || !has(DashboardKeys.scrollView)) return;
+
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(DashboardKeys.scrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+    final start = position.pixels;
+    for (
+      var offset = position.minScrollExtent;
+      !has(key);
+      offset += position.viewportDimension / 2
+    ) {
+      if (offset > position.maxScrollExtent + position.viewportDimension / 2) {
+        position.jumpTo(start);
+        await tester.pump();
+        return;
+      }
+      position.jumpTo(
+        offset.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+      await tester.pump();
+    }
+  }
+
   /// Waits until the dashboard has finished its initial load.
   ///
   /// Waits for the content list *or* the empty state, because an empty library
@@ -159,6 +225,7 @@ class DashboardRobot extends Robot {
   Future<void> selectDocument(String documentId) =>
       step('selecting document $documentId', () async {
         await waitUntilVisible();
+        await _reveal(DashboardKeys.documentTile(documentId));
         await tester.longPress(
           find.byKey(DashboardKeys.documentTile(documentId)),
         );
@@ -289,6 +356,18 @@ class DashboardRobot extends Robot {
       step('opening folder $folderId', () async {
         await waitUntilVisible();
         await tap(DashboardKeys.folderTile(folderId));
+      });
+
+  /// Renames the folder called [name] through its menu.
+  Future<void> renameFolder(String name, String newName) =>
+      step('renaming folder "$name" to "$newName"', () async {
+        await tap(DashboardKeys.folderMenu(name));
+        await tap(DashboardKeys.folderRename);
+        await waitFor(DashboardKeys.renameFolderDialog);
+        await type(DashboardKeys.renameFolderField, newName);
+        await tap(DashboardKeys.renameFolderConfirm);
+        await waitUntilGone(DashboardKeys.renameFolderDialog);
+        await waitFor(DashboardKeys.folderTile(newName));
       });
 
   /// Returns to the library root through the stable breadcrumb control.

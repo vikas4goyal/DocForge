@@ -6,7 +6,9 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/previews/fixtures/fixtures.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_store.dart';
+import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/core/time/clock.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/document_lifecycle.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/reconcile_library.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,6 +31,8 @@ void main() {
   late InMemoryPublicFileStore store;
   late FakeDocumentRepository documents;
   late FakePageRepository pages;
+  late FakeDocumentFileStore files;
+  late InMemorySecureStore secure;
   late InMemoryPreferenceStore preferences;
   late _MovableClock clock;
   late List<String> countedPaths;
@@ -47,7 +51,7 @@ void main() {
   ReconcileLibrary build({Duration? throttle}) => ReconcileLibrary(
     store: store,
     documents: documents,
-    pages: pages,
+    forgetDocument: ForgetDocument(documents, pages, files, secure),
     preferences: preferences,
     clock: clock,
     ids: SequentialIdGenerator(prefix: 'found'),
@@ -65,6 +69,8 @@ void main() {
     store = InMemoryPublicFileStore();
     documents = FakeDocumentRepository();
     pages = FakePageRepository();
+    files = FakeDocumentFileStore();
+    secure = InMemorySecureStore();
     preferences = InMemoryPreferenceStore();
     clock = _MovableClock(DateTime.utc(2026, 7, 28, 12));
     countedPaths = [];
@@ -148,6 +154,48 @@ void main() {
     });
   });
 
+  group('removed private data', () {
+    const id = DocumentId('a');
+
+    setUp(() async {
+      documents.documents[id] = indexed('a', 'Invoice.pdf');
+      await secure.write(SecureStorageKeys.pdfPassword('a'), 'hunter2');
+      await secure.write(SecureStorageKeys.pdfPasswordRemembered('a'), 'true');
+    });
+
+    test('the password and private files go with the record', () async {
+      await build()();
+
+      expect(secure.values, isEmpty);
+      expect(files.deleted, [id]);
+      expect(documents.documents, isEmpty);
+    });
+
+    test('a failed cleanup keeps the record for the next run', () async {
+      files.failure = const Failure.storage();
+      await build()(force: true);
+      expect(documents.documents, contains(id));
+
+      files.failure = null;
+      await build()(force: true);
+      expect(files.deleted, [id]);
+      expect(documents.documents, isEmpty);
+    });
+
+    test('one failed cleanup does not stop the others', () async {
+      documents.documents[const DocumentId('b')] = indexed(
+        'b',
+        'Other.pdf',
+        sizeBytes: 20,
+      );
+      secure.failNextOperation = true;
+
+      await build()();
+
+      expect(documents.documents, hasLength(1));
+    });
+  });
+
   group('renamed', () {
     test('re-paths the document and keeps its identity', () async {
       documents.documents[const DocumentId('a')] = indexed('a', 'Invoice.pdf');
@@ -188,6 +236,45 @@ void main() {
         documents.documents.values.single.sizeInBytes,
         'much-longer-contents'.length,
       );
+    });
+  });
+
+  group('archived', () {
+    void givenArchived(String relative) {
+      documents.documents[const DocumentId('a')] = indexed(
+        'a',
+        relative,
+      ).copyWith(isArchived: true);
+    }
+
+    test('an archived document is not indexed a second time', () async {
+      store.files['Old.pdf'] = 'pdf-bytes';
+      givenArchived('Old.pdf');
+
+      final result = await build()(force: true);
+
+      expect(result.valueOrNull!.changedAnything, isFalse);
+      expect(documents.documents.values.single.isArchived, isTrue);
+    });
+
+    test('active and archived documents are read in one query', () async {
+      // Two queries would let a document archived or restored in between be
+      // returned by both, or by neither.
+      await build()(force: true);
+
+      expect(documents.queriedFilters, [DocumentFilter.activeAndArchived]);
+    });
+
+    test('an archived document that moved stays archived', () async {
+      store.files['Taxes/Old.pdf'] = 'pdf-bytes';
+      givenArchived('Tax/Old.pdf');
+
+      await build()(force: true);
+
+      final kept = documents.documents.values.single;
+      expect(kept.id, const DocumentId('a'));
+      expect(kept.relativePath, 'Taxes/Old.pdf');
+      expect(kept.isArchived, isTrue);
     });
   });
 

@@ -163,9 +163,11 @@ abstract final class LibraryReconciliation {
   /// 2. Whatever is left over on each side is matched by size, and *only when
   ///    that match is unique* — exactly one orphaned document and exactly one
   ///    unclaimed file of that length. Then it is the same document under a new
-  ///    name. Two documents of identical length renamed in the same pass are
-  ///    genuinely indistinguishable, so they are reported as removals and
-  ///    additions rather than paired by guesswork.
+  ///    name. When several share a length, the file name may still single one
+  ///    out, which is what a moved or renamed folder looks like: every path
+  ///    changes but no file name does. Two documents of identical length that
+  ///    both changed name are genuinely indistinguishable, so they are reported
+  ///    as removals and additions rather than paired by guesswork.
   /// 3. Only then is the remainder called added and removed.
   ///
   /// Reversing 2 and 3 would make every rename look like a delete followed by
@@ -215,6 +217,19 @@ abstract final class LibraryReconciliation {
     for (final document in unmatchedDocuments) {
       documentsBySize.putIfAbsent(document.sizeInBytes, () => []).add(document);
     }
+    // The same, with the file name added. Grouped once here rather than
+    // searched per document, which is quadratic in a large moved folder.
+    final filesByName = <(int, String), List<LibraryFile>>{};
+    for (final file in unmatchedFiles) {
+      filesByName
+          .putIfAbsent((file.fingerprint, file.path.fileName), () => [])
+          .add(file);
+    }
+    final documentsByName = <(int, String), int>{};
+    for (final document in unmatchedDocuments) {
+      final key = (document.sizeInBytes, document.fileName);
+      documentsByName[key] = (documentsByName[key] ?? 0) + 1;
+    }
 
     final renamed = <RenamedDocument>[];
     final claimedFiles = <String>{};
@@ -227,13 +242,20 @@ abstract final class LibraryReconciliation {
       // Unique on both sides or not at all. Pairing one of three same-sized
       // documents with one of three same-sized files would be a coin toss
       // whose loser silently inherits another document's history.
-      if (files.length != 1 || peers.length != 1) {
+      final nameKey = (document.sizeInBytes, document.fileName);
+      final namesakes = filesByName[nameKey] ?? const <LibraryFile>[];
+      final match = files.length == 1 && peers.length == 1
+          ? files.single
+          : namesakes.length == 1 && documentsByName[nameKey] == 1
+          ? namesakes.single
+          : null;
+      if (match == null) {
         stillMissing.add(document);
         continue;
       }
 
-      claimedFiles.add(files.single.path.relative);
-      renamed.add(RenamedDocument(document: document, file: files.single));
+      claimedFiles.add(match.path.relative);
+      renamed.add(RenamedDocument(document: document, file: match));
     }
 
     // 3. What nothing claimed.

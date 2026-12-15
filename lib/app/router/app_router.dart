@@ -26,6 +26,10 @@ typedef DocumentScreenBuilder =
 typedef FolderScreenBuilder =
     Widget Function(BuildContext context, FolderId id);
 
+/// Builds the creation flow, saving into [folders] relative to the library root.
+typedef CreateDocumentScreenBuilder =
+    Widget Function(BuildContext context, List<String> folders);
+
 /// Builds a route-scoped Save PDF screen from an opaque session handle.
 typedef SavePdfScreenBuilder =
     Widget Function(BuildContext context, String sessionHandle);
@@ -80,7 +84,7 @@ class AppScreens {
   final ScreenBuilder home;
 
   /// The creation flow: the page table and the loop that fills it.
-  final ScreenBuilder scan;
+  final CreateDocumentScreenBuilder scan;
 
   /// All documents.
   final ScreenBuilder documents;
@@ -171,7 +175,15 @@ GoRouter createAppRouter({
       ),
       GoRoute(
         path: AppRoutes.scan,
-        builder: (context, state) => screens.scan(context),
+        builder: (context, state) {
+          // A deep link or a screen with no open folder carries no destination,
+          // and saves into the library root.
+          final route = state.extra;
+          return screens.scan(
+            context,
+            route is CreateDocumentRoute ? route.folders : const [],
+          );
+        },
       ),
       if (screens.savePdf != null)
         GoRoute(

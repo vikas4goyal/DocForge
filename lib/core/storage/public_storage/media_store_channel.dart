@@ -36,6 +36,9 @@ class MediaStoreException implements Exception {
   /// Whether the addressed item does not exist.
   bool get isNotFound => code == codeNotFound;
 
+  /// Whether the requested name is already in use.
+  bool get isAlreadyExists => code == codeAlreadyExists;
+
   /// Whether the platform refused to create a nested folder.
   ///
   /// Some OEM builds reject an insert whose `RELATIVE_PATH` names a folder
@@ -48,6 +51,9 @@ class MediaStoreException implements Exception {
 
   /// Code reported when the addressed item does not exist.
   static const codeNotFound = 'not_found';
+
+  /// Code reported when the requested name is already in use.
+  static const codeAlreadyExists = 'already_exists';
 
   /// Code reported when a nested `RELATIVE_PATH` was refused.
   static const codeNestedUnsupported = 'nested_unsupported';
@@ -189,6 +195,43 @@ class MediaStoreChannel {
     'relativePath': relativePath,
     'displayName': displayName,
     'sourcePath': sourcePath,
+  });
+
+  /// Copies [sourcePath] into a new item at [relativePath]/[displayName].
+  ///
+  /// Throws [MediaStoreException] with [MediaStoreException.codeAlreadyExists]
+  /// rather than replacing an item of that name. The returned `displayName` is
+  /// the one the item really got, which differs when a file this application
+  /// may not see had the requested name; `token` is what [deleteCreatedFile]
+  /// recognises the item by.
+  Future<({String displayName, String token})> createFile({
+    required String relativePath,
+    required String displayName,
+    required String sourcePath,
+  }) async {
+    final raw = (await _invoke<Map<Object?, Object?>>('createFile', {
+      'relativePath': relativePath,
+      'displayName': displayName,
+      'sourcePath': sourcePath,
+    }))!;
+    return (
+      displayName: raw['displayName']! as String,
+      token: raw['token']! as String,
+    );
+  }
+
+  /// Deletes the item [createFile] returned [token] for, and no other.
+  ///
+  /// [relativePath] and [displayName] locate it on versions without item
+  /// identifiers, where [token] then decides whether it is still the same file.
+  Future<void> deleteCreatedFile({
+    required String relativePath,
+    required String displayName,
+    required String token,
+  }) => _invoke<void>('deleteCreatedFile', {
+    'relativePath': relativePath,
+    'displayName': displayName,
+    'token': token,
   });
 
   /// Copies the item at [relativePath]/[displayName] out to [destinationPath].

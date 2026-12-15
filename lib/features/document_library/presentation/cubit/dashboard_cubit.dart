@@ -278,17 +278,22 @@ class DashboardCubit extends Cubit<DashboardState> {
   /// documents and so keeps no selection, and Try again would then have
   /// nothing to retry.
   ///
-  /// Nothing is restored when the user left the folder or cancelled the
-  /// selection while the reload ran: those documents may not even be visible
+  /// Nothing is restored when the user left the folder, searched or cancelled
+  /// the selection while the reload ran: those documents may not even be visible
   /// any more, and a later bulk action must never act on hidden documents.
   Future<void> _refreshKeepingOutcome() async {
     final outcome = state.bulkOutcome;
     final status = state.bulkStatus;
     final path = state.path;
+    final query = state.query;
     final resets = _selectionResets;
     await load();
     if (isClosed || outcome == null) return;
-    if (resets != _selectionResets || !_samePath(path, state.path)) return;
+    if (resets != _selectionResets ||
+        query != state.query ||
+        !_samePath(path, state.path)) {
+      return;
+    }
     final failedIds = [for (final item in outcome.failed) item.documentId];
     emit(
       state.copyWith(
@@ -483,12 +488,22 @@ class DashboardCubit extends Cubit<DashboardState> {
     await openPath(state.path.sublist(0, state.path.length - 1));
   }
 
+  /// Counts reads of the library, so only the latest one is shown.
+  ///
+  /// Reads overlap — closing a route reloads the open folder just as the user
+  /// opens another — and a slower earlier one must not put its folder's
+  /// contents under the path that replaced it.
+  int _reads = 0;
+
+  bool _isStale(int read) => isClosed || read != _reads;
+
   /// Records a search query and shows what matches.
   ///
   /// A search spans the whole library rather than the open folder: someone who
   /// remembers a document's name rarely remembers which folder it is in, which
   /// is why they are searching.
   Future<void> search(String query) async {
+    final read = ++_reads;
     emit(state.copyWith(query: query));
 
     if (query.trim().isEmpty) {
@@ -500,7 +515,7 @@ class DashboardCubit extends Cubit<DashboardState> {
       index.query(),
       store.listRecursive(const []),
     ]);
-    if (isClosed) return;
+    if (_isStale(read)) return;
 
     final needle = query.trim().toLowerCase();
     final found = results[0] as Result<List<Document>>;
@@ -550,10 +565,11 @@ class DashboardCubit extends Cubit<DashboardState> {
 
   /// Reads [path]'s contents and shows them.
   Future<void> _loadFolder(List<String> path) async {
+    final read = ++_reads;
     emit(state.copyWith(status: DashboardStatus.loading, path: path));
 
     final listed = await store.list(path);
-    if (isClosed) return;
+    if (_isStale(read)) return;
 
     if (listed case Failed(:final failure)) {
       emit(state.copyWith(status: DashboardStatus.failure, failure: failure));
@@ -561,7 +577,7 @@ class DashboardCubit extends Cubit<DashboardState> {
     }
 
     final indexed = await index.query();
-    if (isClosed) return;
+    if (_isStale(read)) return;
 
     final byPath = <String, Document>{
       for (final document in indexed.valueOrNull ?? const <Document>[])
@@ -601,7 +617,7 @@ class DashboardCubit extends Cubit<DashboardState> {
     documents.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
     final bytes = await store.totalBytes();
-    if (isClosed) return;
+    if (_isStale(read)) return;
 
     // Recents span the library rather than the open folder, and only matter at
     // the root: inside a folder the user has already said what they are
@@ -614,6 +630,8 @@ class DashboardCubit extends Cubit<DashboardState> {
     final favourites = await index.count(filter: DocumentFilter.favourites);
     final archived = await index.count(filter: DocumentFilter.archived);
     final trashEntries = path.isEmpty ? await loadTrash?.call() : null;
+    if (_isStale(read)) return;
+
     final visibleIds = documents.map((document) => document.id).toSet();
     final retainedSelection = [
       for (final id in state.selectedDocumentIds)

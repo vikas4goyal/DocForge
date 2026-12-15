@@ -259,6 +259,21 @@ void main() {
     expect(writer.saved, isEmpty);
   });
 
+  test('record failure keeps a file that replaced the saved one', () async {
+    writer
+      ..failure = const Failure.storage()
+      ..onSave = () => store.files['Invoice.pdf'] = 'theirs';
+
+    final result = await save()(
+      _request(),
+      token: CancellationToken(),
+      onProgress: (_) {},
+    );
+
+    expect(result.failureOrNull, const Failure.storage());
+    expect(store.files, {'Invoice.pdf': 'theirs'});
+  });
+
   test('record failure removes authoritative bytes', () async {
     writer.failure = const Failure.storage();
 
@@ -576,11 +591,15 @@ class _Writer implements DocumentWriter {
   final List<Document> saved = <Document>[];
   Failure? failure;
 
+  /// Runs when a save is attempted, before its outcome.
+  void Function()? onSave;
+
   @override
   Future<Result<Document>> save(
     Document document,
     List<DocumentPage> pages,
   ) async {
+    onSave?.call();
     final configured = failure;
     if (configured != null) {
       return Result<Document>.failure(configured);

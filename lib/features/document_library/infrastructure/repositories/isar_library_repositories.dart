@@ -131,6 +131,7 @@ class IsarDocumentRepository implements DocumentRepository {
             .isArchivedEqualTo(false)
             .and()
             .folderUuidEqualTo(folderId?.value),
+      DocumentFilter.activeAndArchived => base.trashUuidIsNull(),
     };
   }
 

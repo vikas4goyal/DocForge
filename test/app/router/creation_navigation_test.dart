@@ -31,10 +31,14 @@ class _UnlockedGate implements AppLockGate {
 }
 
 void main() {
-  Future<GoRouter> pumpAt(WidgetTester tester, String location) async {
+  Future<GoRouter> pumpAt(
+    WidgetTester tester,
+    String location, {
+    CreateDocumentScreenBuilder? scan,
+  }) async {
     final router = createAppRouter(
       guard: RouteGuard(lockGate: _UnlockedGate(), onboardingGate: _OpenGate()),
-      screens: markerScreens(),
+      screens: markerScreens(scan: scan),
       initialLocation: location,
     );
 
@@ -57,6 +61,32 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('scan'), findsOneWidget);
+    });
+
+    testWidgets('carries the folder that was open', (tester) async {
+      final route = CreateDocumentRoute(folders: const ['Work', '2026']);
+      final router = await pumpAt(
+        tester,
+        AppRoutes.home,
+        scan: (_, folders) => MarkerScreen('into:${folders.join('/')}'),
+      );
+
+      unawaited(router.push(route.location, extra: route));
+      await tester.pumpAndSettle();
+
+      expect(find.text('into:Work/2026'), findsOneWidget);
+    });
+
+    testWidgets('saves into the root when no folder is carried', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        AppRoutes.scan,
+        scan: (_, folders) => MarkerScreen('into:${folders.join('/')}'),
+      );
+
+      expect(find.text('into:'), findsOneWidget);
     });
 
     testWidgets('backing out returns to where the user was', (tester) async {

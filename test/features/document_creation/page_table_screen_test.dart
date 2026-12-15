@@ -186,6 +186,26 @@ void main() {
 
       expect(cubit.state.pageCount, 2);
       expect(find.text('Undo'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
+    });
+
+    testWidgets('undo waits for a screen-reader user', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpTable(tester, pages: 3);
+
+      await tester.tap(find.byKey(CreationKeys.rowDeleteButton).first);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Undo'), findsOneWidget);
     });
 
     testWidgets('undo puts the page back', (tester) async {

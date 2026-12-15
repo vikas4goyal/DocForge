@@ -68,6 +68,37 @@ void main() {
     expect(dashboard.isVisible, isTrue);
   });
 
+  testWidgets('a folder is renamed and Dashboard returns to the root', (
+    tester,
+  ) async {
+    final app = await bootDocScanly(tester);
+    final dashboard = DashboardRobot(tester);
+    final shell = TabShellRobot(tester);
+    await dashboard.waitUntilLoaded();
+    await dashboard.createFolder('Receipts');
+    await dashboard.waitUntilLoaded();
+    await dashboard.renameFolder('Receipts', 'Bills');
+    expect(dashboard.containsFolder('Receipts'), isFalse);
+    final listed = await app.publicStore.list(const []);
+    expect(listed.valueOrNull!.map((entry) => entry.name), ['Bills']);
+
+    await dashboard.openFolder('Bills');
+    await dashboard.waitUntilLoaded();
+    await dashboard.createFolder('2026');
+    await dashboard.waitUntilLoaded();
+    await dashboard.openFolder('2026');
+    await dashboard.waitUntilLoaded();
+
+    // Settings and back keeps the folder; tapping Dashboard again leaves it.
+    await shell.openSettings();
+    await shell.openDashboard();
+    await dashboard.waitUntilLoaded();
+    expect(dashboard.containsFolder('Bills'), isFalse);
+    await shell.openDashboard();
+    await dashboard.waitUntilLoaded();
+    expect(dashboard.containsFolder('Bills'), isTrue);
+  });
+
   testWidgets('a nested folder tree can be cancelled, restored and purged', (
     tester,
   ) async {

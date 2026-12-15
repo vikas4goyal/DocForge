@@ -18,6 +18,18 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
 
+/// Refuses the first save and accepts every later one.
+class _FailsFirstSave extends FakeDocumentRepository {
+  bool _failed = false;
+
+  @override
+  Future<Result<Document>> save(Document document) async {
+    if (_failed) return super.save(document);
+    _failed = true;
+    return const Result<Document>.failure(Failure.storage());
+  }
+}
+
 void main() {
   late InMemoryPublicFileStore store;
   late FakeFolderRepository folders;
@@ -320,6 +332,77 @@ void main() {
 
     expect(result.failureOrNull, isA<StorageFailure>());
     expect(repairs, 1);
+  });
+
+  test('a rename the index cannot follow fails and repairs', () async {
+    given('Tax/Receipt.pdf');
+    documents.failure = const Failure.storage();
+    var repairs = 0;
+
+    final result = await RenameLibraryFolder(
+      store,
+      folders,
+      documents,
+      repairIndex: () async => repairs++,
+    )(const ['Tax'], 'Taxes');
+
+    expect(result.failureOrNull, isA<StorageFailure>());
+    expect(repairs, 1);
+    expect(store.files.keys, contains('Taxes/Receipt.pdf'));
+  });
+
+  test('a document failure still moves the folder record', () async {
+    await create()('Tax');
+    given('Tax/Receipt.pdf');
+    documents.failure = const Failure.storage();
+
+    final result = await rename()(const ['Tax'], 'Taxes');
+
+    expect(result.failureOrNull, isA<StorageFailure>());
+    expect(folders.folders.values.single.relativePath, 'Taxes');
+  });
+
+  test('a save that fails once is retried rather than repaired', () async {
+    final flaky = _FailsFirstSave();
+    final first = given('Tax/Jan/Scan.pdf');
+    final second = given('Tax/Feb/Scan.pdf');
+    flaky.documents.addAll(documents.documents);
+    var repairs = 0;
+
+    final result = await RenameLibraryFolder(
+      store,
+      folders,
+      flaky,
+      repairIndex: () async => repairs++,
+    )(const ['Tax'], 'Taxes');
+
+    expect(result.isSuccess, isTrue);
+    expect(repairs, 0);
+    expect(flaky.documents[first.id]!.relativePath, 'Taxes/Jan/Scan.pdf');
+    expect(flaky.documents[second.id]!.relativePath, 'Taxes/Feb/Scan.pdf');
+  });
+
+  test('a rename carries archived documents and nested folders', () async {
+    final createFolder = create();
+    await createFolder('Tax');
+    await createFolder('2026', parent: const ['Tax']);
+    final archived = given('Tax/2026/Old.pdf');
+    documents.documents[archived.id] = archived.copyWith(
+      isArchived: true,
+      cloudRelativePath: 'Tax/2026/Old.pdf',
+    );
+    final result = await rename()(const ['Tax'], 'Taxes');
+
+    expect(result.isSuccess, isTrue);
+    final moved = documents.documents[archived.id]!;
+    expect(moved.relativePath, 'Taxes/2026/Old.pdf');
+    expect(moved.cloudRelativePath, 'Taxes/2026/Old.pdf');
+    expect(
+      folders.folders.values.map(
+        (folder) => (folder.name, folder.relativePath),
+      ),
+      unorderedEquals([('Taxes', 'Taxes'), ('2026', 'Taxes/2026')]),
+    );
   });
 
   test('a refused rename does not repair anything', () async {

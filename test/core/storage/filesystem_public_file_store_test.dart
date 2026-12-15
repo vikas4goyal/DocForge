@@ -55,6 +55,94 @@ void main() {
     expect(Directory('${cloudRoot.path}/DocScanly').existsSync(), isFalse);
   });
 
+  group('createFile', () {
+    final path = LibraryPath.parse('Tax/Receipt.pdf');
+    File onDisk() => File('${root().path}/Tax/Receipt.pdf');
+
+    test('copies the source, creating missing parents', () async {
+      final result = await store.createFile(path, await sourceFile('in.pdf'));
+
+      expect(result.valueOrNull!.path, path);
+      expect(onDisk().readAsStringSync(), 'pdf-bytes');
+    });
+
+    test('keeps whatever already has the name', () async {
+      onDisk()
+        ..createSync(recursive: true)
+        ..writeAsStringSync('theirs');
+
+      final result = await store.createFile(path, await sourceFile('in.pdf'));
+
+      expect(
+        (result.failureOrNull! as ValidationFailure).issue,
+        ValidationIssue.duplicateDocumentName,
+      );
+      expect(onDisk().readAsStringSync(), 'theirs');
+    });
+
+    test('a folder of that name counts as occupied', () async {
+      Directory(onDisk().path).createSync(recursive: true);
+
+      final result = await store.createFile(path, await sourceFile('in.pdf'));
+
+      expect(result.failureOrNull, isA<ValidationFailure>());
+    });
+
+    test('a missing source leaves nothing behind', () async {
+      final result = await store.createFile(path, '${container.path}/gone');
+
+      expect(result.failureOrNull, isA<NotFoundFailure>());
+      expect(onDisk().existsSync(), isFalse);
+    });
+
+    test('a copy that fails gives the name back', () async {
+      final source = await sourceFile('locked.pdf');
+      await Process.run('chmod', ['000', source]);
+
+      final result = await store.createFile(path, source);
+
+      expect(result.isFailure, isTrue);
+      expect(onDisk().existsSync(), isFalse);
+    });
+  });
+
+  group('deleteCreated', () {
+    final path = LibraryPath.parse('Receipt.pdf');
+    File onDisk() => File('${root().path}/Receipt.pdf');
+
+    test('deletes the file it created', () async {
+      final created = await store.createFile(path, await sourceFile('in.pdf'));
+
+      final result = await store.deleteCreated(created.valueOrNull!);
+
+      expect(result.isSuccess, isTrue);
+      expect(onDisk().existsSync(), isFalse);
+    });
+
+    test('keeps a file that has taken its place', () async {
+      final created = await store.createFile(path, await sourceFile('in.pdf'));
+      onDisk()
+        ..deleteSync()
+        // The same length, so only its age tells it apart.
+        ..writeAsStringSync('new-bytes')
+        ..setLastModifiedSync(DateTime.utc(2030));
+
+      final result = await store.deleteCreated(created.valueOrNull!);
+
+      expect(result.isSuccess, isTrue);
+      expect(onDisk().readAsStringSync(), 'new-bytes');
+    });
+
+    test('succeeds when the file is already gone', () async {
+      final created = await store.createFile(path, await sourceFile('in.pdf'));
+      onDisk().deleteSync();
+
+      final result = await store.deleteCreated(created.valueOrNull!);
+
+      expect(result.isSuccess, isTrue);
+    });
+  });
+
   group('writeFile', () {
     test('copies the source into the library root', () async {
       final path = LibraryPath.parse('Receipt.pdf');

@@ -73,6 +73,13 @@ abstract interface class FolderReader {
   Future<Result<Folder>> findById(FolderId id);
 }
 
+/// Finds the record of the library folder at [folders], relative to the root.
+///
+/// Returns null at the root, for a directory that has no record (one created
+/// in the file browser), and when the lookup fails: the document's path already
+/// says where it is, so a missing assignment must never block saving it.
+typedef FolderIdResolver = Future<FolderId?> Function(List<String> folders);
+
 /// Turns captured or imported pages into a stored document.
 ///
 /// Implemented by `pdf-generation`. Consumed by scanning and import, so neither

@@ -2,9 +2,12 @@ import 'package:doc_scanly/app/cloud_library_reconciler.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
+import 'package:doc_scanly/core/storage/key_value_store.dart';
+import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/cloud_storage/infrastructure/datasource/scripted_icloud_platform.dart';
 import 'package:doc_scanly/features/cloud_storage/infrastructure/repositories/platform_cloud_container_repository.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/document_lifecycle.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../document_library/fakes.dart';
@@ -14,6 +17,7 @@ void main() {
   late FakeDocumentRepository documents;
   late FakeFolderRepository folders;
   late FakePageRepository pages;
+  late InMemorySecureStore secure;
   late ReconcileCloudLibrary reconcile;
 
   setUp(() {
@@ -21,11 +25,17 @@ void main() {
     documents = FakeDocumentRepository();
     folders = FakeFolderRepository();
     pages = FakePageRepository();
+    secure = InMemorySecureStore();
     reconcile = ReconcileCloudLibrary(
       cloud: PlatformCloudContainerRepository(platform),
       documents: documents,
       folders: folders,
-      pages: pages,
+      forgetDocument: ForgetDocument(
+        documents,
+        pages,
+        FakeDocumentFileStore(),
+        secure,
+      ),
       clock: FixedClock(DateTime.utc(2026, 8, 4)),
       ids: SequentialIdGenerator(prefix: 'cloud'),
       batchSize: 2,
@@ -71,7 +81,12 @@ void main() {
       cloud: PlatformCloudContainerRepository(platform),
       documents: documents,
       folders: folders,
-      pages: pages,
+      forgetDocument: ForgetDocument(
+        documents,
+        pages,
+        FakeDocumentFileStore(),
+        secure,
+      ),
       clock: FixedClock(DateTime.utc(2026, 8, 4)),
       ids: SequentialIdGenerator(),
     );
@@ -97,11 +112,17 @@ void main() {
         _document(path: 'Cloud.pdf', resourceIdentifier: 'resource-a'),
         _document(path: 'Local.pdf', id: 'local-1'),
       ]);
+      await secure.write(SecureStorageKeys.pdfPassword('doc-1'), 'hunter2');
       reconcile = ReconcileCloudLibrary(
         cloud: PlatformCloudContainerRepository(platform),
         documents: documents,
         folders: folders,
-        pages: pages,
+        forgetDocument: ForgetDocument(
+          documents,
+          pages,
+          FakeDocumentFileStore(),
+          secure,
+        ),
         clock: FixedClock(DateTime.utc(2026, 8, 4)),
         ids: SequentialIdGenerator(),
       );
@@ -110,6 +131,7 @@ void main() {
 
       expect(outcome.removed, 1);
       expect(documents.documents.keys, [const DocumentId('local-1')]);
+      expect(secure.values, isEmpty);
     },
   );
 

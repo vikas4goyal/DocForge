@@ -28,6 +28,10 @@ The application SHALL present a persistent, platform-adaptive bottom bar contain
 - **WHEN** the user activates `app_tab_dashboard` with semantics label “Dashboard, tab”
 - **THEN** the dashboard is displayed and Dashboard is announced as selected
 
+#### Scenario: Dashboard tapped inside a folder
+- **WHEN** the dashboard is showing a folder at any depth, or search results, and the user activates `app_tab_dashboard`
+- **THEN** the dashboard shows the library root
+
 #### Scenario: Create PDF starts a session
 - **WHEN** the user activates `app_tab_create` with semantics label “Create PDF”
 - **THEN** a new PDF creation session is started and the page table screen is displayed

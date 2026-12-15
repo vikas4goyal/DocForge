@@ -12,6 +12,7 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/cloud_storage/domain/entities/cloud_availability.dart';
 import 'package:doc_scanly/features/cloud_storage/domain/repositories/cloud_container_repository.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/document_lifecycle.dart';
 import 'package:doc_scanly/features/document_library/domain/repositories/library_repositories.dart';
 
 /// Summary of one cloud metadata reconciliation pass.
@@ -52,7 +53,7 @@ class ReconcileCloudLibrary {
     required this.cloud,
     required this.documents,
     required this.folders,
-    required this.pages,
+    required this.forgetDocument,
     required this.clock,
     required this.ids,
     this.batchSize = 200,
@@ -67,8 +68,9 @@ class ReconcileCloudLibrary {
   /// Searchable folder index.
   final FolderRepository folders;
 
-  /// Page rows removed with externally deleted documents.
-  final PageRepository pages;
+  /// Removes the record of an externally deleted document, with everything
+  /// private to it.
+  final ForgetDocument forgetDocument;
 
   /// Supplies timestamps for metadata that does not expose one.
   final Clock clock;
@@ -115,18 +117,13 @@ class ReconcileCloudLibrary {
         .where((path) => path.isNotEmpty)
         .toSet();
 
-    final current = await documents.query();
+    final current = await documents.query(
+      filter: DocumentFilter.activeAndArchived,
+    );
     if (current case Failed(:final failure)) {
       return Result<CloudReconcileOutcome>.failure(failure);
     }
-    final archived = await documents.query(filter: DocumentFilter.archived);
-    if (archived case Failed(:final failure)) {
-      return Result<CloudReconcileOutcome>.failure(failure);
-    }
-    final indexed = <Document>[
-      ...current.valueOrNull!,
-      ...archived.valueOrNull!,
-    ];
+    final indexed = current.valueOrNull!;
     final indexedFolders = await folders.all();
     if (indexedFolders case Failed(:final failure)) {
       return Result<CloudReconcileOutcome>.failure(failure);
@@ -224,11 +221,7 @@ class ReconcileCloudLibrary {
           document.cloudResourceIdentifier != null &&
           !seenDocuments.contains(document.id),
     )) {
-      final pageDelete = await pages.deleteForDocument(document.id);
-      if (pageDelete case Failed(:final failure)) {
-        return Result<CloudReconcileOutcome>.failure(failure);
-      }
-      final deleted = await documents.delete(document.id);
+      final deleted = await forgetDocument(document.id);
       if (deleted case Failed(:final failure)) {
         return Result<CloudReconcileOutcome>.failure(failure);
       }

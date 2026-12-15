@@ -54,41 +54,43 @@ ScreenBuilder buildHomeScreen({
   Future<void> Function()? onLibraryRefresh,
   Key? libraryRefreshKey,
 }) {
-  return (context) => _TabShell(
-    onCreate: () => context.push(AppRoutes.scan),
-    // The provider is outermost so both import paths — the sheet the user
-    // opens and the content another application shares in — sit inside it and
-    // can reload the dashboard when they finish. The watcher still wraps the
-    // dashboard rather than a route that comes and goes, so a share arriving
-    // while the user is deep in another flow is not dropped.
-    // The provider is outermost so both import paths — the sheet the user
-    // opens and the content another application shares in — sit inside it and
-    // can reload the dashboard when they finish. The watcher still wraps the
-    // dashboard rather than a route that comes and goes, so a share arriving
-    // while the user is deep in another flow is not dropped.
-    dashboard: BlocProvider(
-      create: (_) => DashboardCubit(
-        store: library.publicStore,
-        index: library.documents,
-        inspectTrashCandidate: library.inspectTrashCandidate,
-        moveFolderTreeToTrash: library.moveFolderTreeToTrash,
-        restoreTrashEntry: library.restoreTrashEntry,
-        renameLibraryFolder: library.renameLibraryFolder,
-        loadTrash: library.loadTrash,
-        bulkArchiveDocuments: BulkArchiveDocuments(
-          library.archiveDocument.call,
-        ),
-        bulkTrashDocuments: BulkTrashDocuments(
-          library.moveDocumentToTrash.call,
-        ),
-        loadDisplayDensity: library.loadDisplayDensity,
-        saveDisplayDensity: library.saveDisplayDensity,
-        bulkMoveDocuments: library.bulkMoveDocuments,
-        moveLibraryFolder: library.moveLibraryFolder,
-        loadMoveDestinations: library.loadMoveDestinations,
-      )..load(),
-      child: Builder(
-        builder: (dashboardContext) => HomeRefreshListener(
+  // The provider is outermost so the Create button can read the open folder, and
+  // so both import paths — the sheet the user opens and the content another
+  // application shares in — can reload the dashboard when they finish. The
+  // watcher still wraps the dashboard rather than a route that comes and goes,
+  // so a share arriving while the user is deep in another flow is not dropped.
+  return (context) => BlocProvider(
+    create: (_) => DashboardCubit(
+      store: library.publicStore,
+      index: library.documents,
+      inspectTrashCandidate: library.inspectTrashCandidate,
+      moveFolderTreeToTrash: library.moveFolderTreeToTrash,
+      restoreTrashEntry: library.restoreTrashEntry,
+      renameLibraryFolder: library.renameLibraryFolder,
+      loadTrash: library.loadTrash,
+      bulkArchiveDocuments: BulkArchiveDocuments(library.archiveDocument.call),
+      bulkTrashDocuments: BulkTrashDocuments(library.moveDocumentToTrash.call),
+      loadDisplayDensity: library.loadDisplayDensity,
+      saveDisplayDensity: library.saveDisplayDensity,
+      bulkMoveDocuments: library.bulkMoveDocuments,
+      moveLibraryFolder: library.moveLibraryFolder,
+      loadMoveDestinations: library.loadMoveDestinations,
+    )..load(),
+    child: Builder(
+      builder: (dashboardContext) => _TabShell(
+        onCreate: () {
+          // Read on tap, not on build: the open folder changes underneath.
+          final route = CreateDocumentRoute(
+            folders: dashboardContext.read<DashboardCubit>().state.path,
+          );
+          unawaited(context.push(route.location, extra: route));
+        },
+        onDashboardReselected: () {
+          final cubit = dashboardContext.read<DashboardCubit>();
+          if (cubit.state.isAtRoot && !cubit.state.isSearching) return;
+          unawaited(cubit.openPath(const []));
+        },
+        dashboard: HomeRefreshListener(
           observer: routeObserver,
           // Saving a scan and reviewing imported pages both leave a route above
           // Home and both can change what the library holds. Home is built once
@@ -129,9 +131,9 @@ ScreenBuilder buildHomeScreen({
             ),
           ),
         ),
+        settings: settings(context),
       ),
     ),
-    settings: settings(context),
   );
 }
 
@@ -145,11 +147,15 @@ class _TabShell extends StatefulWidget {
     required this.dashboard,
     required this.settings,
     required this.onCreate,
+    required this.onDashboardReselected,
   });
 
   final Widget dashboard;
   final Widget settings;
   final VoidCallback onCreate;
+
+  /// Called when Dashboard is tapped while it is already on screen.
+  final VoidCallback onDashboardReselected;
 
   @override
   State<_TabShell> createState() => _TabShellState();
@@ -162,7 +168,15 @@ class _TabShellState extends State<_TabShell> {
   Widget build(BuildContext context) {
     return AppTabScaffold(
       tab: _tab,
-      onTabSelected: (tab) => setState(() => _tab = tab),
+      onTabSelected: (tab) {
+        // Already there, so the tap means "take me to the top": the library
+        // root. Coming back from Settings instead keeps the open folder.
+        if (tab == AppTab.dashboard && _tab == tab) {
+          widget.onDashboardReselected();
+          return;
+        }
+        setState(() => _tab = tab);
+      },
       onCreate: widget.onCreate,
       // Both destinations stay built, so switching away and back returns the
       // user to the folder they were in rather than to the library root.
@@ -229,6 +243,9 @@ Future<void> openImportSheet(
   CreationModule creationFlow,
   PermissionService permissions,
 ) async {
+  // The folder the user is looking at is where they expect an import to land.
+  final folders = context.read<DashboardCubit>().state.path;
+
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -237,13 +254,21 @@ Future<void> openImportSheet(
         importing.gallery,
         importing.files,
         importing.importFiles,
+        folders: folders,
       ),
       child: ImportOptionsSheet(
         onScan: () => Navigator.of(sheetContext).pop(),
         onOpenSettings: permissions.openSettings,
         onReadyForReview: (bundle) {
           Navigator.of(sheetContext).pop();
-          unawaited(reviewImportedPages(context, bundle, creationFlow));
+          unawaited(
+            reviewImportedPages(
+              context,
+              bundle,
+              creationFlow,
+              folders: folders,
+            ),
+          );
         },
         onImported: (state) {
           Navigator.of(sheetContext).pop();
@@ -268,17 +293,22 @@ Future<void> openImportSheet(
 
 /// Opens the scanning flow at its review step, over [bundle].
 ///
+/// The document is saved into [folders], relative to the library root. Content
+/// shared from another application leaves it at the root.
+///
 /// A nested navigator route rather than a top-level one: the flow is transient
 /// and carries state the router has no place holding, which is the same reason
 /// the crop screen is pushed this way.
 Future<void> reviewImportedPages(
   BuildContext context,
   ScannedPageBundle bundle,
-  CreationModule creationFlow,
-) => Navigator.of(context).push<void>(
+  CreationModule creationFlow, {
+  List<String> folders = const [],
+}) => Navigator.of(context).push<void>(
   MaterialPageRoute(
     builder: (routeContext) => CreationFlow(
       module: creationFlow,
+      folders: folders,
       // Imported images arrive as pages with neither layer applied: they are
       // already whatever the user chose to photograph or save, and the crop
       // screen is there if they want one.

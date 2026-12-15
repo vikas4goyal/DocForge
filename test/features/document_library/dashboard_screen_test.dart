@@ -1,11 +1,15 @@
 /// Widget tests for the dashboard.
 library;
 
+import 'dart:async';
+
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
+import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_store.dart';
+import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/library_folder_usecases.dart';
@@ -13,6 +17,7 @@ import 'package:doc_scanly/features/document_library/application/usecases/trash_
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/library_dashboard_keys.dart';
 import 'package:doc_scanly/features/document_library/presentation/screens/dashboard_screen.dart';
+import 'package:doc_scanly/features/document_library/presentation/widgets/dashboard_grid_tile.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +32,15 @@ Finder inList(String text) => find.descendant(
   of: find.byKey(DashboardKeys.contentGrid),
   matching: find.text(text),
 );
+
+/// A store whose listing takes real frames, as a filesystem's does.
+class _SlowListStore extends InMemoryPublicFileStore {
+  @override
+  Future<Result<List<PublicEntry>>> list(List<String> folders) async {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    return super.list(folders);
+  }
+}
 
 void main() {
   late InMemoryPublicFileStore store;
@@ -175,6 +189,121 @@ void main() {
     });
   });
 
+  testWidgets('selection actions stay on screen in a scrolled library', (
+    tester,
+  ) async {
+    for (var index = 10; index < 40; index++) {
+      given('Document $index.pdf');
+    }
+    await pumpDashboard(tester);
+    final toolbar = find.byKey(DashboardKeys.selectionToolbar).hitTestable();
+    final list = find.byKey(DashboardKeys.scrollView);
+
+    await tester.drag(list, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.longPress(
+      find.byType(DashboardDocumentGridTile).hitTestable().first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(toolbar, findsOneWidget);
+
+    await tester.drag(list, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(toolbar, findsOneWidget);
+  });
+
+  group('folder rename', () {
+    /// Opens the rename dialog, then reloads the dashboard beneath it.
+    ///
+    /// In the app closing any route reloads Home, the folder's own menu
+    /// included, so the tile that opened the dialog is gone by the time the
+    /// user confirms.
+    Future<void> openRename(WidgetTester tester) async {
+      store = _SlowListStore();
+      given('Projects/Scan.pdf');
+      final cubit = DashboardCubit(
+        store: store,
+        index: documents,
+        renameLibraryFolder: RenameLibraryFolder(
+          store,
+          FakeFolderRepository(),
+          documents,
+        ),
+      );
+      addTearDown(cubit.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: BlocProvider<DashboardCubit>.value(
+            value: cubit,
+            child: DashboardScreen(
+              actions: DashboardActions(
+                onOpenDocument: opened.add,
+                onCreateFolder: createdFolders.add,
+                onImportPdf: () => imports++,
+              ),
+            ),
+          ),
+        ),
+      );
+      unawaited(cubit.load());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(DashboardKeys.folderMenu('Projects')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(DashboardKeys.folderRename));
+      await tester.pumpAndSettle();
+
+      unawaited(cubit.load());
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(DashboardKeys.folderTile('Projects')), findsNothing);
+      await tester.pumpAndSettle();
+    }
+
+    final field = find.byKey(DashboardKeys.renameFolderField);
+
+    testWidgets('survives the dashboard reloading beneath the dialog', (
+      tester,
+    ) async {
+      await openRename(tester);
+      expect(find.widgetWithText(TextFormField, 'Name'), findsOneWidget);
+
+      await tester.enterText(field, 'Clients');
+      await tester.tap(find.byKey(DashboardKeys.renameFolderConfirm));
+      await tester.pumpAndSettle();
+
+      expect(inList('Clients'), findsOneWidget);
+      expect(inList('Projects'), findsNothing);
+      expect(store.files.keys, contains('Clients/Scan.pdf'));
+    });
+
+    testWidgets('the keyboard action confirms the new name', (tester) async {
+      await openRename(tester);
+
+      await tester.enterText(field, 'Clients');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(DashboardKeys.renameFolderDialog), findsNothing);
+      expect(inList('Clients'), findsOneWidget);
+    });
+
+    testWidgets('a refused name is explained', (tester) async {
+      await openRename(tester);
+
+      await tester.enterText(field, 'a/b');
+      await tester.tap(find.byKey(DashboardKeys.renameFolderConfirm));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(inList('Projects'), findsOneWidget);
+    });
+  });
+
   group('recoverable folder deletion', () {
     testWidgets('confirms recursive contents and supports Undo', (
       tester,
@@ -240,6 +369,18 @@ void main() {
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
       expect(find.byKey(DashboardKeys.folderTile('Projects')), findsOneWidget);
+
+      // Left alone, the message goes away by itself.
+      await tester.tap(find.byKey(DashboardKeys.folderMenu('Projects')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(DashboardKeys.folderTrash));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(DashboardKeys.trashConfirm));
+      await tester.pumpAndSettle();
+      expect(find.text('Moved to Trash'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Moved to Trash'), findsNothing);
     });
   });
 

@@ -18,13 +18,13 @@ import 'dart:io';
 import 'package:doc_scanly/core/contracts/contracts.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
-import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/contracts/models/scanned_page_bundle.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/isolates/background_worker.dart';
 import 'package:doc_scanly/core/isolates/cancellation.dart';
+import 'package:doc_scanly/core/storage/public_storage/create_under_free_name.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
@@ -223,8 +223,9 @@ class ImportPdf {
     this._destination,
     this._store,
     this._clock,
-    this._ids,
-  );
+    this._ids, {
+    this.resolveFolderId,
+  });
 
   final ImportedPdfInspector _inspector;
   final DocumentWriter _writer;
@@ -233,7 +234,10 @@ class ImportPdf {
   final Clock _clock;
   final IdGenerator _ids;
 
-  /// Imports the PDF at [sourcePath].
+  /// Finds the folder record an imported document belongs to.
+  final FolderIdResolver? resolveFolderId;
+
+  /// Imports the PDF at [sourcePath] into [folders], relative to the root.
   ///
   /// [password] is supplied on a second attempt, after the first reported that
   /// the file is protected.
@@ -287,22 +291,20 @@ class ImportPdf {
     final title = ImportRules.suggestedTitle(sourcePath) ?? 'Document';
     final sizeInBytes = temporary.lengthSync();
 
-    final libraryPath = await _availablePathFor(title, folders);
-    if (libraryPath case Failed(:final failure)) {
-      if (temporary.existsSync()) temporary.deleteSync();
-      return Result<Document>.failure(failure);
-    }
-
-    final published = await _store.writeFile(
-      libraryPath.valueOrNull!,
-      temporary.path,
+    final published = await createUnderFreeName(
+      _store,
+      title: title,
+      folders: folders,
+      sourcePath: temporary.path,
     );
     if (temporary.existsSync()) temporary.deleteSync();
 
     if (published case Failed(:final failure)) {
       return Result<Document>.failure(failure);
     }
+    final created = published.valueOrNull!;
 
+    final folderId = await resolveFolderId?.call(folders);
     final now = _clock.now();
     final document = Document(
       id: id,
@@ -314,7 +316,8 @@ class ImportPdf {
       // Measured from the staged copy rather than the source, so the figure on
       // the record is what was actually written.
       sizeInBytes: sizeInBytes,
-      libraryPath: libraryPath.valueOrNull!,
+      libraryPath: created.path,
+      folderId: folderId,
       isProtected: password != null,
     );
 
@@ -326,45 +329,11 @@ class ImportPdf {
       // The record is the thing that makes a file a document. Without one the
       // file is unreachable from the app but *visible* in the user's folder,
       // which is worse than not having written it.
-      await _store.delete(libraryPath.valueOrNull!);
+      await _store.deleteCreated(created);
       return Result<Document>.failure(failure);
     }
 
     return saved;
-  }
-
-  /// A library path for [title] in [folders] that nothing already occupies.
-  Future<Result<LibraryPath>> _availablePathFor(
-    String title,
-    List<String> folders,
-  ) async {
-    final existing = await _store.list(folders);
-    // Propagated, not defaulted to empty: without the listing there is no way
-    // to know whether the name is free, and writing anyway would silently
-    // overwrite a document the user still has.
-    if (existing case Failed(:final failure)) {
-      return Result<LibraryPath>.failure(failure);
-    }
-
-    final taken = <String>{
-      for (final entry in existing.valueOrNull!)
-        if (!entry.isFolder) entry.name,
-    };
-
-    final desired = LibraryPath.pdfFileName(LibraryPath.sanitiseName(title));
-
-    try {
-      return Result<LibraryPath>.success(
-        LibraryPath.inFolder(folders, LibraryPath.deduplicate(desired, taken)),
-      );
-    } on InvalidLibraryPath catch (error) {
-      return Result<LibraryPath>.failure(
-        Failure.validation(
-          issue: ValidationIssue.illegalName,
-          debugDetail: '$error',
-        ),
-      );
-    }
   }
 
   /// Maps a filesystem error onto the failure the user can act on.
@@ -395,11 +364,14 @@ class ImportFiles {
   /// images that remain are gathered into a single bundle for review. That
   /// split is what makes a mixed selection behave the way each half of the spec
   /// describes, rather than forcing one rule onto both.
+  ///
+  /// PDFs are written into [folders], relative to the library root.
   Stream<ImportEvent> call(
     List<String> paths, {
     required ImportSource source,
     CancellationToken? token,
     String? password,
+    List<String> folders = const [],
   }) async* {
     final candidates = ImportRules.classify(paths);
 
@@ -423,7 +395,7 @@ class ImportFiles {
         return;
       }
 
-      final result = await _pdf(path, password: password);
+      final result = await _pdf(path, password: password, folders: folders);
 
       switch (result) {
         case Success(:final value):

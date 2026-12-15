@@ -12,6 +12,7 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/time/clock.dart';
+import 'package:doc_scanly/features/document_library/application/usecases/document_lifecycle.dart';
 import 'package:doc_scanly/features/document_library/domain/library_reconciliation.dart';
 import 'package:doc_scanly/features/document_library/domain/repositories/library_repositories.dart';
 
@@ -46,7 +47,7 @@ class ReconcileLibrary {
   const ReconcileLibrary({
     required this.store,
     required this.documents,
-    required this.pages,
+    required this.forgetDocument,
     required this.preferences,
     required this.clock,
     required this.ids,
@@ -70,8 +71,9 @@ class ReconcileLibrary {
   /// The index being brought back into step with it.
   final DocumentRepository documents;
 
-  /// Page rows, removed alongside a document whose file is gone.
-  final PageRepository pages;
+  /// Removes the record of a document whose file is gone, with everything
+  /// private to it.
+  final ForgetDocument forgetDocument;
 
   /// Where the last run's timestamp is kept, so resume can be throttled.
   final PreferenceStore preferences;
@@ -103,7 +105,11 @@ class ReconcileLibrary {
       return Result<ReconcileOutcome>.failure(failure);
     }
 
-    final indexed = await documents.query();
+    // Archiving leaves the file where it is, so the walk finds it too. Left out
+    // here, it would be indexed again as a new, unarchived document.
+    final indexed = await documents.query(
+      filter: DocumentFilter.activeAndArchived,
+    );
     if (indexed case Failed(:final failure)) {
       return Result<ReconcileOutcome>.failure(failure);
     }
@@ -147,11 +153,9 @@ class ReconcileLibrary {
     }
 
     for (final document in diff.removed) {
-      // Page rows go with the record. Any stored password
-      // are removed by the purge path; here the file is already gone, so there
-      // is nothing to delete from the folder.
-      await pages.deleteForDocument(document.id);
-      await documents.delete(document.id);
+      // A failure keeps the record, so the next run finds it again and
+      // finishes; the other documents do not wait for it.
+      await forgetDocument(document.id);
     }
 
     for (final file in diff.added) {

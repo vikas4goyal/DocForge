@@ -10,12 +10,14 @@ import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/contracts.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
+import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/isolates/background_worker.dart';
 import 'package:doc_scanly/core/isolates/cancellation.dart';
 import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_store.dart';
+import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_import/application/usecases/import_usecases.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
@@ -25,9 +27,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// A writer recording what was saved, and optionally refusing to.
 class _Writer implements DocumentWriter {
-  _Writer({this.failure});
+  _Writer({this.failure, this.onSave});
 
   final Failure? failure;
+
+  /// Runs when a save is attempted, before its outcome.
+  final void Function()? onSave;
 
   final List<Document> saved = [];
 
@@ -36,6 +41,7 @@ class _Writer implements DocumentWriter {
     Document document,
     List<DocumentPage> pages,
   ) async {
+    onSave?.call();
     final configured = failure;
     if (configured != null) return Result<Document>.failure(configured);
 
@@ -46,6 +52,21 @@ class _Writer implements DocumentWriter {
   @override
   Future<Result<Document>> updateMetadata(Document document) async =>
       Result<Document>.success(document);
+}
+
+/// A folder another application writes to just after it has been listed.
+class _ContestedStore extends InMemoryPublicFileStore {
+  /// Files that appear once the next listing has been taken.
+  final List<String> arrivals = [];
+
+  @override
+  Future<Result<List<PublicEntry>>> list(List<String> folders) async {
+    final listed = await super.list(folders);
+    for (final name in arrivals) {
+      files[name] = 'theirs';
+    }
+    return listed;
+  }
 }
 
 void main() {
@@ -199,13 +220,16 @@ void main() {
       FakePdfInspector? inspector,
       _Writer? writer,
       Clock? clock,
+      InMemoryPublicFileStore? store,
+      FolderIdResolver? resolveFolderId,
     }) => ImportPdf(
       inspector ?? FakePdfInspector(pageCount: 7),
       writer ?? _Writer(),
       (id) => '${temporary.path}/documents/${id.value}.pdf',
-      InMemoryPublicFileStore(),
+      store ?? InMemoryPublicFileStore(),
       clock ?? FixedClock(DateTime.utc(2026, 3, 14, 9)),
       SequentialIdGenerator(),
+      resolveFolderId: resolveFolderId,
     );
 
     test('copies the file and records the page count and size', () async {
@@ -226,6 +250,17 @@ void main() {
       // rather than a device one.
       expect(document.relativePath, 'Invoice.pdf');
       expect(writer.saved, hasLength(1));
+    });
+
+    test('files the document in the folder it is imported into', () async {
+      final result = await build(
+        store: InMemoryPublicFileStore()..folderPaths.add('Work/2026'),
+        resolveFolderId: (folders) async => FolderId(folders.join('/')),
+      )(writeSource('Invoice.pdf'), folders: ['Work', '2026']);
+
+      final document = (result as Success<Document>).value;
+      expect(document.relativePath, 'Work/2026/Invoice.pdf');
+      expect(document.folderId, const FolderId('Work/2026'));
     });
 
     test('leaves the source file where it was', () async {
@@ -299,14 +334,40 @@ void main() {
       expect(inspector.inspected.single, endsWith('.partial'));
     });
 
-    test('removes the stored file when the record cannot be written', () async {
-      // Without a record the file is unreachable, so leaving it would be an
-      // orphan that only shows up as missing storage.
+    test('a file arriving at the chosen name is kept', () async {
+      final store = _ContestedStore()..arrivals.add('a.pdf');
+
+      final result = await build(store: store)(writeSource('a.pdf'));
+
+      expect(result.valueOrNull!.relativePath, 'a (2).pdf');
+      expect(store.files['a.pdf'], 'theirs');
+    });
+
+    test('a failed record keeps a file that replaced the import', () async {
+      final store = InMemoryPublicFileStore();
       final result = await build(
-        writer: _Writer(failure: const Failure.storage()),
+        store: store,
+        writer: _Writer(
+          failure: const Failure.storage(),
+          onSave: () => store.files['a.pdf'] = 'theirs',
+        ),
       )(writeSource('a.pdf'));
 
       expect(result, isA<Failed<Document>>());
+      expect(store.files, {'a.pdf': 'theirs'});
+    });
+
+    test('removes the stored file when the record cannot be written', () async {
+      // Without a record the file is unreachable, so leaving it would be an
+      // orphan that only shows up as missing storage.
+      final store = InMemoryPublicFileStore();
+      final result = await build(
+        writer: _Writer(failure: const Failure.storage()),
+        store: store,
+      )(writeSource('a.pdf'));
+
+      expect(result, isA<Failed<Document>>());
+      expect(store.files, isEmpty);
       expect(Directory('${temporary.path}/documents').listSync(), isEmpty);
     });
   });

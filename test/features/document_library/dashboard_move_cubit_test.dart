@@ -185,6 +185,53 @@ void main() {
     await cubit.close();
   });
 
+  test(
+    'a document hidden by a search during the refresh is not reselected',
+    () async {
+      store.files['Tax/Second.pdf'] = 'other';
+      late DashboardCubit cubit;
+      final move = MoveDocument(
+        documents,
+        FixedClock(DateTime.utc(2026, 5)),
+        store,
+        folders,
+      );
+      cubit = build(
+        bulkMove: BulkMoveDocuments((id, destination) async {
+          final moved = await move.toFolder(id, destination);
+          if (id == second.id) {
+            // A search that hides it finishes while the refresh is still
+            // reading the index.
+            final refresh = documents.gate = Completer<void>();
+            unawaited(
+              Future<void>.delayed(Duration.zero, () async {
+                documents.gate = null;
+                await cubit.search('First');
+                refresh.complete();
+              }),
+            );
+          }
+          return moved;
+        }),
+      );
+      await cubit.load();
+      cubit
+        ..enterSelection()
+        ..selectAll();
+
+      await cubit.moveSelected(const ['Tax']);
+
+      await pumpEventQueue();
+
+      expect(
+        cubit.state.documents.map((d) => d.id),
+        isNot(contains(second.id)),
+      );
+      expect(cubit.state.selectedDocumentIds, isNot(contains(second.id)));
+      await cubit.close();
+    },
+  );
+
   test('a repeated move submit is ignored while one is working', () async {
     final gate = Completer<Result<Document>>();
     var calls = 0;

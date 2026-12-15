@@ -217,6 +217,7 @@ void main() {
       expect(result, isA<Failed<Document>>());
       // The exact identifier is generated, so the assertion is on the shape:
       // exactly one file, the one just composed.
+      expect(store.files, isEmpty);
       expect(deleted, hasLength(1));
       expect(deleted.single, composer.requests.single.destinationPath);
     });

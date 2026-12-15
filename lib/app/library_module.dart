@@ -11,6 +11,7 @@ library;
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/contracts.dart';
+import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/document_file_resolver.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
@@ -66,6 +67,7 @@ class LibraryModule {
     required this.restoreDocument,
     required this.duplicateDocument,
     required this.purgeDocument,
+    required this.forgetDocument,
     required this.loadFolders,
     required this.createFolder,
     required this.renameFolder,
@@ -147,6 +149,9 @@ class LibraryModule {
   /// Permanently removes a document.
   final PurgeDocument purgeDocument;
 
+  /// Removes a document whose file is already gone.
+  final ForgetDocument forgetDocument;
+
   /// Lists folders.
   final LoadFolders loadFolders;
 
@@ -176,6 +181,13 @@ class LibraryModule {
 
   /// The folder index, exposed to the iOS-only cloud reconciler.
   final FolderRepository folders;
+
+  /// Finds the record of the library folder at [path]; see [FolderIdResolver].
+  Future<FolderId?> folderIdAt(List<String> path) async {
+    if (path.isEmpty) return null;
+    final found = await folders.findByRelativePath(path.join('/'));
+    return found.valueOrNull?.id;
+  }
 
   /// Page rows removed when cloud reconciliation observes external deletion.
   final PageRepository pages;
@@ -348,12 +360,13 @@ LibraryModule buildLibraryModuleOver({
 
   final move = MoveDocument(documents, clock, store, folders);
   final purge = PurgeDocument(documents, pages, store, derived, secureStorage);
+  final forget = ForgetDocument(documents, pages, derived, secureStorage);
   final storageSummary = ComputeStorageSummary(documents, store);
   final purgeTrash = PurgeTrashEntry(trash, folders, store, purge);
   final reconcile = ReconcileLibrary(
     store: store,
     documents: documents,
-    pages: pages,
+    forgetDocument: forget,
     preferences: preferences,
     clock: clock,
     ids: ids,
@@ -378,6 +391,7 @@ LibraryModule buildLibraryModuleOver({
     restoreDocument: RestoreDocument(documents, clock),
     duplicateDocument: DuplicateDocument(documents, pages, store, clock, ids),
     purgeDocument: purge,
+    forgetDocument: forget,
     loadFolders: LoadFolders(folders),
     createFolder: CreateFolder(folders, clock, ids),
     renameFolder: RenameFolder(folders),

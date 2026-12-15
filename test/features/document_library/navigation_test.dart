@@ -115,7 +115,7 @@ void main() {
         ],
       ),
     ),
-    scan: (_) => _placeholder('scan'),
+    scan: (_, _) => _placeholder('scan'),
     documents: (context) => listRoute(context, title: 'Documents'),
     viewer: (context, id) => Scaffold(
       key: Key('placeholder_viewer:${id.value}'),

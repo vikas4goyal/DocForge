@@ -91,6 +91,21 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
                     )
                     result.success(null)
                 }
+                "createFile" -> result.success(
+                    createFile(
+                        call.argument<String>("relativePath")!!,
+                        call.argument<String>("displayName")!!,
+                        call.argument<String>("sourcePath")!!,
+                    )
+                )
+                "deleteCreatedFile" -> {
+                    deleteCreatedFile(
+                        call.argument<String>("relativePath")!!,
+                        call.argument<String>("displayName")!!,
+                        call.argument<String>("token")!!,
+                    )
+                    result.success(null)
+                }
                 "copyToCache" -> {
                     copyToCache(
                         call.argument<String>("relativePath")!!,
@@ -128,6 +143,8 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
             }
         } catch (error: FileNotFoundException) {
             result.error(ERROR_NOT_FOUND, error.message, null)
+        } catch (error: FileAlreadyExistsException) {
+            result.error(ERROR_ALREADY_EXISTS, error.message, null)
         } catch (error: IOException) {
             // ENOSPC surfaces as an IOException whose message names the
             // condition; there is no typed exception for a full volume.
@@ -325,6 +342,104 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
             null,
         )
     }
+
+    /**
+     * Copies [sourcePath] into a new item, never replacing an existing one.
+     *
+     * Returns the name the item really got and a token [deleteCreatedFile]
+     * recognises it by. Anything this call created is removed again when it
+     * fails part-way.
+     */
+    private fun createFile(
+        relativePath: String,
+        displayName: String,
+        sourcePath: String,
+    ): Map<String, String> {
+        val source = File(sourcePath)
+        if (!source.exists()) throw FileNotFoundException(sourcePath)
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val destination = legacyFile(relativePath, displayName)
+            destination.parentFile?.mkdirs()
+            // Claims the name in one step that fails if anything has it.
+            if (!destination.createNewFile()) throw FileAlreadyExistsException(destination)
+            try {
+                source.copyTo(destination, overwrite = true)
+            } catch (error: Exception) {
+                destination.delete()
+                throw error
+            }
+            return mapOf("displayName" to displayName, "token" to legacyToken(destination))
+        }
+
+        if (findId(relativePath, displayName) != null) {
+            throw FileAlreadyExistsException(File(directoryFor(relativePath), displayName))
+        }
+
+        val resolver = context.contentResolver
+        val uri = resolver.insert(
+            collection(),
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, PDF_MIME_TYPE)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, normalise(relativePath))
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            },
+        ) ?: throw UnsupportedOperationException("insert refused for $relativePath")
+
+        try {
+            resolver.openOutputStream(uri)?.use { output ->
+                source.inputStream().use { it.copyTo(output) }
+            } ?: throw IOException("cannot open $uri for writing")
+
+            val published = resolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                null,
+                null,
+            )
+            if (published == 0) throw IOException("cannot publish $uri")
+
+            // Read back rather than assumed: a file another application put
+            // here is invisible to findId, and MediaStore then gives this item
+            // a free name of its own instead of refusing.
+            val actualName = displayNameOf(uri) ?: throw IOException("cannot read back $uri")
+            return mapOf(
+                "displayName" to actualName,
+                "token" to ContentUris.parseId(uri).toString(),
+            )
+        } catch (error: Exception) {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (cleanup: Exception) {
+                // The original failure is the one worth reporting.
+                error.addSuppressed(cleanup)
+            }
+            throw error
+        }
+    }
+
+    private fun displayNameOf(uri: Uri): String? =
+        context.contentResolver.query(
+            uri,
+            arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+    private fun deleteCreatedFile(relativePath: String, displayName: String, token: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val file = legacyFile(relativePath, displayName)
+            if (file.exists() && legacyToken(file) == token) file.delete()
+            return
+        }
+        // By row rather than by name, so whatever has the name now is safe.
+        context.contentResolver.delete(itemUri(token.toLong()), null, null)
+    }
+
+    /** Tells the file now at a path from any other that could be put there. */
+    private fun legacyToken(file: File): String = "${file.length()}:${file.lastModified()}"
 
     private fun copyToCache(
         relativePath: String,
@@ -524,6 +639,7 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
         const val CHANNEL_NAME = "com.bruxkey.docscanly/media_store"
         const val PDF_MIME_TYPE = "application/pdf"
         const val ERROR_NOT_FOUND = "not_found"
+        const val ERROR_ALREADY_EXISTS = "already_exists"
         const val ERROR_STORAGE_FULL = "storage_full"
         const val ERROR_NESTED_UNSUPPORTED = "nested_unsupported"
         const val ERROR_IO = "io_error"

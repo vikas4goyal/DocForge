@@ -120,27 +120,15 @@ class RenameLibraryFolder {
       return Result<void>.failure(failure);
     }
 
-    // Every document beneath it now lives somewhere else. Re-pathing them in
-    // the same operation is what keeps the index and the folder in step.
-    final from = path.join('/');
-    final to = [...path.sublist(0, path.length - 1), trimmed].join('/');
-
-    final indexed = await _documents.query();
-    for (final document in indexed.valueOrNull ?? const <Document>[]) {
-      if (!document.relativePath.startsWith('$from/')) continue;
-
-      await _documents.save(
-        document.copyWith(
-          libraryPath: LibraryPath.parse(
-            document.relativePath.replaceFirst(from, to),
-          ),
-        ),
-      );
-    }
-
-    final record = await _folders.findByRelativePath(from);
-    if (record case Success(:final value?)) {
-      await _folders.save(value.copyWith(name: trimmed, relativePath: to));
+    final repathed = await _FolderRepath(_folders, _documents)(path, [
+      ...path.sublist(0, path.length - 1),
+      trimmed,
+    ]);
+    if (repathed case Failed(:final failure)) {
+      // The directory already has its new name; re-reading the library is what
+      // re-points any record this step could not save.
+      await _repairIndex?.call();
+      return Result<void>.failure(failure);
     }
 
     return const Result<void>.success(null);
@@ -283,17 +271,48 @@ class MoveLibraryFolder {
     }
 
     final target = [...destinationParent, source.last];
-    final documents = await _repathDocuments(source, target);
-    final folders = documents.isSuccess
-        ? await _repathFolders(source, target)
-        : documents;
-    if (folders case Failed(:final failure)) {
+    final repathed = await _FolderRepath(_folders, _documents)(source, target);
+    if (repathed case Failed(:final failure)) {
       // The files are already at the destination; re-reading the library is
       // what re-points any document record this step could not save.
       await _repairIndex?.call();
       return Result<List<String>>.failure(failure);
     }
     return Result<List<String>>.success(List.unmodifiable(target));
+  }
+}
+
+/// Re-points the index after a folder's directory has moved or been renamed.
+///
+/// Shared by [RenameLibraryFolder] and [MoveLibraryFolder]: to every record
+/// beneath the folder the two are the same event.
+class _FolderRepath {
+  const _FolderRepath(this._folders, this._documents);
+
+  final FolderRepository _folders;
+  final DocumentRepository _documents;
+
+  /// Re-points everything at or below [source] to [target].
+  ///
+  /// A failed pass is tried once more. This is the only place that knows where
+  /// each record went: the library-wide repair has to infer it from the files,
+  /// and cannot tell identical ones apart. Records the first pass saved are no
+  /// longer below [source], so the second touches only what was missed.
+  Future<Result<void>> call(List<String> source, List<String> target) async {
+    final first = await _repathAll(source, target);
+    return first.isSuccess ? first : _repathAll(source, target);
+  }
+
+  /// Runs both halves even when the first fails, because the repair that
+  /// follows a failure re-reads documents only and would leave the folder
+  /// records on their old paths.
+  Future<Result<void>> _repathAll(
+    List<String> source,
+    List<String> target,
+  ) async {
+    final documents = await _repathDocuments(source, target);
+    final folders = await _repathFolders(source, target);
+    return documents.isSuccess ? folders : documents;
   }
 
   /// Re-points every active and archived document beneath [source].
@@ -306,43 +325,43 @@ class MoveLibraryFolder {
     List<String> source,
     List<String> target,
   ) async {
+    final indexed = await _documents.query(
+      filter: DocumentFilter.activeAndArchived,
+    );
+    if (indexed case Failed(:final failure)) {
+      return Result<void>.failure(failure);
+    }
     Failure? firstFailure;
-    for (final filter in const [DocumentFilter.all, DocumentFilter.archived]) {
-      final indexed = await _documents.query(filter: filter);
-      if (indexed case Failed(:final failure)) {
-        return Result<void>.failure(failure);
-      }
-      for (final document in indexed.valueOrNull!) {
-        final folders = document.libraryPath.folders;
-        if (!FolderMoveRules.isAtOrBelow(folders, source)) continue;
+    for (final document in indexed.valueOrNull!) {
+      final folders = document.libraryPath.folders;
+      if (!FolderMoveRules.isAtOrBelow(folders, source)) continue;
 
-        final moved = LibraryPath.raw(
-          folders: List.unmodifiable([
-            ...target,
-            ...folders.sublist(source.length),
-          ]),
-          fileName: document.fileName,
-        );
-        // The iCloud byte path usually mirrors the library path; when it did,
-        // keep it in step so a download reads the file where it now is.
-        final cloudPath = document.cloudRelativePath;
-        final saved = await _documents.save(
-          document.copyWith(
-            libraryPath: moved,
-            cloudRelativePath: cloudPath == document.relativePath
-                ? moved.relative
-                : cloudPath,
-          ),
-        );
-        if (saved case Failed(:final failure)) firstFailure ??= failure;
-      }
+      final moved = LibraryPath.raw(
+        folders: List.unmodifiable([
+          ...target,
+          ...folders.sublist(source.length),
+        ]),
+        fileName: document.fileName,
+      );
+      // The iCloud byte path usually mirrors the library path; when it did,
+      // keep it in step so a download reads the file where it now is.
+      final cloudPath = document.cloudRelativePath;
+      final saved = await _documents.save(
+        document.copyWith(
+          libraryPath: moved,
+          cloudRelativePath: cloudPath == document.relativePath
+              ? moved.relative
+              : cloudPath,
+        ),
+      );
+      if (saved case Failed(:final failure)) firstFailure ??= failure;
     }
     return firstFailure == null
         ? const Result<void>.success(null)
         : Result<void>.failure(firstFailure);
   }
 
-  /// Re-points the moved folder's record and every descendant folder record.
+  /// Re-points the folder's own record and every descendant folder record.
   ///
   /// A failed save does not stop the others; the first failure is returned.
   Future<Result<void>> _repathFolders(
@@ -362,6 +381,7 @@ class MoveLibraryFolder {
 
       final saved = await _folders.save(
         folder.copyWith(
+          name: segments.length == source.length ? target.last : folder.name,
           relativePath: [
             ...target,
             ...segments.sublist(source.length),

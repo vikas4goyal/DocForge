@@ -17,12 +17,22 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 /// Drives importing from the gallery, device files and the share sheet.
 class ImportCubit extends Cubit<ImportState> {
   /// Creates the Cubit over its pickers and use cases.
-  ImportCubit(this._gallery, this._files, this._import)
-    : super(const ImportState.initial());
+  ImportCubit(
+    this._gallery,
+    this._files,
+    this._import, {
+    this.folders = const [],
+  }) : super(const ImportState.initial());
 
   final GalleryPicker _gallery;
   final FileBrowser _files;
   final ImportFiles _import;
+
+  /// The library folder PDFs are imported into, relative to the root.
+  ///
+  /// Held here rather than passed per call so a password retry lands in the
+  /// same folder as the first attempt.
+  final List<String> folders;
 
   /// The token cancelling an in-flight import.
   ///
@@ -138,6 +148,7 @@ class ImportCubit extends Cubit<ImportState> {
       source: source,
       token: token,
       password: password,
+      folders: folders,
     )) {
       if (isClosed) return;
 

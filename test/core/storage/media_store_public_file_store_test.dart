@@ -146,6 +146,34 @@ class FakeMediaStoreChannel extends MediaStoreChannel {
     'toDisplayName': toDisplayName,
   });
 
+  /// The name [createFile] reports the item got; the requested one when null.
+  String? createdName;
+
+  @override
+  Future<({String displayName, String token})> createFile({
+    required String relativePath,
+    required String displayName,
+    required String sourcePath,
+  }) async {
+    _record('createFile', {
+      'relativePath': relativePath,
+      'displayName': displayName,
+      'sourcePath': sourcePath,
+    });
+    return (displayName: createdName ?? displayName, token: '42');
+  }
+
+  @override
+  Future<void> deleteCreatedFile({
+    required String relativePath,
+    required String displayName,
+    required String token,
+  }) async => _record('deleteCreatedFile', {
+    'relativePath': relativePath,
+    'displayName': displayName,
+    'token': token,
+  });
+
   @override
   Future<void> deleteFile({
     required String relativePath,
@@ -223,6 +251,46 @@ void main() {
       final call = channel.callTo('writeFile');
       expect(call['relativePath'], 'Documents/DocScanly/Invoices/');
       expect(call['displayName'], 'Receipt.pdf');
+    });
+  });
+
+  group('createFile', () {
+    final path = LibraryPath.parse('Invoices/Receipt.pdf');
+
+    test('reports the name the item really got', () async {
+      // A file this application may not see already had the requested one.
+      channel.createdName = 'Receipt (1).pdf';
+
+      final result = await store.createFile(path, await sourceFile('in.pdf'));
+
+      expect(
+        channel.callTo('createFile')['relativePath'],
+        'Documents/DocScanly/Invoices/',
+      );
+      expect(result.valueOrNull!.path.relative, 'Invoices/Receipt (1).pdf');
+    });
+
+    test('an occupied name is a duplicate, not a storage fault', () async {
+      channel.failures['createFile'] = const MediaStoreException(
+        MediaStoreException.codeAlreadyExists,
+        null,
+      );
+
+      final result = await store.createFile(path, await sourceFile('in.pdf'));
+
+      expect(
+        (result.failureOrNull! as ValidationFailure).issue,
+        ValidationIssue.duplicateDocumentName,
+      );
+    });
+
+    test('deleteCreated names the item by its token', () async {
+      final created = await store.createFile(path, await sourceFile('in.pdf'));
+
+      await store.deleteCreated(created.valueOrNull!);
+
+      expect(channel.callTo('deleteCreatedFile')['token'], '42');
+      expect(channel.hasCallTo('deleteFile'), isFalse);
     });
   });
 

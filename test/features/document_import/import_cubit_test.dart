@@ -49,6 +49,7 @@ void main() {
     FakeGalleryPicker? gallery,
     FakeFileBrowser? files,
     FakePdfInspector? inspector,
+    List<String> folders = const [],
   }) {
     Directory staging() =>
         Directory('${temporary.path}/staging')..createSync(recursive: true);
@@ -67,13 +68,29 @@ void main() {
           inspector ?? FakePdfInspector(pageCount: 2),
           _Writer(),
           (id) => '${temporary.path}/documents/${id.value}.pdf',
-          InMemoryPublicFileStore(),
+          InMemoryPublicFileStore()..folderPaths.add(folders.join('/')),
           FixedClock(DateTime.utc(2026, 3, 14)),
           SequentialIdGenerator(),
         ),
       ),
+      folders: folders,
     );
   }
+
+  test('a password retry still imports into the open folder', () async {
+    final cubit = build(
+      files: FakeFileBrowser(paths: [writeSource('a.pdf')]),
+      inspector: FakePdfInspector(pageCount: 2, requiresPassword: true),
+      folders: ['Work'],
+    );
+    addTearDown(cubit.close);
+
+    await cubit.fromFiles();
+    expect(cubit.state.status, ImportStatus.awaitingPassword);
+    await cubit.submitPassword('secret');
+
+    expect(cubit.state.imported.single.relativePath, 'Work/a.pdf');
+  });
 
   group('gallery', () {
     blocTest<ImportCubit, ImportState>(

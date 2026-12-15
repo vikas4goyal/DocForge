@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
+import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_store.dart';
+import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_cubit.dart';
 import 'package:doc_scanly/features/document_library/presentation/cubit/dashboard_state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +29,17 @@ Document doc(
   libraryPath: LibraryPath.parse(relative),
   isArchived: isArchived,
 );
+
+/// A store whose listing of chosen folders waits to be released.
+class _GatedStore extends InMemoryPublicFileStore {
+  final Map<String, Completer<void>> gates = {};
+
+  @override
+  Future<Result<List<PublicEntry>>> list(List<String> folders) async {
+    await gates[folders.join('/')]?.future;
+    return super.list(folders);
+  }
+}
 
 void main() {
   late InMemoryPublicFileStore store;
@@ -53,6 +68,23 @@ void main() {
     }
     documents.documents[document.id] = document;
   }
+
+  test('a slow folder never replaces the one opened after it', () async {
+    store = _GatedStore();
+    given('Receipts/Lunch.pdf');
+    final gate = (store as _GatedStore).gates['Receipts'] = Completer<void>();
+    final cubit = build();
+    addTearDown(cubit.close);
+
+    final slow = cubit.openPath(['Receipts']);
+    await cubit.openPath(const []);
+    gate.complete();
+    await slow;
+
+    expect(cubit.state.path, isEmpty);
+    expect(cubit.state.folders.single.name, 'Receipts');
+    expect(cubit.state.documents, isEmpty);
+  });
 
   group('loading the root', () {
     blocTest<DashboardCubit, DashboardState>(

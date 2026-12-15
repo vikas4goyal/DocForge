@@ -165,8 +165,13 @@ class DashboardScreen extends StatelessWidget {
                     child: _SearchField(state: state, cubit: cubit),
                   ),
                   if (state.selectionMode)
-                    SliverToBoxAdapter(
-                      child: _SelectionToolbar(state: state, cubit: cubit),
+                    // Pinned: selection usually starts on a document further
+                    // down, where an unpinned toolbar is out of sight.
+                    PinnedHeaderSliver(
+                      child: ColoredBox(
+                        color: context.tokens.paper,
+                        child: _SelectionToolbar(state: state, cubit: cubit),
+                      ),
                     ),
                   if (!state.isSearching && !state.isAtRoot)
                     SliverToBoxAdapter(
@@ -211,7 +216,9 @@ class DashboardScreen extends StatelessWidget {
         content: TextField(
           key: DashboardKeys.createFolderField,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Name'),
+          decoration: const InputDecoration(
+            labelText: LibrarySemantics.nameField,
+          ),
           onChanged: (value) => name = value,
           onSubmitted: (_) => Navigator.of(dialogContext).pop(true),
         ),
@@ -835,14 +842,24 @@ class _Body extends StatelessWidget {
   ) async {
     final name = path.last;
     var newName = name;
+    // Captured before the dialog: closing any route reloads Home, which
+    // replaces the grid while it loads and unmounts the tile this was opened
+    // from. Giving up on an unmounted context here would drop the rename.
+    final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        key: DashboardKeys.renameFolderDialog,
         title: Text('Rename $name'),
-        content: TextField(
+        content: TextFormField(
+          key: DashboardKeys.renameFolderField,
           autofocus: true,
-          controller: TextEditingController(text: name),
+          initialValue: name,
+          decoration: const InputDecoration(
+            labelText: LibrarySemantics.nameField,
+          ),
           onChanged: (value) => newName = value,
+          onFieldSubmitted: (_) => Navigator.pop(context, true),
         ),
         actions: [
           TextButton(
@@ -850,16 +867,17 @@ class _Body extends StatelessWidget {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            key: DashboardKeys.renameFolderConfirm,
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Rename'),
           ),
         ],
       ),
     );
-    if (!(confirmed ?? false) || !context.mounted) return;
+    if (!(confirmed ?? false)) return;
     final result = await cubit.renameFolderPath(path, newName);
-    if (!context.mounted || result.isSuccess) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    if (!messenger.mounted || result.isSuccess) return;
+    messenger.showSnackBar(
       SnackBar(content: Text(result.failureOrNull!.presentation.message)),
     );
   }
@@ -977,6 +995,9 @@ class _Body extends StatelessWidget {
     messenger.showSnackBar(
       SnackBar(
         content: const Text('Moved to Trash'),
+        // Leaves by itself, except for a screen-reader user, who needs longer
+        // than its few seconds to reach Undo.
+        persist: MediaQuery.accessibleNavigationOf(messenger.context),
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () => cubit.undoTrash(entry.id),

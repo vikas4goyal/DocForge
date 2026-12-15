@@ -214,6 +214,9 @@ class _PageList extends StatelessWidget {
       ..showSnackBar(
         SnackBar(
           content: Text('Page $pageNumber deleted'),
+          // Leaves by itself, except for a screen-reader user, who needs longer
+          // than its few seconds to reach Undo.
+          persist: MediaQuery.accessibleNavigationOf(context),
           action: SnackBarAction(
             label: CreationSemantics.undoDelete,
             onPressed: cubit.undoDelete,

@@ -258,4 +258,9 @@ enum DocumentFilter {
 
   /// Non-archived documents within a specific folder.
   folder,
+
+  /// Active and archived documents together: everything with a file in the
+  /// library folder. One query, so a document archived or restored meanwhile
+  /// is neither missed nor returned twice.
+  activeAndArchived,
 }

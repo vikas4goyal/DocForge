@@ -17,7 +17,7 @@ AppScreens _screens() {
     onboarding: (_) => page('onboarding'),
     unlock: (_) => page('unlock'),
     home: (_) => page('home'),
-    scan: (_) => page('scan'),
+    scan: (_, _) => page('scan'),
     documents: (_) => page('documents'),
     documentDetail: (_, _) => page('documentDetail'),
     viewer: (_, _) => page('viewer'),
