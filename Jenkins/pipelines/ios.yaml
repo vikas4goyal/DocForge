@@ -89,13 +89,6 @@ firebase:
   upload_crashlytics_symbols: true
   service_account_credential_id: "FIREBASE_DISTRIBUTION_SERVICE_ACCOUNT"
 
-# The Zealot server. Builds go to app > environment > channel, created when they don't exist.
+# The server and everything shared with the other pipeline: zealot in Jenkins/jenkins-config.yaml.
 zealot:
-  url: "http://192.168.0.52:8901"
-  token_credential_id: "zealot-api-token"
-  app: "DocScanly"
   channel: "iOS"
-  changelog: ""                 # = the commits since the last successful build
-  notify_collaborators: true    # Jenkins emails the people added to the app in Zealot
-  # Builds Zealot keeps per environment, all branches together; older ones are deleted. Same in ios and android.
-  keep_builds: { development: 20, staging: 10, production: 30 }
