@@ -133,6 +133,34 @@ class ImageProcessingPluginTest {
         limited.detach()
     }
 
+    /** Each corner must stay where it was: a flip or a mirror swaps two of them. */
+    @Test fun renderedPagesKeepTheirOrientation() {
+        val corners = Bitmap.createBitmap(96, 64, Bitmap.Config.ARGB_8888)
+        for (x in 0 until 96) for (y in 0 until 64) {
+            corners.setPixel(x, y, when {
+                y < 32 -> if (x < 48) Color.RED else Color.GREEN
+                else -> if (x < 48) Color.BLUE else Color.BLACK
+            })
+        }
+        FileOutputStream(source).use { corners.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+        corners.recycle()
+
+        val plugin = ImageProcessingPlugin(context)
+        val rendered = renderStructural(plugin, "original")
+        val actual = listOf(16 to 12, 80 to 12, 16 to 52, 80 to 52).map { (x, y) ->
+            val pixel = rendered.getPixel(x, y)
+            when {
+                Color.red(pixel) > 128 -> "red"
+                Color.green(pixel) > 128 -> "green"
+                Color.blue(pixel) > 128 -> "blue"
+                else -> "black"
+            }
+        }
+        rendered.recycle()
+        plugin.detach()
+        assertEquals(listOf("red", "green", "blue", "black"), actual)
+    }
+
     private fun request(filter: String = "original"): Map<String, Any> = mapOf(
         "schemaVersion" to 1, "colourPipelineVersion" to 1,
         "requestId" to UUID.randomUUID().toString(), "sourcePath" to source.path,
