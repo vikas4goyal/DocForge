@@ -1,4 +1,7 @@
 /// Privacy-conscious operational telemetry used at application boundaries.
+///
+/// The app ships with [NoopAppTelemetry]: nothing is collected or sent. The
+/// boundary stays so that operations remain measurable in tests.
 library;
 
 /// A timed operation reported to the performance backend.
@@ -25,7 +28,7 @@ abstract interface class AppTelemetry {
   /// Records an analytics event.
   Future<void> logEvent(String name, {Map<String, Object>? parameters});
 
-  /// Records a caught error as a non-fatal Crashlytics report.
+  /// Records a caught error as a non-fatal report.
   Future<void> recordError(
     Object error,
     StackTrace stackTrace, {
@@ -33,7 +36,7 @@ abstract interface class AppTelemetry {
   });
 }
 
-/// Telemetry used by tests, previews, and injected non-production graphs.
+/// Telemetry that records nothing. Used by the shipped app, tests and previews.
 class NoopAppTelemetry implements AppTelemetry {
   /// Creates no-op telemetry.
   const NoopAppTelemetry();

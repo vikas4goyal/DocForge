@@ -55,20 +55,20 @@ environments:
     branches: ["*"]
     auto_deploy: true
     deploy_to: ["zealot"]
-    dart_defines: { ENVIRONMENT: "staging" }
+    dart_defines: {}
   production:
     branches: ["main", "develop"]
     auto_deploy: true            # every push deploys without asking
     deploy_to: ["zealot", "store"]
-    dart_defines: { ENVIRONMENT: "production" }   # read by lib/main.dart
+    dart_defines: {}
 
 play:
   track: "alpha"
   release_status: "completed"
 
 firebase:
-  google_services_json: "android/app/google-services.json"
-  app_id: ""                    # taken from the JSON above
+  google_services_json: ""      # the app has no Firebase
+  app_id: ""
   groups: "QA"
   testers: ""
   release_notes: "Improvements and bug fixes"
