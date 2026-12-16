@@ -68,12 +68,12 @@ environments:
     branches: ["*"]
     auto_deploy: true
     deploy_to: ["zealot"]
-    dart_defines: { ENVIRONMENT: "staging" }
+    dart_defines: {}
   production:
     branches: ["main", "develop"]
     auto_deploy: true            # every push deploys without asking
     deploy_to: ["zealot", "store"]
-    dart_defines: { ENVIRONMENT: "production" }   # read by lib/main.dart
+    dart_defines: {}
 
 testflight:
   groups: []                    # the internal "QA" group distributes automatically; Apple refuses explicit assignment
@@ -81,12 +81,12 @@ testflight:
   changelog: "Improvements and bug fixes"
 
 firebase:
-  googleservice_info_plist: "ios/Runner/GoogleService-Info.plist"
-  app_id: ""                    # taken from the plist above
+  googleservice_info_plist: ""  # the app has no Firebase
+  app_id: ""
   groups: "QA"
   testers: ""
   release_notes: ""             # = testflight.changelog
-  upload_crashlytics_symbols: true
+  upload_crashlytics_symbols: false
   service_account_credential_id: "FIREBASE_DISTRIBUTION_SERVICE_ACCOUNT"
 
 # The server and everything shared with the other pipeline: zealot in Jenkins/jenkins-config.yaml.
