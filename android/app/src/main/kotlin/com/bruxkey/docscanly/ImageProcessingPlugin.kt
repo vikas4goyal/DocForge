@@ -237,9 +237,10 @@ class ImageProcessingPlugin(
         val padded = Bitmap.createBitmap(rowPixels, height, Bitmap.Config.ARGB_8888)
         padded.copyPixelsFromBuffer(buffer)
         val cropped = Bitmap.createBitmap(padded, 0, 0, width, height)
-        val flipped = Bitmap.createBitmap(cropped, 0, 0, width, height, Matrix().apply { postScale(1f, -1f, width / 2f, height / 2f) }, true)
-        if (cropped !== padded) cropped.recycle(); padded.recycle(); image.close(); renderer.destroy(); reader.close()
-        return flipped
+        // The buffer's first row is already the top of the page: no flip needed.
+        if (cropped !== padded) padded.recycle()
+        image.close(); renderer.destroy(); reader.close()
+        return cropped
     }
 
     private fun geometryMatrix(sourceWidth: Int, sourceHeight: Int, width: Int, height: Int, request: AndroidRenderRequest): Matrix {
