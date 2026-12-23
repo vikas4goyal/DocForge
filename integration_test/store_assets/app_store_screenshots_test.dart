@@ -24,6 +24,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app_boot.dart';
+import '../support/pump.dart';
 import '../support/robots/app_robots.dart';
 import '../support/robots/creation_robots.dart';
 import '../support/robots/viewer_robots.dart';
@@ -99,6 +100,16 @@ void main() {
     await viewer.waitUntilOpen();
     await viewer.openCompress();
     await CompressPdfRobot(tester).waitUntilCalculated();
+    // The caption promises the exact size, so the figure has to be on screen:
+    // the size status is there from the start, reading "Calculating…".
+    await pumpUntil(
+      tester,
+      find.descendant(
+        of: find.byKey(PdfEditKeys.compressSizeStatus),
+        matching: find.textContaining('Result:'),
+      ),
+      timeout: const Duration(seconds: 90),
+    );
     await _settle(tester, seconds: 3);
     await _capture(tester, '03-compress');
     await PdfEditRobot(tester).close();
