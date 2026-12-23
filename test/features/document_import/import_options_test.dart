@@ -74,7 +74,7 @@ class _StubCubit extends ImportCubit {
       calls.add('password:$password');
 
   @override
-  void cancelPassword() => calls.add('cancelPassword');
+  Future<void> cancelPassword() async => calls.add('cancelPassword');
 
   @override
   void cancel() => calls.add('cancel');
@@ -92,6 +92,7 @@ void main() {
     VoidCallback? onScan,
     VoidCallback? onOpenSettings,
     ValueChanged<ScannedPageBundle>? onReadyForReview,
+    ValueChanged<String>? onNotice,
   }) async {
     tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1;
@@ -110,6 +111,7 @@ void main() {
               onScan: onScan ?? () {},
               onOpenSettings: onOpenSettings ?? () {},
               onReadyForReview: onReadyForReview,
+              onNotice: onNotice,
             ),
           ),
         ),
@@ -207,6 +209,48 @@ void main() {
 
       expect(bundles, hasLength(1));
     });
+
+    testWidgets('says what became of the rest before review opens', (
+      tester,
+    ) async {
+      // Review only knows about the images. A PDF in the same selection that
+      // could not be imported is mentioned here or nowhere.
+      final notices = <String>[];
+      const bundle = ScannedPageBundle(
+        pages: [PageRef(id: PageId('p0'), imagePath: '/staged/p0.jpg')],
+        source: PageSource.files,
+      );
+
+      await pump(
+        tester,
+        idle.copyWith(
+          status: ImportStatus.readyForReview,
+          bundle: bundle,
+          failedCount: 1,
+        ),
+        onNotice: notices.add,
+      );
+
+      expect(notices, ['1 file could not be imported.']);
+    });
+
+    testWidgets('says nothing extra when only images were selected', (
+      tester,
+    ) async {
+      final notices = <String>[];
+      const bundle = ScannedPageBundle(
+        pages: [PageRef(id: PageId('p0'), imagePath: '/staged/p0.jpg')],
+        source: PageSource.gallery,
+      );
+
+      await pump(
+        tester,
+        idle.copyWith(status: ImportStatus.readyForReview, bundle: bundle),
+        onNotice: notices.add,
+      );
+
+      expect(notices, isEmpty);
+    });
   });
 
   group('protected PDFs', () {
@@ -268,6 +312,119 @@ void main() {
       );
 
       expect(find.textContaining('did not open'), findsOneWidget);
+    });
+  });
+
+  group('the password prompt on its own', () {
+    // The prompt a protected PDF gets when it was shared in from another
+    // application, where there is no import sheet for it to appear in.
+    late int finished;
+
+    Future<_StubCubit> pumpPrompt(WidgetTester tester) async {
+      finished = 0;
+      final cubit = _StubCubit();
+      addTearDown(cubit.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: BlocProvider<ImportCubit>.value(
+              value: cubit,
+              child: ImportPasswordSheet(onFinished: () => finished++),
+            ),
+          ),
+        ),
+      );
+
+      return cubit;
+    }
+
+    Future<void> seed(
+      WidgetTester tester,
+      _StubCubit cubit,
+      ImportState state,
+    ) async {
+      cubit.seed(state);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    final asking = idle.copyWith(
+      status: ImportStatus.awaitingPassword,
+      source: ImportSource.shareSheet,
+      protectedFilePath: '/inbox/locked.pdf',
+    );
+    final importing = idle.copyWith(
+      status: ImportStatus.importing,
+      source: ImportSource.shareSheet,
+    );
+
+    testWidgets('asks for the password and routes it to the Cubit', (
+      tester,
+    ) async {
+      final cubit = await pumpPrompt(tester);
+      await seed(tester, cubit, asking);
+
+      await tester.enterText(find.byKey(ImportKeys.passwordField), 'hunter2');
+      await tester.tap(find.byKey(ImportKeys.passwordSubmitButton));
+      await tester.pump();
+
+      expect(cubit.calls, ['password:hunter2']);
+      expect(finished, 0);
+    });
+
+    testWidgets('shows progress while the import carries on', (tester) async {
+      final cubit = await pumpPrompt(tester);
+      await seed(tester, cubit, asking);
+      await seed(tester, cubit, importing);
+
+      expect(find.byKey(ImportKeys.passwordField), findsNothing);
+      expect(find.byKey(ImportKeys.progressIndicator), findsOneWidget);
+      // Still open: closing here would leave the import running unseen, and a
+      // second protected file would have nowhere to ask.
+      expect(finished, 0);
+    });
+
+    testWidgets('comes back for a second protected file', (tester) async {
+      final cubit = await pumpPrompt(tester);
+      await seed(tester, cubit, asking);
+      await seed(tester, cubit, importing);
+      await seed(
+        tester,
+        cubit,
+        asking.copyWith(
+          status: ImportStatus.awaitingPassword,
+          protectedFilePath: '/inbox/second.pdf',
+        ),
+      );
+
+      expect(find.byKey(ImportKeys.passwordField), findsOneWidget);
+      expect(find.textContaining('did not open'), findsNothing);
+      expect(finished, 0);
+    });
+
+    testWidgets('finishes once the import has', (tester) async {
+      final cubit = await pumpPrompt(tester);
+      await seed(tester, cubit, asking);
+      await seed(tester, cubit, importing);
+      await seed(tester, cubit, importing.copyWith(status: ImportStatus.done));
+
+      expect(finished, 1);
+    });
+
+    testWidgets('finishes when the file is declined', (tester) async {
+      final cubit = await pumpPrompt(tester);
+      await seed(tester, cubit, asking);
+
+      await tester.tap(find.byKey(ImportKeys.passwordCancelButton));
+      await tester.pump();
+      expect(cubit.calls, ['cancelPassword']);
+
+      // What the real Cubit does next when nothing else was shared.
+      await seed(tester, cubit, idle);
+
+      expect(finished, 1);
     });
   });
 

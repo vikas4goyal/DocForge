@@ -34,6 +34,7 @@ class FolderCubit extends Cubit<FolderState> {
     emit(state.copyWith(status: LoadStatus.loading));
 
     final result = await _loadFolders();
+    if (isClosed) return;
 
     switch (result) {
       case Success(:final value):
@@ -81,6 +82,7 @@ class FolderCubit extends Cubit<FolderState> {
     emit(state.copyWith(isWorking: true));
 
     final result = await action();
+    if (isClosed) return result.isSuccess;
 
     if (result case Failed(:final failure)) {
       // A rejected name belongs beside the field the user is still editing; a

@@ -7,6 +7,8 @@ library;
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/contracts.dart';
+import 'package:doc_scanly/core/contracts/models/ids.dart';
+import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/document_file_resolver.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
@@ -51,6 +53,7 @@ PdfEditingModule buildPdfEditingModule({
   required Clock clock,
   required IdGenerator ids,
   PdfEditorRepository? editor,
+  Future<Result<void>> Function(DocumentId id)? removeRecord,
 }) {
   final active = editor ?? PdfManipulatorEditor();
 
@@ -67,6 +70,7 @@ PdfEditingModule buildPdfEditingModule({
     workingDirectory: workingDirectory,
     clock: clock,
     ids: ids,
+    removeRecord: removeRecord,
   );
 
   return PdfEditingModule(

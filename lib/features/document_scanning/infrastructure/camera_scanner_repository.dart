@@ -108,6 +108,11 @@ class CameraScannerRepository implements ScannerRepository {
   }
 
   @override
+  Future<bool> hasCameraAccess() async =>
+      await _permissions.status(PermissionKind.camera) ==
+      PermissionState.granted;
+
+  @override
   Future<Result<void>> requestCameraAccess() async {
     final permission = await _permissions.request(PermissionKind.camera);
     if (permission == PermissionState.granted) {
@@ -129,7 +134,10 @@ class CameraScannerRepository implements ScannerRepository {
   @override
   Future<Result<void>> initialise({
     SupportedCameraResolution? resolution,
+    bool Function()? isCancelled,
   }) async {
+    bool cancelled() => isCancelled?.call() ?? false;
+
     if (isReady && _requestedResolution == resolution) {
       return const Result<void>.success(null);
     }
@@ -137,9 +145,15 @@ class CameraScannerRepository implements ScannerRepository {
     if (access case Failed(:final failure)) {
       return Result<void>.failure(failure);
     }
+    if (cancelled()) return const Result<void>.failure(Failure.cancelled());
 
+    // Held outside the try so the failure path can release the controller this
+    // call created. `_controller` is only assigned once it has opened, so until
+    // then nothing else knows this one exists.
+    CameraController? opening;
     try {
       final cameras = await availableCameras();
+      if (cancelled()) return const Result<void>.failure(Failure.cancelled());
       if (cameras.isEmpty) {
         return const Result<void>.failure(
           Failure.camera(debugDetail: 'no cameras reported by the platform'),
@@ -156,8 +170,9 @@ class CameraScannerRepository implements ScannerRepository {
       // Any previous controller is disposed first, so a retry after a failure
       // cannot leave two controllers holding the device.
       await _disposeController();
+      if (cancelled()) return const Result<void>.failure(Failure.cancelled());
 
-      final controller = CameraController(
+      final controller = opening = CameraController(
         camera,
         resolutionPresetFor(resolution),
         // Audio would require the microphone permission for no benefit.
@@ -165,13 +180,38 @@ class CameraScannerRepository implements ScannerRepository {
       );
 
       await controller.initialize();
+
+      if (cancelled()) {
+        // Whoever asked has gone — typically the capture screen was closed
+        // while the camera was still opening. Its own release ran before this
+        // controller existed and found nothing to release, so adopting the
+        // controller now would leave the camera on behind a screen that is no
+        // longer there. Only this controller is disposed: `_controller` may by
+        // now belong to a screen opened since.
+        await _disposeQuietly(controller);
+        return const Result<void>.failure(Failure.cancelled());
+      }
+
+      // Adopted in the same turn as the check above, so the caller cannot
+      // leave in between. A controller adopted while this one was opening is
+      // then released rather than orphaned: two calls can overlap when one
+      // screen's camera is still opening as the next screen asks for its own.
+      final overlapped = _controller;
       _controller = controller;
       _requestedResolution = resolution;
       _torchOn = false;
+      if (overlapped != null) await _disposeQuietly(overlapped);
 
       return const Result<void>.success(null);
     } on CameraException catch (error) {
-      await _disposeController();
+      // The controller that failed to open is the one to release. It was never
+      // assigned to `_controller`, so the shared teardown cannot reach it, and
+      // a half-opened controller still holds the device on some platforms.
+      if (opening case final failed?) {
+        await _disposeQuietly(failed);
+      } else {
+        await _disposeController();
+      }
       return Result<void>.failure(_cameraFailureFor(error));
     }
   }
@@ -255,6 +295,11 @@ class CameraScannerRepository implements ScannerRepository {
     _torchOn = false;
 
     if (controller == null) return;
+    await _disposeQuietly(controller);
+  }
+
+  /// Disposes [controller] without ever throwing.
+  static Future<void> _disposeQuietly(CameraController controller) async {
     try {
       await controller.dispose();
     } on Object {
@@ -369,11 +414,31 @@ class FakeScannerRepository implements ScannerRepository {
   /// Fails [initialise] with this failure when set.
   Failure? initialiseFailure;
 
+  /// Holds [initialise] open until completed, when set.
+  ///
+  /// A real camera takes long enough to open that the screen asking for it can
+  /// be closed first. A test completes this after closing to stand in that gap.
+  Completer<void>? initialiseGate;
+
+  /// How many initialisations were abandoned because the caller had gone.
+  int cancelledInitialisations = 0;
+
   /// Fails [requestCameraAccess] with this failure when set.
   Failure? cameraAccessFailure;
 
   /// How many times [requestCameraAccess] was called.
   int cameraAccessRequestCount = 0;
+
+  /// How many times [hasCameraAccess] was called.
+  int cameraAccessCheckCount = 0;
+
+  // Granted exactly when a request would succeed: clearing
+  // [cameraAccessFailure] is how a test grants access "in Settings".
+  @override
+  Future<bool> hasCameraAccess() async {
+    cameraAccessCheckCount++;
+    return cameraAccessFailure == null;
+  }
 
   @override
   Future<Result<void>> requestCameraAccess() async {
@@ -386,6 +451,12 @@ class FakeScannerRepository implements ScannerRepository {
 
   /// Fails [capture] with this failure when set.
   Failure? captureFailure;
+
+  /// Holds [capture] open until completed, when set.
+  ///
+  /// A real shutter takes about a second, in which the user can still press
+  /// Cancel. A test completes this afterwards to stand in that gap.
+  Completer<void>? captureGate;
 
   /// The pixel size every capture reports, overriding the default.
   ///
@@ -420,6 +491,7 @@ class FakeScannerRepository implements ScannerRepository {
   @override
   Future<Result<void>> initialise({
     SupportedCameraResolution? resolution,
+    bool Function()? isCancelled,
   }) async {
     // Mirrors the real adapter's contract: an unchanged request on an open
     // camera is a no-op, so it is not recorded as an initialisation.
@@ -427,8 +499,15 @@ class FakeScannerRepository implements ScannerRepository {
       return const Result<void>.success(null);
     }
     requestedResolutions.add(resolution);
+    if (initialiseGate case final gate?) await gate.future;
     if (initialiseFailure != null) {
       return Result<void>.failure(initialiseFailure!);
+    }
+    // As the real adapter: a caller that left while the camera was opening
+    // gets a cancellation, and the camera is not left open behind it.
+    if (isCancelled?.call() ?? false) {
+      cancelledInitialisations++;
+      return const Result<void>.failure(Failure.cancelled());
     }
     _ready = true;
     _openResolution = resolution;
@@ -437,6 +516,7 @@ class FakeScannerRepository implements ScannerRepository {
 
   @override
   Future<Result<CaptureResult>> capture() async {
+    if (captureGate case final gate?) await gate.future;
     if (captureFailure != null) {
       return Result<CaptureResult>.failure(captureFailure!);
     }

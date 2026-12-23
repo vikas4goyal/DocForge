@@ -132,6 +132,12 @@
 	     pointing at something we can no longer open (design.md D8). -->
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- Flutter's own deep linking, switched off. DocScanly has no deep links:
+	     every route is reached from inside the app. Left on (the default),
+	     Flutter hands the URL of a file opened from another app to the router
+	     as if it were a route, which showed "That page does not exist". -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

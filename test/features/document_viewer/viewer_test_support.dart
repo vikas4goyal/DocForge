@@ -10,6 +10,7 @@ import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/previews/fakes/fake_document_file_resolver.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
+import 'package:doc_scanly/core/storage/public_storage/document_file_resolver.dart';
 import 'package:doc_scanly/features/document_viewer/application/usecases/viewer_usecases.dart';
 import 'package:doc_scanly/features/document_viewer/infrastructure/repositories/pdfrx_renderer.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/cubit/viewer_cubit.dart';
@@ -139,6 +140,35 @@ class StubViewerDocuments implements DocumentReader {
       const Result<List<DocumentPage>>.success([]);
 }
 
+/// A file resolver that records what was resolved and what was given back.
+///
+/// Stands in for Android, where resolving a document copies it into the cache
+/// and the copy stays there until somebody releases it.
+class RecordingDocumentFileResolver implements DocumentFileResolver {
+  /// Every document resolved, by where it was stored at the time.
+  final resolved = <String>[];
+
+  /// Every document released, by where it was stored when it was resolved.
+  final released = <String>[];
+
+  /// When set, resolving waits for this, so a test can act while a document
+  /// is still opening.
+  Future<void>? gate;
+
+  @override
+  Future<Result<String>> pathFor(Document document) async {
+    await gate;
+    resolved.add(document.libraryPath.relative);
+    return Result<String>.success('/cache/${document.libraryPath.relative}');
+  }
+
+  @override
+  Future<Result<void>> release(Document document) async {
+    released.add(document.libraryPath.relative);
+    return const Result<void>.success(null);
+  }
+}
+
 /// Builds viewer Cubits over in-memory collaborators.
 class ViewerHarness {
   /// Creates a harness.
@@ -147,6 +177,7 @@ class ViewerHarness {
     bool documentFound = true,
     Failure? secretsFailure,
     this.favouriteFailure,
+    this.files = const FakeDocumentFileResolver(),
   }) : renderer = renderer ?? FakePdfRenderer(),
        documents = StubViewerDocuments(found: documentFound),
        secrets = InMemorySecureStore(failure: secretsFailure);
@@ -163,16 +194,15 @@ class ViewerHarness {
   /// A configured favourite persistence failure.
   Failure? favouriteFailure;
 
+  /// Where a document's readable file comes from.
+  final DocumentFileResolver files;
+
   /// The preference store nothing should ever reach.
   final preferences = InMemoryPreferences();
 
   /// The open use case over this harness.
-  OpenDocumentForViewing get openUseCase => OpenDocumentForViewing(
-    documents,
-    renderer,
-    secrets,
-    const FakeDocumentFileResolver(),
-  );
+  OpenDocumentForViewing get openUseCase =>
+      OpenDocumentForViewing(documents, renderer, secrets, files);
 
   /// Opens [id] through the use case.
   Future<Result<ViewableDocument>> open(DocumentId id, {String? password}) =>

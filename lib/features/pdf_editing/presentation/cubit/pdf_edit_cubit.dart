@@ -86,6 +86,14 @@ class PdfEditCubit extends Cubit<PdfEditState> {
   final DocumentFileResolver _files;
   var _nextOperationToken = 0;
 
+  /// The document whose readable copy this screen is holding, if any.
+  ///
+  /// On Android a readable copy is a file in the cache that stays there for as
+  /// long as somebody holds it. Every refresh used to take a new hold and none
+  /// was ever given back, so the copy of every document whose pages had been
+  /// managed stayed in the cache until the app was next started.
+  Document? _held;
+
   /// Stores a validated review before the UI asks for confirmation.
   void reviewOperation(PdfOperationReview review) {
     if (state.isWorking) return;
@@ -372,6 +380,19 @@ class PdfEditCubit extends Cubit<PdfEditState> {
     }
   }
 
+  /// Gives back the readable copy this screen is holding.
+  Future<void> _releaseHeld() async {
+    final held = _held;
+    _held = null;
+    if (held != null) await _files.release(held);
+  }
+
+  @override
+  Future<void> close() async {
+    await _releaseHeld();
+    return super.close();
+  }
+
   /// Re-reads the metadata so the editor reflects what just changed.
   ///
   /// Every in-place operation changes the page count, the size or the
@@ -397,7 +418,12 @@ class PdfEditCubit extends Cubit<PdfEditState> {
     final filePath = document == null
         ? null
         : (await _files.pathFor(document)).valueOrNull;
-    if (isClosed) return;
+    // The new hold is taken before the old one is given back, so the copy is
+    // never deleted and fetched again in between.
+    final previous = _held;
+    _held = filePath == null ? null : document;
+    if (previous != null) await _files.release(previous);
+    if (isClosed) return _releaseHeld();
 
     emit(
       state.copyWith(

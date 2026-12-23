@@ -1,9 +1,9 @@
 /// Use cases for sharing, printing and exporting a document.
 ///
 /// The rule these all obey: the file of record is never handed out or moved.
-/// A PDF share attaches the stored file, an image share renders *copies* into a
-/// staging directory, and an export writes a *copy* to the chosen destination.
-/// Nothing here mutates the document.
+/// A PDF share attaches a *copy* named after the document, an image share
+/// renders *copies* into a staging directory, and an export writes a *copy* to
+/// the chosen destination. Nothing here mutates the document.
 ///
 /// The password of a protected document is never read by any of these. A
 /// protected PDF is protected in the bytes on disk, so sharing the file shares
@@ -69,15 +69,26 @@ class SharePreparationFailed extends SharePreparationEvent {
 
 /// Shares a document's stored PDF.
 ///
-/// Nothing is prepared: the stored file *is* what is shared, which is both the
-/// fastest path and the one that cannot accidentally strip protection.
+/// The bytes are never touched: what is shared is the stored file or a plain
+/// copy of it, which is both the fastest path and the one that cannot
+/// accidentally strip protection.
 class ShareDocumentPdf {
   /// Creates the use case.
-  const ShareDocumentPdf(this._documents, this._share, this._files);
+  ///
+  /// [_staging] is where a copy named after the document is put before it is
+  /// shared. Without it the resolved file is shared under whatever name it
+  /// happens to have on disk.
+  const ShareDocumentPdf(
+    this._documents,
+    this._share,
+    this._files, [
+    this._staging,
+  ]);
 
   final DocumentReader _documents;
   final ShareRepository _share;
   final DocumentFileResolver _files;
+  final ShareStagingDirectory? _staging;
 
   /// Shares the PDF of [documentId].
   Future<Result<void>> call(DocumentId documentId) async {
@@ -97,12 +108,64 @@ class ShareDocumentPdf {
       return Result<void>.failure(failure);
     }
 
+    final resolvedPath = resolved.valueOrNull!;
+    final sharedPath = await _named(resolvedPath, document);
+    // Once a copy of its own is being shared, the resolved file is no longer
+    // needed, and holding it would keep a second full copy of the document in
+    // the cache until something else pushed it out.
+    if (sharedPath != resolvedPath) await _files.release(document);
+
     return _share.share(
       SharePayload(
-        filePaths: [resolved.valueOrNull!],
+        filePaths: [sharedPath],
         subject: ShareRules.subjectFor(document),
       ),
     );
+  }
+
+  /// Returns a path to the PDF at [resolvedPath] whose file name is the
+  /// document's title.
+  ///
+  /// The receiving application shows, and usually saves, the attachment under
+  /// its file name. On Android the resolved path is a cache copy named for our
+  /// own bookkeeping, so "Tax return 2025" used to arrive as a string of
+  /// digits. A copy is the only way to change that without renaming a file
+  /// something else may be reading.
+  ///
+  /// The copy is left in the staging directory afterwards. The share sheet
+  /// reports when the hand-over is accepted, not when the receiver has
+  /// finished reading, so deleting it here could pull the file out from under
+  /// the receiving application.
+  Future<String> _named(String resolvedPath, Document document) async {
+    final staging = _staging;
+    if (staging == null) return resolvedPath;
+
+    final name = ShareRules.pdfFileName(document.title);
+    final source = File(resolvedPath);
+    // Already right, which is the usual case on iOS: nothing to gain from a
+    // second copy of a file that may be hundreds of megabytes.
+    if (source.uri.pathSegments.last == name) return resolvedPath;
+
+    final target = File('${staging().path}/$name');
+    final partial = File('${target.path}.partial');
+    try {
+      // Copied under another name and then renamed, so a receiver still
+      // reading an earlier share of the same document keeps the complete file
+      // it opened instead of watching it being rewritten.
+      await source.copy(partial.path);
+      await partial.rename(target.path);
+      return target.path;
+    } on FileSystemException {
+      // The name is a courtesy and the share is the point. A title too long
+      // for a file name, or no room for a second copy, must not turn "share"
+      // into an error when the file itself is right there.
+      try {
+        if (partial.existsSync()) partial.deleteSync();
+      } on FileSystemException {
+        // In the cache, which the operating system reclaims anyway.
+      }
+      return resolvedPath;
+    }
   }
 }
 
@@ -358,10 +421,16 @@ class PrintDocument {
       return Result<bool>.failure(failure);
     }
 
-    return _printer.printFile(
-      resolved.valueOrNull!,
-      jobName: ShareRules.sanitise(document.title),
-    );
+    try {
+      return await _printer.printFile(
+        resolved.valueOrNull!,
+        jobName: ShareRules.sanitise(document.title),
+      );
+    } finally {
+      // The readable copy was taken for this print only. Left held, it stayed
+      // in the cache until the app was next started.
+      await _files.release(document);
+    }
   }
 }
 
@@ -408,10 +477,15 @@ class ExportDocument {
     if (resolved case Failed(:final failure)) {
       return Result<DocumentExportResult>.failure(failure);
     }
-    return _exporter.export(
-      sourcePath: resolved.valueOrNull!,
-      suggestedName: ShareRules.pdfFileName(document.title),
-      initialDirectory: defaultLocation?.call(),
-    );
+    try {
+      return await _exporter.export(
+        sourcePath: resolved.valueOrNull!,
+        suggestedName: ShareRules.pdfFileName(document.title),
+        initialDirectory: defaultLocation?.call(),
+      );
+    } finally {
+      // As for printing: the copy was taken for this export only.
+      await _files.release(document);
+    }
   }
 }

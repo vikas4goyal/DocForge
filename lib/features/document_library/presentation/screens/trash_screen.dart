@@ -65,12 +65,14 @@ class TrashScreen extends StatelessWidget {
               // Token spacing plus the bottom system inset: setting padding
               // replaces ListView's own safe-area padding, and this screen
               // has no bar below it to absorb an edge-to-edge inset.
-              padding: EdgeInsets.only(
-                top: context.tokens.spacing.s,
-                bottom:
-                    context.tokens.spacing.s +
-                    MediaQuery.paddingOf(context).bottom,
-              ),
+              padding:
+                  EdgeInsets.symmetric(
+                    horizontal: context.tokens.spacing.readableInsetFor(
+                      MediaQuery.sizeOf(context).width,
+                    ),
+                    vertical: context.tokens.spacing.s,
+                  ) +
+                  EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
               itemCount: state.entries.length,
               itemBuilder: (context, index) {
                 final entry = state.entries[index];

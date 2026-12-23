@@ -204,6 +204,16 @@ void main() {
 
     expect(candidate.isProtected, isTrue);
     expect(fakePdfPassword(candidate.handle), 'route secret');
+    // Unlocked once for the whole document, not once for every page of it,
+    // and the unlocked working copy does not outlive the candidate.
+    expect(
+      editor.operations.where((operation) => operation == 'removePassword'),
+      hasLength(1),
+    );
+    expect(
+      directory.listSync().map((entry) => entry.path),
+      isNot(contains(contains('.unlocked'))),
+    );
     final promoted = await repository.promote(
       candidate,
       destinationPath: '${directory.path}/saved.pdf',

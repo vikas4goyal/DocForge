@@ -198,7 +198,19 @@ class EnhancementCubit extends Cubit<EnhancementState> {
   }
 
   /// Renders the page at [settings] and shows the result.
-  Future<void> _renderPreview(EnhancementSettings settings) async {
+  ///
+  /// [afterCancellation] marks the one repeat a cancelled render is allowed, so
+  /// a renderer that only ever answers "cancelled" cannot spin here for ever.
+  Future<void> _renderPreview(
+    EnhancementSettings settings, {
+    bool afterCancellation = false,
+  }) async {
+    // Every render supersedes a pending slider render. Undo, revert and retry
+    // arrive here without passing through `_updateSettings`, and a timer left
+    // running would fire afterwards with the settings the user had just
+    // stepped away from — a newer generation showing an older decision.
+    _previewDebounce?.cancel();
+
     final generation = ++_previewGeneration;
     final previous = state.previewPath;
 
@@ -221,6 +233,21 @@ class EnhancementCubit extends Cubit<EnhancementState> {
         // The superseded render is only worth removing once its replacement is
         // on screen; doing it earlier would blank the preview mid-adjustment.
         if (previous != null && previous != value) await _discard(previous);
+      case Failed(:final failure) when failure.isCancellation:
+        // The newest request can come back cancelled without anyone having
+        // asked for that: picking a filter, another, then the first again
+        // joins the first render while it is still winding down from being
+        // superseded. It has settled by now, so asking again starts a fresh
+        // render — reporting it instead would replace the whole screen with an
+        // error that has no message and no way forward. A render cancelled by
+        // a *newer* request never reaches here: its generation is stale.
+        if (afterCancellation) {
+          // Cancelled twice with nothing newer asked for. The preview already
+          // on screen stays; it is the last thing that rendered.
+          emit(state.copyWith(status: EnhancementStatus.ready));
+        } else {
+          await _renderPreview(settings, afterCancellation: true);
+        }
       case Failed(:final failure):
         emit(
           state.copyWith(status: EnhancementStatus.failure, failure: failure),

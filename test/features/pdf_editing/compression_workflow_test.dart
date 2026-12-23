@@ -56,16 +56,17 @@ void main() {
     if (temporary.existsSync()) temporary.deleteSync(recursive: true);
   });
 
-  Document source({bool protected = false}) => Document(
-    id: sourceId,
-    title: 'Invoice',
-    createdAt: DateTime.utc(2026),
-    updatedAt: DateTime.utc(2026, 2),
-    pageCount: 2,
-    sizeInBytes: 100,
-    libraryPath: LibraryPath.parse('Invoice.pdf'),
-    isProtected: protected,
-  );
+  Document source({bool protected = false, String title = 'Invoice'}) =>
+      Document(
+        id: sourceId,
+        title: title,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026, 2),
+        pageCount: 2,
+        sizeInBytes: 100,
+        libraryPath: LibraryPath.parse('Invoice.pdf'),
+        isProtected: protected,
+      );
 
   List<DocumentPage> pages() => const <DocumentPage>[
     DocumentPage(
@@ -86,8 +87,9 @@ void main() {
     CompressionDestination? destination = CompressionDestination.copy,
     List<int> qualities = const <int>[80, 80],
     bool protected = false,
+    String title = 'Invoice',
   }) {
-    final document = source(protected: protected);
+    final document = source(protected: protected, title: title);
     final plan = PageQualityPlan(
       documentQuality: PdfQualityPercent(value: qualities.first),
       pageOverrides: <String, PdfQualityPercent>{
@@ -328,6 +330,48 @@ void main() {
     });
   });
 
+  test('copy of a title a file cannot be named after is renamed', () async {
+    // The regression: a title is free text, and "Notes: draft" made the copy's
+    // path throw. The exception escaped the commit and the progress dialog
+    // stayed up for good.
+    await seedSource();
+
+    final result = await save()(
+      request(title: 'Notes: draft'),
+      token: CancellationToken(),
+      onProgress: (_) {},
+    );
+
+    expect(result.valueOrNull?.destination, CompressionDestination.copy);
+    expect(
+      File(
+        '${store.rootDirectory.path}/Notes_ draft (compressed).pdf',
+      ).existsSync(),
+      isTrue,
+    );
+  });
+
+  test('copy whose name cannot be made legal fails without throwing', () async {
+    // Long enough that the suffix and extension push it past what a file
+    // name may be, whatever is replaced.
+    await seedSource();
+
+    final result = await save()(
+      request(title: 'a' * LibraryPath.maxNameLength),
+      token: CancellationToken(),
+      onProgress: (_) {},
+    );
+
+    final failure = result.failureOrNull;
+    expect(failure, isA<ValidationFailure>());
+    expect((failure! as ValidationFailure).issue, ValidationIssue.illegalName);
+    expect(writer.saved, isEmpty);
+    expect(
+      File('${store.rootDirectory.path}/Invoice.pdf').readAsStringSync(),
+      'original',
+    );
+  });
+
   test('copy returns library listing failure', () async {
     await seedSource();
     store.listFailure = const Failure.storage();
@@ -435,6 +479,45 @@ void main() {
     expect(writer.updated.single.id, sourceId);
     expect(writer.updated.single.sizeInBytes, 60);
     expect(writer.updated.single.contentModifiedAt, isNotNull);
+  });
+
+  test('overwrite never releases the source the screen is reading', () async {
+    // The materialised source belongs to the Compress screen, which builds
+    // every candidate from it and releases it on leaving. On Android releasing
+    // it here deleted that file, so nothing worked after a failed overwrite.
+    await seedSource();
+
+    final succeeded = await save()(
+      request(destination: CompressionDestination.overwrite),
+      token: CancellationToken(),
+      onProgress: (_) {},
+    );
+    expect(succeeded.valueOrNull?.documentId, sourceId.value);
+    expect(store.released, isEmpty);
+  });
+
+  test('a cancelled or failed overwrite leaves the source readable', () async {
+    await seedSource();
+    final token = CancellationToken();
+    store.onWrite = token.cancel;
+
+    final cancelled = await save()(
+      request(destination: CompressionDestination.overwrite),
+      token: token,
+      onProgress: (_) {},
+    );
+    store
+      ..onWrite = null
+      ..failWriteAt = store.writeCalls + 1;
+    final failed = await save()(
+      request(destination: CompressionDestination.overwrite),
+      token: CancellationToken(),
+      onProgress: (_) {},
+    );
+
+    expect(cancelled.failureOrNull, const Failure.cancelled());
+    expect(failed.failureOrNull, isA<StorageFullFailure>());
+    expect(store.released, isEmpty);
   });
 
   test('overwrite returns initial materialisation failure', () async {
@@ -603,6 +686,17 @@ void main() {
     expect(blocked.failureOrNull, isA<ValidationFailure>());
     expect(continued.valueOrNull?.hasNoBenefit, isTrue);
     expect(candidates.builds, 1);
+  });
+
+  test('a refused no-benefit candidate stays available for review', () async {
+    // The review that follows has to state the size the user would get.
+    await seedSource();
+    candidates.resultBytes = 120;
+    final operation = save();
+
+    await operation(request(), token: CancellationToken(), onProgress: (_) {});
+
+    expect(operation.retainedCandidate?.exactBytes, 120);
   });
 
   test(
@@ -803,6 +897,15 @@ class _TestStore extends FilesystemPublicFileStore {
   int? failMaterialiseAt;
   int? directoryMaterialiseAt;
   void Function()? onWrite;
+
+  /// Every path a caller released, for asserting on who releases what.
+  final List<LibraryPath> released = <LibraryPath>[];
+
+  @override
+  Future<Result<void>> releaseMaterialised(LibraryPath path) {
+    released.add(path);
+    return super.releaseMaterialised(path);
+  }
 
   @override
   Future<Result<List<PublicEntry>>> list(List<String> folders) async {

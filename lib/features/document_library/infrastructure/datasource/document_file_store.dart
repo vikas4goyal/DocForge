@@ -11,6 +11,7 @@
 /// <appDocuments>/documents/<documentId>/document.pdf
 /// <appDocuments>/documents/<documentId>/pages/<pageId>.jpg
 /// <appDocuments>/documents/<documentId>/thumbnails/<pageId>.jpg
+/// <appDocuments>/document-pages/<documentId>/…  ← rendered page cache
 /// ```
 ///
 /// Everything sits under the app's private documents directory, which other
@@ -44,6 +45,15 @@ class LocalDocumentFileStore implements DocumentFileStore {
 
   /// Name of the directory holding every document.
   static const documentsDirectoryName = 'documents';
+
+  /// Name of the directory holding page images rendered for viewing.
+  ///
+  /// A sibling of [documentsDirectoryName], keyed by document in the same way.
+  /// It is a cache with its own size limit, but its pages include those of
+  /// password-protected documents rendered with the stored password, so a
+  /// document's share of it is removed with the document rather than left to
+  /// age out.
+  static const renderedPagesDirectoryName = 'document-pages';
 
   /// Root directory holding every document's files.
   Directory get _root =>
@@ -100,6 +110,13 @@ class LocalDocumentFileStore implements DocumentFileStore {
       // retry after a partial failure can complete.
       if (directory.existsSync()) {
         await directory.delete(recursive: true);
+      }
+      final renderedPages = Directory(
+        '${_appDocumentsDirectory.path}/$renderedPagesDirectoryName/'
+        '${id.value}',
+      );
+      if (renderedPages.existsSync()) {
+        await renderedPages.delete(recursive: true);
       }
       return const Result<void>.success(null);
     } on Object catch (error) {

@@ -73,6 +73,32 @@ class _Library implements DocumentReader, DocumentWriter {
   }
 }
 
+/// A resolver that counts the copies handed out and not yet given back.
+class _CountingResolver implements DocumentFileResolver {
+  /// Copies currently held.
+  int held = 0;
+
+  /// When set, resolving waits for this.
+  Completer<void>? gate;
+
+  /// Completes when a copy is first asked for.
+  final asked = Completer<void>();
+
+  @override
+  Future<Result<String>> pathFor(Document document) async {
+    if (!asked.isCompleted) asked.complete();
+    await gate?.future;
+    held++;
+    return Result<String>.success('/cache/${document.libraryPath.relative}');
+  }
+
+  @override
+  Future<Result<void>> release(Document document) async {
+    held--;
+    return const Result<void>.success(null);
+  }
+}
+
 class _DelayedRotateEditor extends FakePdfEditor {
   final started = Completer<void>();
   final release = Completer<void>();
@@ -139,7 +165,11 @@ void main() {
     );
   }
 
-  PdfEditCubit build(List<Document> documents, {FakePdfEditor? withEditor}) {
+  PdfEditCubit build(
+    List<Document> documents, {
+    FakePdfEditor? withEditor,
+    DocumentFileResolver files = const FakeDocumentFileResolver(),
+  }) {
     final editor = withEditor ?? FakePdfEditor();
     final library = _Library({
       for (final document in documents) document.id: document,
@@ -179,9 +209,44 @@ void main() {
         removePassword: RemoveDocumentPassword(context),
         metadata: ReadPdfMetadata(context),
       ),
-      const FakeDocumentFileResolver(),
+      files,
     );
   }
+
+  group('the readable copy', () {
+    test('is held once however often the screen refreshes, and given back '
+        'when it closes', () async {
+      // The regression: every refresh took a new hold and none was returned,
+      // so on Android the copy stayed in the cache until the next start.
+      final files = _CountingResolver();
+      final cubit = build([given()], files: files);
+
+      await cubit.load();
+      expect(files.held, 1);
+
+      cubit.toggleSelection(0);
+      await cubit.delete();
+      expect(files.held, 1);
+
+      await cubit.close();
+      expect(files.held, 0);
+    });
+
+    test('is given back when the screen closes while it is loading', () async {
+      final files = _CountingResolver()..gate = Completer<void>();
+      final cubit = build([given()], files: files);
+
+      final loading = cubit.load();
+      // Only once the copy has been asked for is closing the interesting case.
+      await files.asked.future;
+      final closing = cubit.close();
+      files.gate!.complete();
+      await loading;
+      await closing;
+
+      expect(files.held, 0);
+    });
+  });
 
   group('load', () {
     blocTest<PdfEditCubit, PdfEditState>(

@@ -29,12 +29,23 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// A document store backed by a map, recording what was written.
 class _Library implements DocumentReader, DocumentWriter {
-  _Library(this.documents, {this.writeFailure});
+  _Library(this.documents, {this.writeFailure, this.failSaveNumber});
 
   final Map<DocumentId, Document> documents;
   final Failure? writeFailure;
 
+  /// The one call to [save], counted from 1, that fails; the others succeed.
+  final int? failSaveNumber;
+
   final List<Document> written = [];
+
+  var _saves = 0;
+
+  /// Removes a record, as the app's rollback of a new document does.
+  Future<Result<void>> remove(DocumentId id) async {
+    documents.remove(id);
+    return const Result<void>.success(null);
+  }
 
   @override
   Future<Result<Document>> findById(DocumentId id) async {
@@ -64,6 +75,9 @@ class _Library implements DocumentReader, DocumentWriter {
   ) async {
     final configured = writeFailure;
     if (configured != null) return Result<Document>.failure(configured);
+    if (++_saves == failSaveNumber) {
+      return const Result<Document>.failure(Failure.storage());
+    }
 
     documents[document.id] = document;
     written.add(document);
@@ -78,6 +92,36 @@ class _Library implements DocumentReader, DocumentWriter {
     documents[document.id] = document;
     written.add(document);
     return Result<Document>.success(document);
+  }
+}
+
+/// An editor whose [failOnWrite]th page write fails and whose others work.
+///
+/// Splitting writes twice, and the interesting failure is the second.
+class _FailingLaterWrite extends FakePdfEditor {
+  _FailingLaterWrite({required this.failOnWrite});
+
+  final int failOnWrite;
+  var _writes = 0;
+
+  @override
+  Future<Result<void>> writePages(
+    String sourcePath,
+    String destinationPath,
+    List<int> pages, {
+    String? password,
+    bool preserveProtection = true,
+  }) async {
+    if (++_writes == failOnWrite) {
+      return const Result<void>.failure(Failure.storageFull());
+    }
+    return super.writePages(
+      sourcePath,
+      destinationPath,
+      pages,
+      password: password,
+      preserveProtection: preserveProtection,
+    );
   }
 }
 
@@ -148,12 +192,16 @@ void main() {
     List<Document> documents, {
     FakePdfEditor? withEditor,
     Failure? writeFailure,
+    int? failSaveNumber,
+    bool canRemoveRecords = false,
     DocumentFileResolver? files,
   }) {
     final active = withEditor ?? editor;
-    library = _Library({
-      for (final document in documents) document.id: document,
-    }, writeFailure: writeFailure);
+    library = _Library(
+      {for (final document in documents) document.id: document},
+      writeFailure: writeFailure,
+      failSaveNumber: failSaveNumber,
+    );
 
     return PdfEditContext(
       documents: library,
@@ -169,8 +217,15 @@ void main() {
         ..createSync(recursive: true),
       clock: FixedClock(DateTime.utc(2026, 6, 1, 12)),
       ids: SequentialIdGenerator(),
+      removeRecord: canRemoveRecords ? library.remove : null,
     );
   }
+
+  /// The names of the PDF files the library folder holds.
+  List<String> libraryFiles() => [
+    for (final entry in Directory('${temporary.path}/DocScanly').listSync())
+      if (entry is File) entry.uri.pathSegments.last,
+  ]..sort();
 
   group('RotatePage', () {
     test('waits for remote iCloud bytes before editing', () async {
@@ -391,6 +446,39 @@ void main() {
       expect(result, isA<Failed<Document>>());
     });
 
+    test('an extract of a protected document stays protected', () async {
+      // The extracted file keeps the source's encryption. Recorded as open and
+      // without a stored password, it was a document nothing could edit.
+      final document = given(password: 'hunter2');
+      await secrets.write(SecureStorageKeys.pdfPassword('a'), 'hunter2');
+      final context = contextFor([document]);
+
+      final result = await ExtractPages(context)(id, {0, 1});
+
+      final extracted = (result as Success<Document>).value;
+      expect(fakePdfPassword(pathOf(extracted)), 'hunter2');
+      expect(extracted.isProtected, isTrue);
+      expect(
+        secrets.values[SecureStorageKeys.pdfPassword(extracted.id.value)],
+        'hunter2',
+      );
+      // And so a later edit of the extract can open it.
+      expect(
+        await RotatePage(context)(extracted.id, 0),
+        isA<Success<Document>>(),
+      );
+    });
+
+    test('an extract of an open document stores no password', () async {
+      final document = given();
+
+      final result = await ExtractPages(contextFor([document]))(id, {0});
+
+      final extracted = (result as Success<Document>).value;
+      expect(extracted.isProtected, isFalse);
+      expect(secrets.values, isEmpty);
+    });
+
     test('removes the file when the record cannot be written', () async {
       final document = given();
 
@@ -527,6 +615,115 @@ void main() {
 
       expect(blank, isA<Failed<(Document, Document)>>());
       expect(duplicate, isA<Failed<(Document, Document)>>());
+    });
+
+    test('both halves of a protected document stay protected', () async {
+      final document = given(password: 'hunter2');
+      await secrets.write(SecureStorageKeys.pdfPassword('a'), 'hunter2');
+      final context = contextFor([document]);
+
+      final result = await SplitDocument(context)(id, afterPage: 2);
+
+      final (first, second) = (result as Success<(Document, Document)>).value;
+      for (final half in [first, second]) {
+        expect(fakePdfPassword(pathOf(half)), 'hunter2');
+        expect(half.isProtected, isTrue);
+        expect(
+          secrets.values[SecureStorageKeys.pdfPassword(half.id.value)],
+          'hunter2',
+        );
+        expect(await RotatePage(context)(half.id, 0), isA<Success<Document>>());
+      }
+    });
+
+    test(
+      'leaves no record and no file when the second half cannot be written',
+      () async {
+        // The regression: the first half was recorded, then only its file was
+        // deleted, leaving a document in the library that opened to an error.
+        final document = given();
+        final failing = _FailingLaterWrite(failOnWrite: 2);
+
+        final result = await SplitDocument(
+          contextFor([document], withEditor: failing),
+        )(id, afterPage: 2);
+
+        expect(
+          (result as Failed<(Document, Document)>).failure,
+          isA<StorageFullFailure>(),
+        );
+        expect(library.written, isEmpty);
+        expect(library.documents.keys, [id]);
+        expect(libraryFiles(), ['Invoice.pdf']);
+        expect(secrets.values, isEmpty);
+      },
+    );
+
+    test(
+      'takes the first half back when the second cannot be recorded',
+      () async {
+        final document = given(password: 'hunter2');
+        await secrets.write(SecureStorageKeys.pdfPassword('a'), 'hunter2');
+
+        final result = await SplitDocument(
+          contextFor([document], failSaveNumber: 2, canRemoveRecords: true),
+        )(id, afterPage: 2);
+
+        expect(result, isA<Failed<(Document, Document)>>());
+        expect(library.documents.keys, [id]);
+        expect(libraryFiles(), ['Invoice.pdf']);
+        // Only the source's own password is left.
+        expect(secrets.values.keys, [SecureStorageKeys.pdfPassword('a')]);
+      },
+    );
+
+    test(
+      'keeps the first half whole when its record cannot be removed',
+      () async {
+        // No way to remove a record is wired in: the half must then keep its
+        // file, because a record with no file behind it is the worse outcome.
+        final document = given();
+
+        final result = await SplitDocument(
+          contextFor([document], failSaveNumber: 2),
+        )(id, afterPage: 2);
+
+        expect(result, isA<Failed<(Document, Document)>>());
+        final kept = library.written.single;
+        expect(File(pathOf(kept)).existsSync(), isTrue);
+        expect(fakePdfPages(pathOf(kept)), ['page:0', 'page:1']);
+        // The second half, which has no record, left no file either.
+        expect(libraryFiles(), hasLength(2));
+      },
+    );
+
+    test('removes both files when the first half cannot be recorded', () async {
+      final document = given();
+
+      final result = await SplitDocument(
+        contextFor([document], failSaveNumber: 1),
+      )(id, afterPage: 2);
+
+      expect(result, isA<Failed<(Document, Document)>>());
+      expect(library.written, isEmpty);
+      expect(libraryFiles(), ['Invoice.pdf']);
+    });
+
+    test('halves whose names become one file name are both kept', () async {
+      // Different titles, the same file name once the characters a file
+      // cannot have are replaced. The second must not overwrite the first.
+      final document = given(pageCount: 5);
+
+      final result = await SplitDocument(contextFor([document]))(
+        id,
+        afterPage: 2,
+        outputTitles: (first: 'Part: 1', second: 'Part? 1'),
+      );
+
+      final (first, second) = (result as Success<(Document, Document)>).value;
+      expect(first.libraryPath, isNot(second.libraryPath));
+      expect(fakePdfPages(pathOf(first)), ['page:0', 'page:1']);
+      expect(fakePdfPages(pathOf(second)), ['page:2', 'page:3', 'page:4']);
     });
 
     test('refuses a split point that would produce an empty half', () async {

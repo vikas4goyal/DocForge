@@ -37,15 +37,14 @@ AppScreens _screens() {
 void main() {
   late ThemeModeController themeMode;
   late GoRouter router;
+  late AppScreens screens;
 
   setUp(() {
     themeMode = ThemeModeController();
+    screens = _screens();
     router = createAppRouter(
-      guard: RouteGuard(
-        lockGate: FakeAppLockGate(),
-        onboardingGate: FakeOnboardingGate(),
-      ),
-      screens: _screens(),
+      guard: RouteGuard(onboardingGate: FakeOnboardingGate()),
+      screens: screens,
     );
   });
 
@@ -54,15 +53,19 @@ void main() {
     themeMode.dispose();
   });
 
-  Widget build({Brightness platformBrightness = Brightness.light}) =>
-      MediaQuery(
-        data: MediaQueryData(platformBrightness: platformBrightness),
-        child: DocScanlyApp(
-          dependencies: buildFakeAppDependencies(),
-          router: router,
-          themeMode: themeMode,
-        ),
-      );
+  Widget build({
+    Brightness platformBrightness = Brightness.light,
+    bool locked = false,
+  }) => MediaQuery(
+    data: MediaQueryData(platformBrightness: platformBrightness),
+    child: DocScanlyApp(
+      dependencies: buildFakeAppDependencies(),
+      router: router,
+      themeMode: themeMode,
+      lockGate: FakeAppLockGate(isLocked: locked),
+      lockScreen: screens.unlock,
+    ),
+  );
 
   /// The brightness the application actually rendered with.
   Brightness renderedBrightness(WidgetTester tester) =>
@@ -121,6 +124,45 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(renderedBrightness(tester), Brightness.dark);
+    });
+  });
+
+  group('the lock screen', () {
+    // It is laid over the router rather than being one of its pages, so it is
+    // worth holding it to the same theme the pages get: a lock screen left
+    // outside the themes would flash white at a user in dark mode every time
+    // they picked the phone up.
+    testWidgets('follows the system theme', (tester) async {
+      await tester.pumpWidget(
+        build(platformBrightness: Brightness.dark, locked: true),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        Theme.of(
+          tester.element(find.byKey(const Key('screen_unlock'))),
+        ).brightness,
+        Brightness.dark,
+      );
+      expect(
+        find.byKey(const Key('screen_home'), skipOffstage: false),
+        findsNothing,
+      );
+    });
+
+    testWidgets('follows an explicit selection', (tester) async {
+      await tester.pumpWidget(build(locked: true));
+      await tester.pumpAndSettle();
+
+      themeMode.select(ThemeMode.dark);
+      await tester.pumpAndSettle();
+
+      expect(
+        Theme.of(
+          tester.element(find.byKey(const Key('screen_unlock'))),
+        ).brightness,
+        Brightness.dark,
+      );
     });
   });
 

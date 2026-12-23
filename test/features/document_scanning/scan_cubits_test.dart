@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
@@ -10,6 +11,7 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_scanning/application/usecases/scanning_usecases.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/camera_capability_repository.dart';
+import 'package:doc_scanly/features/document_scanning/domain/repositories/scanner_repository.dart';
 import 'package:doc_scanly/features/document_scanning/domain/scan_session.dart';
 import 'package:doc_scanly/features/document_scanning/infrastructure/camera_scanner_repository.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_cubits.dart';
@@ -41,6 +43,23 @@ List<CapturedPage> pages(int count) => List.generate(
     quad: PageQuad.full,
   ),
 );
+
+/// A staging area whose clear waits to be let through.
+class _GatedStagingArea implements ScanStagingArea {
+  _GatedStagingArea(this._gate);
+
+  final Completer<void> _gate;
+
+  @override
+  Future<Result<Directory>> directory() async =>
+      Result<Directory>.success(Directory.systemTemp);
+
+  @override
+  Future<Result<void>> clear() async {
+    await _gate.future;
+    return const Result<void>.success(null);
+  }
+}
 
 // The crop screen's Cubit is covered by `crop_cubit_test.dart`: it works on the
 // layered page model (an original plus geometry and enhancement), which this
@@ -288,6 +307,192 @@ void main() {
       // Two paths, two releases, and neither throws — dispose must tolerate
       // being called on a camera that is already given up.
       expect(scanner.disposeCount, 2);
+    });
+  });
+
+  group('ScanCaptureCubit leaving mid-flight', () {
+    test('closing while the camera is still opening does not leave it open '
+        'or throw', () async {
+      final cubit = buildCapture();
+      scanner.initialiseGate = Completer<void>();
+
+      final starting = cubit.start();
+      await pumpEventQueue();
+      // The user backs out before the camera has finished opening.
+      final closing = cubit.close();
+      scanner.initialiseGate!.complete();
+      await closing;
+
+      // Completes rather than throwing: a closed Cubit cannot emit, and this
+      // used to try.
+      await starting;
+      // And the camera that finished opening after the release was given back
+      // rather than adopted with nobody left to release it.
+      expect(scanner.isReady, isFalse);
+      expect(scanner.cancelledInitialisations, 1);
+    });
+
+    test('abandoning as the screen closes does not throw', () async {
+      final gate = Completer<void>();
+      final cubit = ScanCaptureCubit(
+        scanner,
+        CapturePage(scanner),
+        DiscardScanSession(_GatedStagingArea(gate), scanner),
+      );
+      await cubit.start();
+
+      // Cancel pops the route as soon as the discard is under way, which
+      // closes the Cubit before the discard has finished.
+      final abandoning = cubit.abandon();
+      await cubit.close();
+      gate.complete();
+
+      await abandoning;
+      expect(cubit.pages, isEmpty);
+    });
+
+    test('a page still being captured when the scan is abandoned is not '
+        'brought back', () async {
+      final cubit = buildCapture();
+      await cubit.start();
+      scanner.captureGate = Completer<void>();
+
+      final shooting = cubit.capture();
+      await pumpEventQueue();
+      await cubit.abandon();
+      scanner.captureGate!.complete();
+      await shooting;
+
+      // The session it belonged to was thrown away while the shutter was
+      // open. Appearing afterwards, it would be page one of nothing.
+      expect(cubit.pages, isEmpty);
+      expect(cubit.state.pageCount, 0);
+      await cubit.close();
+    });
+
+    test('a shot landing after the scan was abandoned does not take the '
+        'camera from the scan that followed', () async {
+      final cubit = buildCapture();
+      await cubit.start();
+      scanner.captureGate = Completer<void>();
+
+      final shooting = cubit.capture();
+      await pumpEventQueue();
+      await cubit.abandon();
+      // The user starts over, and the camera is opened for the new scan. The
+      // fake staging area deletes its directory on discard and never makes it
+      // again; the real one does when the next scan asks for it.
+      workspace.createSync(recursive: true);
+      await cubit.start();
+      final releasesSoFar = scanner.disposeCount;
+      expect(scanner.isReady, isTrue);
+
+      scanner.captureGate!.complete();
+      await shooting;
+
+      // The late shot is dropped and nothing more. Discarding again from here
+      // releases the camera — by now the new scan's — and left the user
+      // looking at a dead preview.
+      expect(cubit.pages, isEmpty);
+      expect(scanner.isReady, isTrue);
+      expect(scanner.disposeCount, releasesSoFar);
+      await cubit.close();
+    });
+
+    test('nothing done after closing throws', () async {
+      final cubit = buildCapture();
+      await cubit.start();
+      await cubit.close();
+
+      await cubit.start();
+      await cubit.capture();
+      await cubit.setTorch(on: true);
+      cubit.setBatchMode(enabled: true);
+      await cubit.release();
+      await cubit.abandon();
+      await cubit.recheckCameraAccess();
+    });
+
+    test('a retry that overtakes an opening camera owns the outcome', () async {
+      final cubit = buildCapture();
+      scanner
+        ..initialiseGate = Completer<void>()
+        ..initialiseFailure = const Failure.camera();
+
+      final first = cubit.start();
+      await pumpEventQueue();
+      final second = cubit.start();
+      await pumpEventQueue();
+      scanner
+        ..initialiseFailure = null
+        ..initialiseGate!.complete();
+      await Future.wait([first, second]);
+
+      expect(cubit.state.status, ScanCaptureStatus.ready);
+      await cubit.close();
+    });
+  });
+
+  group('ScanCaptureCubit coming back from Settings', () {
+    const refused = Failure.permission(
+      kind: PermissionKind.camera,
+      permanentlyDenied: true,
+    );
+
+    test('opens the camera once access has been granted', () async {
+      final cubit = buildCapture();
+      scanner.cameraAccessFailure = refused;
+      await cubit.start();
+      expect(cubit.state.isPermissionDenied, isTrue);
+
+      // Granted in Settings, then back to the app.
+      scanner.cameraAccessFailure = null;
+      await cubit.recheckCameraAccess();
+
+      // A permanent refusal offers no retry control, so without this the only
+      // way forward was to close the screen and open it again.
+      expect(cubit.state.status, ScanCaptureStatus.ready);
+      await cubit.close();
+    });
+
+    test('does not ask again while access is still refused', () async {
+      final cubit = buildCapture();
+      scanner.cameraAccessFailure = refused;
+      await cubit.start();
+      final asked = scanner.cameraAccessRequestCount;
+
+      await cubit.recheckCameraAccess();
+
+      // The system prompt itself sends the app to the background and back.
+      // Asking on every return would raise it again the moment it was
+      // dismissed.
+      expect(scanner.cameraAccessRequestCount, asked);
+      expect(cubit.state.isPermissionDenied, isTrue);
+      await cubit.close();
+    });
+
+    test('leaves a working camera alone', () async {
+      final cubit = buildCapture();
+      await cubit.start();
+
+      await cubit.recheckCameraAccess();
+
+      expect(scanner.cameraAccessCheckCount, 0);
+      expect(scanner.requestedResolutions, hasLength(1));
+      await cubit.close();
+    });
+
+    test('leaves a camera fault alone', () async {
+      final cubit = buildCapture();
+      scanner.initialiseFailure = const Failure.camera();
+      await cubit.start();
+
+      await cubit.recheckCameraAccess();
+
+      // Not a permission problem, so nothing a trip to Settings would fix.
+      expect(scanner.cameraAccessCheckCount, 0);
+      expect(cubit.state.status, ScanCaptureStatus.failure);
+      await cubit.close();
     });
   });
 

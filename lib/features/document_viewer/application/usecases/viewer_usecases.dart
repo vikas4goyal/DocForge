@@ -120,6 +120,11 @@ class OpenDocumentForViewing {
         password: offered,
       );
 
+      // Nothing will be shown from this attempt, so nobody will come back to
+      // release it. A wrong password is the common case: each try would
+      // otherwise leave another copy of the file behind.
+      if (opened is Failed<OpenedDocument>) await release(document);
+
       return opened.map(
         (opened) => ViewableDocument(
           document: document,
@@ -130,6 +135,18 @@ class OpenDocumentForViewing {
         ),
       );
     });
+  }
+
+  /// Gives back the file a successful [call] resolved for [document].
+  ///
+  /// [document] must be the one that [call] returned, not a later reading of
+  /// the same record: the file is found by where the document was stored when
+  /// it was opened, and it may have been renamed or moved since.
+  ///
+  /// Best-effort. A copy that will not delete is in the cache, which the
+  /// operating system reclaims anyway.
+  Future<void> release(Document document) async {
+    await _files.release(document);
   }
 
   Future<String?> _rememberedPassword(DocumentId id) async {

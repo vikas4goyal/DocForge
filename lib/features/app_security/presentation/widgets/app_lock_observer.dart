@@ -6,37 +6,22 @@ import 'dart:async';
 import 'package:doc_scanly/features/app_security/application/usecases/app_lock_usecases.dart';
 import 'package:flutter/widgets.dart';
 
-/// Notifies GoRouter when the lock state changes.
-///
-/// GoRouter re-evaluates its redirect only when told to. Without this the user
-/// would authenticate successfully and then sit on the unlock screen, because
-/// nothing would have asked the guard again.
-class AppLockListenable extends ChangeNotifier {
-  /// Creates a listenable over [gate].
-  AppLockListenable(AppLockGateImpl gate) {
-    _subscription = gate.lockChanges.listen((_) => notifyListeners());
-  }
-
-  StreamSubscription<bool>? _subscription;
-
-  @override
-  void dispose() {
-    unawaited(_subscription?.cancel());
-    _subscription = null;
-    super.dispose();
-  }
-}
-
-/// Re-locks the application when it returns from the background.
+/// Re-locks the application when it leaves the foreground.
 ///
 /// The spec requires the unlock screen again on resume, which a launch-only
 /// check would miss entirely — a backgrounded, unlocked session is exactly the
 /// one someone else picks the phone up on.
 ///
-/// Locks on **paused**, not on resumed: doing it as the app goes away means the
-/// unlock screen is already in place before the first frame comes back, so
-/// there is no window in which the previous screen is visible. It also means
-/// the content is not in the app switcher's snapshot.
+/// Locks as the application goes away, not when it comes back, so the lock is
+/// already in place for the first frame drawn on return and the previous screen
+/// is never shown again first.
+///
+/// That is all it can promise. It does **not** keep the document out of the app
+/// switcher: Flutter stops drawing frames the moment the application is hidden,
+/// so the lock screen is not painted until the user returns, and the system's
+/// picture of the application is taken from the last frame that was. Covering
+/// that picture is the host's job — see `AppLockHostChannel`, which this widget
+/// keeps informed.
 class AppLockObserver extends StatefulWidget {
   /// Creates the observer around [child].
   const AppLockObserver({required this.gate, required this.child, super.key});
@@ -67,11 +52,22 @@ class _AppLockObserverState extends State<AppLockObserver>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // `paused` covers backgrounding on both platforms. `inactive` is not used:
-    // it also fires for a notification shade pull or an incoming call banner,
-    // and re-locking for those would make the app unusable.
-    if (state == AppLifecycleState.paused) {
-      unawaited(widget.gate.lock());
+    switch (state) {
+      // Leaving the foreground, on both platforms. `hidden` arrives first and
+      // `paused` follows; acting on either means a platform that only ever
+      // sends one of them still locks. `inactive` is deliberately not used: it
+      // also fires for a notification shade pull or an incoming call banner,
+      // and re-locking for those would make the app unusable.
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        unawaited(widget.gate.lock());
+      case AppLifecycleState.resumed:
+        // The host may have missed the report made at startup, or lost it with
+        // a rebuilt window.
+        widget.gate.reportEnabled();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        break;
     }
   }
 

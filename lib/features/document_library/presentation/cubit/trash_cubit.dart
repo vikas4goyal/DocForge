@@ -61,7 +61,18 @@ class TrashCubit extends Cubit<TrashState> {
     final result = await emptyTrash();
     if (isClosed) return;
     if (result case Failed(:final failure)) {
-      emit(state.copyWith(mutating: const {}, failure: failure));
+      // Emptying stops at the first entry it cannot remove. The ones before it
+      // are already gone, so the list is read again rather than left showing
+      // them.
+      final remaining = await loadTrash();
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          entries: remaining.valueOrNull ?? state.entries,
+          mutating: const {},
+          failure: failure,
+        ),
+      );
       return;
     }
     emit(

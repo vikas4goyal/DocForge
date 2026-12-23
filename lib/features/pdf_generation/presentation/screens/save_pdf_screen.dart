@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:doc_scanly/core/contracts/models/document.dart';
+import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/jobs/pdf_jobs.dart';
 import 'package:doc_scanly/core/theme/app_tokens.dart';
@@ -186,6 +187,20 @@ class _SaveConfiguration extends StatelessWidget {
         SizedBox(height: spacing.xl),
         _PasswordControls(state: state),
         SizedBox(height: spacing.xl),
+        // Directly above the buttons it concerns. Without it a failed Save or
+        // Preview closed its progress dialog and showed nothing at all.
+        if (state.commit case AsyncJobFailed(:final failure))
+          _JobFailureNotice(
+            title: 'The PDF could not be saved',
+            failure: failure,
+            onRetry: () => _runSave(context, cubit, onSaved),
+          )
+        else if (state.preview case AsyncJobFailed(:final failure))
+          _JobFailureNotice(
+            title: 'The preview could not be prepared',
+            failure: failure,
+            onRetry: () => _runPreview(context, cubit, onOpenPreview),
+          ),
         Wrap(
           spacing: spacing.m,
           runSpacing: spacing.m,
@@ -271,6 +286,65 @@ class _SizeStatus extends StatelessWidget {
                 ),
               )
             : null,
+      ),
+    );
+  }
+}
+
+/// Says that the last Save or Preview failed, and offers it again.
+class _JobFailureNotice extends StatelessWidget {
+  const _JobFailureNotice({
+    required this.title,
+    required this.failure,
+    required this.onRetry,
+  });
+
+  final String title;
+  final Failure failure;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
+    // A row rather than a ListTile, with Retry under the message: at large
+    // text a tile's slots squeeze the message into a column of single words.
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Padding(
+        key: PdfKeys.errorView,
+        padding: EdgeInsets.only(bottom: spacing.m),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(Icons.error_outline, color: tokens.danger),
+            SizedBox(width: spacing.m),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(title, style: AppTypography.body(context)),
+                  SizedBox(height: spacing.xs / 2),
+                  Text(
+                    failure.presentation.message,
+                    style: AppTypography.supporting(
+                      context,
+                    )?.copyWith(color: tokens.danger),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.only(top: spacing.xs),
+                    child: TextButton(
+                      key: PdfKeys.errorRetryButton,
+                      onPressed: onRetry,
+                      child: const Text('Try again'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -437,10 +511,12 @@ Future<void> _runPreview(
   SavePdfCubit cubit,
   OpenTemporaryPdfPreview onOpenPreview,
 ) async {
-  unawaited(_showJobDialog(context, cubit, preview: true));
-  final handle = await cubit.preview();
-  if (context.mounted && Navigator.canPop(context)) {
-    Navigator.pop(context);
+  final closeProgress = _showJobDialog(context, cubit, preview: true);
+  final String? handle;
+  try {
+    handle = await cubit.preview();
+  } finally {
+    closeProgress();
   }
   if (handle != null) {
     onOpenPreview(handle);
@@ -452,28 +528,73 @@ Future<void> _runSave(
   SavePdfCubit cubit,
   CompleteSavePdf onSaved,
 ) async {
-  unawaited(_showJobDialog(context, cubit, preview: false));
-  final document = await cubit.save();
-  if (context.mounted && Navigator.canPop(context)) {
-    Navigator.pop(context);
+  final closeProgress = _showJobDialog(context, cubit, preview: false);
+  final Document? document;
+  try {
+    document = await cubit.save();
+  } finally {
+    closeProgress();
   }
   if (document != null) {
     onSaved(document);
   }
 }
 
-Future<void> _showJobDialog(
+/// Shows the progress of a preview or a Save until the returned function is
+/// called.
+///
+/// The dialog is its own route and is closed by taking that route away.
+/// Popping "whatever is on top" instead closed the wrong thing whenever the
+/// dialog was already gone: the Save PDF screen itself, with the saved
+/// document then delivered to a screen that no longer existed.
+VoidCallback _showJobDialog(
   BuildContext context,
   SavePdfCubit cubit, {
   required bool preview,
-}) => showDialog<void>(
-  context: context,
-  barrierDismissible: false,
-  builder: (_) => BlocProvider<SavePdfCubit>.value(
-    value: cubit,
-    child: _JobProgressDialog(preview: preview),
-  ),
-);
+}) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    // The same dimming an ordinary dialog gets, taken from the theme so a
+    // themed scrim colour is followed here too.
+    barrierColor:
+        DialogTheme.of(context).barrierColor ??
+        Theme.of(context).colorScheme.scrim.withValues(alpha: 0.54),
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+    builder: (_) => PopScope(
+      // System back must not take the dialog away while the job runs on: the
+      // user would be editing the name under a Save they cannot see. Back
+      // asks the job to stop instead, exactly as Cancel does, and the dialog
+      // closes when the job has.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (preview) {
+          cubit.cancelPreview();
+        } else {
+          cubit.cancelSave();
+        }
+      },
+      child: BlocProvider<SavePdfCubit>.value(
+        value: cubit,
+        child: _JobProgressDialog(preview: preview),
+      ),
+    ),
+  );
+  unawaited(navigator.push(route));
+
+  return () {
+    if (!route.isActive) return;
+    // Popped when it is on top, so it leaves with its usual fade; removed
+    // from underneath otherwise, so nothing above it is disturbed.
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  };
+}
 
 class _JobProgressDialog extends StatelessWidget {
   const _JobProgressDialog({required this.preview});

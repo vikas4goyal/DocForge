@@ -64,12 +64,26 @@ class FakeFileBrowser implements FileBrowser {
 }
 
 /// A [SharedContentSource] driven by the test.
-class FakeSharedContentSource implements SharedContentSource {
+///
+/// Also a [SharedContentInbox], so a test can say what the sender called a
+/// file and see which files were given back.
+class FakeSharedContentSource implements SharedContentInbox {
   /// Creates a source whose cold-launch payload is [pendingPaths].
-  FakeSharedContentSource({this.pendingPaths = const []});
+  ///
+  /// [mimeTypes] is what the "sender" said each path is, keyed by path.
+  FakeSharedContentSource({
+    this.pendingPaths = const [],
+    this.mimeTypes = const {},
+  });
 
   /// What was waiting when the application launched.
   final List<String> pendingPaths;
+
+  /// What each shared path was declared to be.
+  final Map<String, String> mimeTypes;
+
+  /// Every path given back, in order.
+  final List<String> released = [];
 
   final _controller = StreamController<List<String>>.broadcast();
 
@@ -87,6 +101,12 @@ class FakeSharedContentSource implements SharedContentSource {
   Stream<List<String>> get incoming => _controller.stream;
 
   @override
+  String? mimeTypeOf(String path) => mimeTypes[path];
+
+  @override
+  Future<void> release(String path) async => released.add(path);
+
+  @override
   Future<void> dispose() async {
     isDisposed = true;
     await _controller.close();
@@ -97,13 +117,21 @@ class FakeSharedContentSource implements SharedContentSource {
 class FakePdfInspector implements ImportedPdfInspector {
   /// Creates an inspector reporting [pageCount].
   ///
-  /// When [requiresPassword] is true the first call without a password fails
-  /// with an authentication failure, which is how the protected-PDF path is
-  /// exercised without a real encrypted file.
+  /// When [requiresPassword] is true a call without a password fails with an
+  /// authentication failure, which is how the protected-PDF path is exercised
+  /// without a real encrypted file. [password] narrows that to the one
+  /// password that opens it; left null, any password does.
+  ///
+  /// [isProtectedFile] and [failureFor] decide per file instead, for a batch
+  /// in which only some of the PDFs are protected or damaged. Both are given
+  /// the path being inspected, which is the staged copy and not the original.
   FakePdfInspector({
     this.pageCount = 1,
     this.requiresPassword = false,
+    this.password,
+    this.isProtectedFile,
     this.failure,
+    this.failureFor,
   });
 
   /// What a successful inspection reports.
@@ -112,23 +140,46 @@ class FakePdfInspector implements ImportedPdfInspector {
   /// Whether a password is needed before the file can be read.
   final bool requiresPassword;
 
+  /// The only password that opens a protected file, when one is set.
+  final String? password;
+
+  /// Says whether the file at a path is protected, overriding
+  /// [requiresPassword].
+  final bool Function(String filePath)? isProtectedFile;
+
   /// When set, every call fails with this.
   final Failure? failure;
+
+  /// Says why the file at a path cannot be read, or null when it can.
+  final Failure? Function(String filePath)? failureFor;
 
   /// Every path inspected, in order.
   final List<String> inspected = [];
 
+  /// The password offered with each inspection, in order.
+  final List<String?> offered = [];
+
   @override
-  Future<Result<int>> pageCountOf(String filePath, {String? password}) async {
+  Future<Result<InspectedPdf>> inspect(
+    String filePath, {
+    String? password,
+  }) async {
     inspected.add(filePath);
+    offered.add(password);
 
-    final configured = failure;
-    if (configured != null) return Result<int>.failure(configured);
+    final configured = failure ?? failureFor?.call(filePath);
+    if (configured != null) return Result<InspectedPdf>.failure(configured);
 
-    if (requiresPassword && password == null) {
-      return const Result<int>.failure(Failure.auth());
-    }
+    final isProtected = isProtectedFile?.call(filePath) ?? requiresPassword;
+    final expected = this.password;
+    final opens =
+        !isProtected ||
+        (password != null && (expected == null || password == expected));
 
-    return Result<int>.success(pageCount);
+    if (!opens) return const Result<InspectedPdf>.failure(Failure.auth());
+
+    return Result<InspectedPdf>.success(
+      InspectedPdf(pageCount: pageCount, isProtected: isProtected),
+    );
   }
 }

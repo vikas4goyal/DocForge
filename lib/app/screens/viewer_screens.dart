@@ -33,6 +33,7 @@ import 'package:doc_scanly/features/document_viewer/domain/repositories/pdf_rend
 import 'package:doc_scanly/features/document_viewer/presentation/cubit/viewer_cubit.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/screens/viewer_screen.dart';
 import 'package:doc_scanly/features/document_viewer/presentation/viewer_keys.dart';
+import 'package:doc_scanly/features/document_viewer/presentation/widgets/viewer_page_sync.dart';
 import 'package:doc_scanly/features/pdf_editing/domain/pdf_edit_rules.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/cubit/pdf_edit_cubit.dart';
 import 'package:doc_scanly/features/pdf_editing/presentation/screens/pdf_edit_screen.dart';
@@ -80,8 +81,14 @@ ViewerScreens buildViewerScreens({
   bool useDedicatedCompressRoute = false,
 }) {
   return ViewerScreens(
-    viewer: (context, id) {
-      final viewerCubit = ViewerCubit(
+    // The cubits are created by the providers and read back below them, never
+    // built here in the route builder. The router calls this builder again
+    // whenever a route is pushed on top or popped, and cubits built here would
+    // be new ones each time: the providers keep the first pair, while the
+    // screen's callbacks would be handed a fresh pair that never loaded, so
+    // every menu action after a visit to Details would quietly do nothing.
+    viewer: (_, id) {
+      ViewerCubit createViewerCubit() => ViewerCubit(
         id,
         OpenDocumentForViewing(
           library.documentReader,
@@ -104,7 +111,7 @@ ViewerScreens buildViewerScreens({
         },
         library.toggleFavourite.call,
       );
-      final lifecycleCubit = DocumentDetailCubit(
+      DocumentDetailCubit createLifecycleCubit() => DocumentDetailCubit(
         id,
         library.loadDocumentDetail,
         library.renameDocument,
@@ -118,176 +125,205 @@ ViewerScreens buildViewerScreens({
         loadFolderOptions: library.loadFolderOptions,
       );
 
-      Future<void> runLifecycle(DocumentLifecycleAction action) async {
-        final document = viewerCubit.state.document;
-        if (document == null) return;
-
-        final result = await runDocumentLifecycleAction(
-          context,
-          cubit: lifecycleCubit,
-          document: document,
-          action: action,
-        );
-        if (!context.mounted) return;
-
-        final opened = result.openedDocument;
-        if (opened != null) {
-          context.pushReplacement(AppRoutes.documentView(opened.id));
-          return;
-        }
-        if (result.unavailable) {
-          context.pop();
-          return;
-        }
-        if (result.changed) await viewerCubit.refreshMetadata();
-      }
-
       return MultiBlocProvider(
         providers: [
-          BlocProvider(create: (_) => viewerCubit..load()),
-          BlocProvider(create: (_) => lifecycleCubit..load()),
+          BlocProvider(create: (_) => createViewerCubit()..load()),
+          BlocProvider(create: (_) => createLifecycleCubit()..load()),
         ],
-        child: ViewerScreen(
-          // The rendering surface comes from here rather than from the screen:
-          // it is a plugin-backed widget, and a screen that built its own could
-          // be neither previewed nor tested.
-          surfaceBuilder:
-              (
-                context, {
-                required filePath,
-                required password,
-                required page,
-                required onPageChanged,
-              }) => KeyedSubtree(
-                key: ViewerKeys.pageView,
-                child: PdfViewer.file(
-                  filePath,
-                  passwordProvider: () => password,
-                  // The renderer paints each page on its own white face; only
-                  // the canvas and the page edge follow the theme: paper
-                  // behind, a hairline instead of a blurred drop shadow.
-                  params: PdfViewerParams(
-                    backgroundColor: context.tokens.paper,
-                    pageDropShadow: BoxShadow(
-                      color: context.tokens.hairline,
-                      spreadRadius: 1,
-                    ),
-                    onPageChanged: (page) => onPageChanged(page ?? 1),
-                  ),
-                ),
-              ),
-          onBack: () => context.pop(),
-          onShare: () => openShareSheet(context, sharing, id),
-          onShowDetails: () async {
-            final recordUnavailable = await context.push<bool>(
-              AppRoutes.documentDetail(id),
-            );
-            if (!context.mounted) return;
-
-            // Detail owns the mutation and reports an unavailable record
-            // explicitly. Close this Viewer from that result instead of also
-            // waiting for a metadata emission: combining both signals creates
-            // two competing navigation paths on slower devices.
-            if (recordUnavailable == true) {
-              context.pop();
-              return;
-            }
-
-            await viewerCubit.refreshMetadata();
-          },
-          // Printing goes straight to the system dialogue rather than through the
-          // sheet: the viewer's print control names the action exactly, and an
-          // intermediate sheet asking "print?" would be a step with one option.
-          onAction: (action) {
-            switch (action) {
-              case ViewerDocumentAction.details:
-                // Handled by [onShowDetails] so Viewer can refresh afterwards.
-                break;
-              case ViewerDocumentAction.rename:
-                runLifecycle(DocumentLifecycleAction.rename);
-              case ViewerDocumentAction.move:
-                runLifecycle(DocumentLifecycleAction.move);
-              case ViewerDocumentAction.duplicate:
-                runLifecycle(DocumentLifecycleAction.duplicate);
-              case ViewerDocumentAction.archive:
-                runLifecycle(DocumentLifecycleAction.archive);
-              case ViewerDocumentAction.restore:
-                runLifecycle(DocumentLifecycleAction.restore);
-              case ViewerDocumentAction.moveToTrash:
-                runLifecycle(DocumentLifecycleAction.moveToTrash);
-              case ViewerDocumentAction.print:
-                printDocument(context, sharing, id);
-              case ViewerDocumentAction.compress:
-                if (useDedicatedCompressRoute) {
-                  unawaited(_openCompressionRoute(context, id, viewerCubit));
-                } else {
-                  unawaited(
-                    _openEditorAndRefresh(
-                      context,
-                      editing,
-                      documentFiles,
-                      id,
-                      viewerCubit,
-                      documentReader: library.documentReader,
-                      initialOperation: PdfEditOperation.compress,
-                    ),
-                  );
-                }
-              case ViewerDocumentAction.split:
-                unawaited(
-                  _openEditorAndRefresh(
-                    context,
-                    editing,
-                    documentFiles,
-                    id,
-                    viewerCubit,
-                    documentReader: library.documentReader,
-                    initialOperation: PdfEditOperation.split,
-                  ),
-                );
-              case ViewerDocumentAction.watermark:
-                unawaited(
-                  _openEditorAndRefresh(
-                    context,
-                    editing,
-                    documentFiles,
-                    id,
-                    viewerCubit,
-                    documentReader: library.documentReader,
-                    initialOperation: PdfEditOperation.watermark,
-                  ),
-                );
-              case ViewerDocumentAction.protection:
-                unawaited(
-                  _openEditorAndRefresh(
-                    context,
-                    editing,
-                    documentFiles,
-                    id,
-                    viewerCubit,
-                    documentReader: library.documentReader,
-                    initialOperation: PdfEditOperation.protect,
-                  ),
-                );
-              case ViewerDocumentAction.forgetPassword:
-                viewerCubit.forgetPassword();
-              case ViewerDocumentAction.pageManagement:
-                unawaited(
-                  _openEditorAndRefresh(
-                    context,
-                    editing,
-                    documentFiles,
-                    id,
-                    viewerCubit,
-                    documentReader: library.documentReader,
-                  ),
-                );
-            }
-          },
+        child: Builder(
+          builder: (context) => _viewerScreen(
+            context,
+            id,
+            library: library,
+            sharing: sharing,
+            editing: editing,
+            documentFiles: documentFiles,
+            useDedicatedCompressRoute: useDedicatedCompressRoute,
+          ),
         ),
       );
     },
     documentEdit: (_, id) => PlaceholderScreen('Edit ${id.value}'),
+  );
+}
+
+/// The viewer for [id], over the cubits provided above [context].
+Widget _viewerScreen(
+  BuildContext context,
+  DocumentId id, {
+  required LibraryModule library,
+  required SharingModule sharing,
+  required PdfEditingModule editing,
+  required DocumentFileResolver documentFiles,
+  required bool useDedicatedCompressRoute,
+}) {
+  final viewerCubit = context.read<ViewerCubit>();
+  final lifecycleCubit = context.read<DocumentDetailCubit>();
+
+  Future<void> runLifecycle(DocumentLifecycleAction action) async {
+    final document = viewerCubit.state.document;
+    if (document == null) return;
+
+    final before = lifecycleCubit.state;
+    final result = await runDocumentLifecycleAction(
+      context,
+      cubit: lifecycleCubit,
+      document: document,
+      action: action,
+    );
+    if (!context.mounted) return;
+
+    // The Details screen shows a failed action itself. Here nothing else
+    // would: a rename to a name already taken would close its dialog and leave
+    // the user with no sign that it was refused.
+    final after = lifecycleCubit.state;
+    final message = after.message;
+    if (!identical(before, after) && !result.changed && message != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+
+    final opened = result.openedDocument;
+    if (opened != null) {
+      context.pushReplacement(AppRoutes.documentView(opened.id));
+      return;
+    }
+    if (result.unavailable) {
+      context.pop();
+      return;
+    }
+    if (result.changed) await viewerCubit.refreshMetadata();
+  }
+
+  return ViewerScreen(
+    // The rendering surface comes from here rather than from the screen:
+    // it is a plugin-backed widget, and a screen that built its own could
+    // be neither previewed nor tested.
+    surfaceBuilder:
+        (
+          context, {
+          required filePath,
+          required password,
+          required page,
+          required onPageChanged,
+        }) => KeyedSubtree(
+          key: ViewerKeys.pageView,
+          child: _PdfPageSurface(
+            filePath: filePath,
+            password: password,
+            page: page,
+            onPageChanged: onPageChanged,
+          ),
+        ),
+    onBack: () => context.pop(),
+    onShare: () => openShareSheet(context, sharing, id),
+    onShowDetails: () async {
+      final recordUnavailable = await context.push<bool>(
+        AppRoutes.documentDetail(id),
+      );
+      if (!context.mounted) return;
+
+      // Detail owns the mutation and reports an unavailable record
+      // explicitly. Close this Viewer from that result instead of also
+      // waiting for a metadata emission: combining both signals creates
+      // two competing navigation paths on slower devices.
+      if (recordUnavailable == true) {
+        context.pop();
+        return;
+      }
+
+      await viewerCubit.refreshMetadata();
+    },
+    // Printing goes straight to the system dialogue rather than through the
+    // sheet: the viewer's print control names the action exactly, and an
+    // intermediate sheet asking "print?" would be a step with one option.
+    onAction: (action) {
+      switch (action) {
+        case ViewerDocumentAction.details:
+          // Handled by [onShowDetails] so Viewer can refresh afterwards.
+          break;
+        case ViewerDocumentAction.rename:
+          runLifecycle(DocumentLifecycleAction.rename);
+        case ViewerDocumentAction.move:
+          runLifecycle(DocumentLifecycleAction.move);
+        case ViewerDocumentAction.duplicate:
+          runLifecycle(DocumentLifecycleAction.duplicate);
+        case ViewerDocumentAction.archive:
+          runLifecycle(DocumentLifecycleAction.archive);
+        case ViewerDocumentAction.restore:
+          runLifecycle(DocumentLifecycleAction.restore);
+        case ViewerDocumentAction.moveToTrash:
+          runLifecycle(DocumentLifecycleAction.moveToTrash);
+        case ViewerDocumentAction.print:
+          printDocument(context, sharing, id);
+        case ViewerDocumentAction.compress:
+          if (useDedicatedCompressRoute) {
+            unawaited(_openCompressionRoute(context, id, viewerCubit));
+          } else {
+            unawaited(
+              _openEditorAndRefresh(
+                context,
+                editing,
+                documentFiles,
+                id,
+                viewerCubit,
+                documentReader: library.documentReader,
+                initialOperation: PdfEditOperation.compress,
+              ),
+            );
+          }
+        case ViewerDocumentAction.split:
+          unawaited(
+            _openEditorAndRefresh(
+              context,
+              editing,
+              documentFiles,
+              id,
+              viewerCubit,
+              documentReader: library.documentReader,
+              initialOperation: PdfEditOperation.split,
+            ),
+          );
+        case ViewerDocumentAction.watermark:
+          unawaited(
+            _openEditorAndRefresh(
+              context,
+              editing,
+              documentFiles,
+              id,
+              viewerCubit,
+              documentReader: library.documentReader,
+              initialOperation: PdfEditOperation.watermark,
+            ),
+          );
+        case ViewerDocumentAction.protection:
+          unawaited(
+            _openEditorAndRefresh(
+              context,
+              editing,
+              documentFiles,
+              id,
+              viewerCubit,
+              documentReader: library.documentReader,
+              initialOperation: PdfEditOperation.protect,
+            ),
+          );
+        case ViewerDocumentAction.forgetPassword:
+          viewerCubit.forgetPassword();
+        case ViewerDocumentAction.pageManagement:
+          unawaited(
+            _openEditorAndRefresh(
+              context,
+              editing,
+              documentFiles,
+              id,
+              viewerCubit,
+              documentReader: library.documentReader,
+            ),
+          );
+      }
+    },
   );
 }
 
@@ -458,4 +494,80 @@ Future<void> printDocument(
   if (result case Failed(:final failure)) {
     report(context, failure.presentation.message);
   }
+}
+
+/// The PDF pages, kept on the page the viewer asks for.
+///
+/// A widget with state because moving the renderer needs a controller, and a
+/// controller has to outlive the rebuilds that every page change causes.
+/// Without one the page number typed into "jump to page" changed the
+/// indicator and nothing else.
+class _PdfPageSurface extends StatefulWidget {
+  const _PdfPageSurface({
+    required this.filePath,
+    required this.password,
+    required this.page,
+    required this.onPageChanged,
+  });
+
+  final String filePath;
+  final String? password;
+  final int page;
+  final ValueChanged<int> onPageChanged;
+
+  @override
+  State<_PdfPageSurface> createState() => _PdfPageSurfaceState();
+}
+
+class _PdfPageSurfaceState extends State<_PdfPageSurface> {
+  final _controller = PdfViewerController();
+
+  /// Whether the renderer has laid its pages out and can be moved.
+  bool _laidOut = false;
+
+  /// A jump asked for before the renderer could act on it.
+  int? _pendingPage;
+
+  bool get _canMove => _laidOut && _controller.isReady;
+
+  void _jumpTo(int page) {
+    if (!_canMove) {
+      // Kept for when the pages are laid out, rather than dropped.
+      _pendingPage = page;
+      return;
+    }
+    unawaited(_controller.goToPage(pageNumber: page));
+  }
+
+  void _onReady(PdfDocument document, PdfViewerController controller) {
+    _laidOut = true;
+
+    final pending = _pendingPage;
+    _pendingPage = null;
+    if (pending != null) unawaited(controller.goToPage(pageNumber: pending));
+  }
+
+  @override
+  Widget build(BuildContext context) => ViewerPageSync(
+    page: widget.page,
+    shownPage: () => _canMove ? _controller.pageNumber : null,
+    onJump: _jumpTo,
+    child: PdfViewer.file(
+      widget.filePath,
+      controller: _controller,
+      passwordProvider: () => widget.password,
+      // The renderer paints each page on its own white face; only
+      // the canvas and the page edge follow the theme: paper
+      // behind, a hairline instead of a blurred drop shadow.
+      params: PdfViewerParams(
+        backgroundColor: context.tokens.paper,
+        pageDropShadow: BoxShadow(
+          color: context.tokens.hairline,
+          spreadRadius: 1,
+        ),
+        onViewerReady: _onReady,
+        onPageChanged: (page) => widget.onPageChanged(page ?? 1),
+      ),
+    ),
+  );
 }

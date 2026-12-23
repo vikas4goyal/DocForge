@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:doc_scanly/features/document_import/application/usecases/import_usecases.dart';
+import 'package:doc_scanly/features/document_import/domain/repositories/import_repository.dart';
 import 'package:flutter/widgets.dart';
 
 /// Delivers shared content to [onContent], from both routes it can arrive by.
@@ -29,17 +30,19 @@ class SharedContentWatcher extends StatefulWidget {
     super.key,
   });
 
-  /// Reads content that was waiting when the application launched.
+  /// Reads content that arrived while nothing was listening: before the
+  /// application finished launching, or while this watcher was off-screen
+  /// behind the unlock screen.
   final TakePendingSharedContent takePending;
 
   /// Watches for content shared while the application runs.
   final WatchSharedContent watchShared;
 
-  /// Invoked with each set of shared paths.
+  /// Invoked with each set of shared files.
   ///
   /// Never invoked with an empty list: an ordinary launch has nothing waiting,
   /// and calling back with nothing would open an import for no content.
-  final ValueChanged<List<String>> onContent;
+  final ValueChanged<List<SharedFile>> onContent;
 
   /// The subtree below the watcher.
   final Widget child;
@@ -49,7 +52,7 @@ class SharedContentWatcher extends StatefulWidget {
 }
 
 class _SharedContentWatcherState extends State<SharedContentWatcher> {
-  StreamSubscription<List<String>>? _subscription;
+  StreamSubscription<List<SharedFile>>? _subscription;
 
   @override
   void initState() {
@@ -73,9 +76,9 @@ class _SharedContentWatcherState extends State<SharedContentWatcher> {
     super.dispose();
   }
 
-  void _deliver(List<String> paths) {
-    if (paths.isEmpty) return;
-    widget.onContent(paths);
+  void _deliver(List<SharedFile> files) {
+    if (files.isEmpty) return;
+    widget.onContent(files);
   }
 
   @override

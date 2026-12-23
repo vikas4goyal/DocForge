@@ -294,7 +294,10 @@ class _Failed extends StatelessWidget {
 
   /// User-facing explanation of why the move stopped.
   static String _reason(Failure? failure) => switch (failure) {
-    StorageFullFailure() => 'Your iCloud storage is full',
+    // Raised when a copy runs out of room, and copies are written to this
+    // device first: iCloud uploads them afterwards. So it is the device that
+    // is full, and iCloud storage is the wrong place to send the user.
+    StorageFullFailure() => "This device's storage is full",
     CorruptFileFailure() => 'A document could not be verified in iCloud',
     CancelledFailure() => 'The move to iCloud was stopped',
     _ => 'iCloud could not be reached',

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/geometry/perspective_transform.dart';
@@ -248,6 +249,122 @@ void main() {
       await tester.pump();
 
       expect(recorder.finished, 1);
+    });
+
+    testWidgets('a second tap on cancel leaves once', (tester) async {
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+
+      // The control stays live while the session is being discarded.
+      await tester.tap(find.byKey(ScanKeys.captureCancelButton));
+      await tester.tap(find.byKey(ScanKeys.captureCancelButton));
+      // Bounded: an abandoned session shows the opening spinner, which never
+      // settles on a host that does not pop the route.
+      await tester.pump();
+      await tester.pump();
+
+      // Each exit pops a route. A second one would pop the screen underneath.
+      expect(recorder.cancelled, 1);
+      expect(staging.clears, 1);
+    });
+
+    testWidgets('a second tap on done leaves once', (tester) async {
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.batchModeToggle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.shutterButton));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(ScanKeys.doneButton));
+      await tester.tap(find.byKey(ScanKeys.doneButton), warnIfMissed: false);
+      await tester.pump();
+      await tester.pump();
+
+      expect(recorder.finished, 1);
+    });
+
+    testWidgets('done then cancel leaves once, keeping the pages', (
+      tester,
+    ) async {
+      final cubit = captureCubit();
+      await tester.pumpWidget(captureScreen(cubit: cubit));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.batchModeToggle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.shutterButton));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(ScanKeys.doneButton));
+      await tester.tap(find.byKey(ScanKeys.captureCancelButton));
+      await tester.pump();
+      await tester.pump();
+
+      // The first exit wins: the user finished, so nothing is discarded.
+      expect(recorder.finished, 1);
+      expect(recorder.cancelled, 0);
+      expect(cubit.pages, hasLength(1));
+      expect(staging.clears, 0);
+    });
+
+    testWidgets('cancelling while a shot is being taken does not also finish', (
+      tester,
+    ) async {
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+      scanner.captureGate = Completer<void>();
+
+      await tester.tap(find.byKey(ScanKeys.shutterButton));
+      await tester.pump();
+      await tester.tap(find.byKey(ScanKeys.captureCancelButton));
+      await tester.pump();
+      scanner.captureGate!.complete();
+      await tester.pump();
+      await tester.pump();
+
+      // The shot landing after the cancel used to hand its page to the flow
+      // and leave a second time.
+      expect(recorder.cancelled, 1);
+      expect(recorder.finished, 0);
+      expect(recorder.capturedPage, isNull);
+    });
+
+    testWidgets('coming back from Settings with access granted opens the '
+        'camera', (tester) async {
+      scanner.cameraAccessFailure = const Failure.permission(
+        kind: PermissionKind.camera,
+        permanentlyDenied: true,
+      );
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+      expect(find.byKey(ScanKeys.permissionDeniedView), findsOneWidget);
+      // Permanently refused: Settings is the only control on offer.
+      expect(find.byKey(ScanKeys.permissionRetryButton), findsNothing);
+
+      scanner.cameraAccessFailure = null;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(ScanKeys.permissionDeniedView), findsNothing);
+      expect(find.byKey(const Key('fake_preview')), findsOneWidget);
+    });
+
+    testWidgets('coming back still refused stays put and does not ask again', (
+      tester,
+    ) async {
+      scanner.cameraAccessFailure = const Failure.permission(
+        kind: PermissionKind.camera,
+        permanentlyDenied: true,
+      );
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+      final asked = scanner.cameraAccessRequestCount;
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(ScanKeys.permissionDeniedView), findsOneWidget);
+      expect(scanner.cameraAccessRequestCount, asked);
     });
 
     testWidgets('the done control is disabled until something is captured', (

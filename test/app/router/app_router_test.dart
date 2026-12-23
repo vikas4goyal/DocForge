@@ -2,6 +2,7 @@ import 'package:doc_scanly/app/router/app_router.dart';
 import 'package:doc_scanly/app/router/app_routes.dart';
 import 'package:doc_scanly/app/router/route_gates.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
+import 'package:doc_scanly/features/app_security/presentation/widgets/app_lock_shield.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../support/marker_screens.dart';
 
 /// Pumps the router at [location] with the given gate states.
+///
+/// The lock is not the router's to enforce any more — the root widget lays the
+/// unlock screen over the router — so the router is pumped under the same
+/// shield here. The lock tests below then hold the pair to what the router's
+/// redirect used to guarantee on its own.
 Future<GoRouter> pumpRouter(
   WidgetTester tester, {
   String location = AppRoutes.home,
@@ -16,16 +22,26 @@ Future<GoRouter> pumpRouter(
   bool needsOnboarding = false,
   bool includeStorageLocation = false,
 }) async {
+  final screens = markerScreens(includeStorageLocation: includeStorageLocation);
+  final lockGate = FakeAppLockGate(isLocked: locked);
   final router = createAppRouter(
     guard: RouteGuard(
-      lockGate: FakeAppLockGate(isLocked: locked),
       onboardingGate: FakeOnboardingGate(needsOnboarding: needsOnboarding),
     ),
-    screens: markerScreens(includeStorageLocation: includeStorageLocation),
+    screens: screens,
     initialLocation: location,
   );
 
-  await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+  await tester.pumpWidget(
+    MaterialApp.router(
+      routerConfig: router,
+      builder: (context, child) => AppLockShield(
+        gate: lockGate,
+        lockScreen: screens.unlock,
+        child: child!,
+      ),
+    ),
+  );
   await tester.pumpAndSettle();
   return router;
 }
@@ -57,7 +73,7 @@ void main() {
     testWidgets('every declared route is covered by this test', (tester) async {
       // Guards against a route being added to AppRoutes.all without a test.
       final untested = AppRoutes.all
-          .where((r) => r != AppRoutes.unlock && r != AppRoutes.onboarding)
+          .where((r) => r != AppRoutes.onboarding)
           .where((r) => !expected.containsKey(r))
           .toList();
 
@@ -179,7 +195,7 @@ void main() {
       await pumpRouter(tester, locked: true);
 
       expect(find.text('unlock'), findsOneWidget);
-      expect(find.text('home'), findsNothing);
+      expect(find.text('home', skipOffstage: false), findsNothing);
     });
 
     testWidgets('a locked app cannot reach a document', (tester) async {
@@ -189,18 +205,46 @@ void main() {
         locked: true,
       );
 
-      // No document title, thumbnail or content may render behind the lock.
+      // No document title, thumbnail or content may render behind the lock —
+      // and here it is not even built, painted or not.
       expect(find.text('unlock'), findsOneWidget);
-      expect(find.textContaining('documentDetail'), findsNothing);
+      expect(
+        find.textContaining('documentDetail', skipOffstage: false),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a locked app reveals no route at all', (tester) async {
+      // The redirect used to be what covered "every route". With the lock above
+      // the router, this is the same promise stated over the whole route table.
+      for (final route in AppRoutes.all) {
+        await pumpRouter(tester, location: route, locked: true);
+
+        expect(find.text('unlock'), findsOneWidget, reason: route);
+        expect(
+          find.byType(Navigator, skipOffstage: false),
+          findsNothing,
+          reason: '$route was built behind the lock',
+        );
+      }
     });
 
     testWidgets('an unlocked app does not show the unlock screen', (
       tester,
     ) async {
-      await pumpRouter(tester, location: AppRoutes.unlock);
+      await pumpRouter(tester);
 
-      expect(find.text('unlock'), findsNothing);
+      expect(find.text('unlock', skipOffstage: false), findsNothing);
       expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('the unlock screen is not a route', (tester) async {
+      // A location for it would be a second way to reach it, and a way to be
+      // left on it with nothing underneath.
+      await pumpRouter(tester, location: '/unlock');
+
+      expect(find.text('unlock', skipOffstage: false), findsNothing);
+      expect(find.text('Go to Home'), findsOneWidget);
     });
   });
 
@@ -244,17 +288,14 @@ void main() {
       await pumpRouter(tester, locked: true, needsOnboarding: true);
 
       expect(find.text('unlock'), findsOneWidget);
-      expect(find.text('onboarding'), findsNothing);
+      expect(find.text('onboarding', skipOffstage: false), findsNothing);
     });
 
     testWidgets('onboarding follows once the app is unlocked', (tester) async {
-      await pumpRouter(
-        tester,
-        location: AppRoutes.unlock,
-        needsOnboarding: true,
-      );
+      await pumpRouter(tester, needsOnboarding: true);
 
       expect(find.text('onboarding'), findsOneWidget);
+      expect(find.text('unlock', skipOffstage: false), findsNothing);
     });
   });
 
@@ -270,17 +311,20 @@ void main() {
       expect(guard().redirectFor(AppRoutes.settings), isNull);
     });
 
-    test('redirects everything to unlock while locked', () {
-      final g = guard(locked: true);
-
-      expect(g.redirectFor(AppRoutes.home), AppRoutes.unlock);
-      expect(g.redirectFor(AppRoutes.settings), AppRoutes.unlock);
-      expect(g.redirectFor('/documents/x'), AppRoutes.unlock);
-    });
-
-    test('does not redirect the unlock route to itself', () {
-      // Redirecting a location to itself is an infinite loop, not a screen.
-      expect(guard(locked: true).redirectFor(AppRoutes.unlock), isNull);
+    test('takes no part in the lock', () {
+      // The lock is enforced above the router. A redirect here as well would
+      // replace the page stack on every re-lock, which is the loss of the
+      // user's place the overlay exists to prevent — so a locked gate must
+      // change nothing about where navigation goes.
+      for (final onboarding in [true, false]) {
+        for (final route in [...AppRoutes.all, '/documents/x', '/unlock']) {
+          expect(
+            guard(locked: true, needsOnboarding: onboarding).redirectFor(route),
+            guard(needsOnboarding: onboarding).redirectFor(route),
+            reason: '$route is redirected differently while locked',
+          );
+        }
+      }
     });
 
     test('does not redirect the onboarding route to itself', () {
@@ -290,26 +334,8 @@ void main() {
       );
     });
 
-    test('sends an unlocked user away from the unlock screen', () {
-      expect(guard().redirectFor(AppRoutes.unlock), AppRoutes.home);
-    });
-
-    test('sends an unlocked first-time user from unlock to onboarding', () {
-      expect(
-        guard(needsOnboarding: true).redirectFor(AppRoutes.unlock),
-        AppRoutes.onboarding,
-      );
-    });
-
     test('sends a returning user away from onboarding', () {
       expect(guard().redirectFor(AppRoutes.onboarding), AppRoutes.home);
-    });
-
-    test('lock takes precedence over onboarding', () {
-      expect(
-        guard(locked: true, needsOnboarding: true).redirectFor(AppRoutes.home),
-        AppRoutes.unlock,
-      );
     });
 
     test('no route redirects to itself, for any gate combination', () {

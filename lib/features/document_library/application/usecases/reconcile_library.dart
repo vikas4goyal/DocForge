@@ -44,7 +44,7 @@ class ReconcileOutcome {
 /// Reconciles the index with the library folder.
 class ReconcileLibrary {
   /// Creates the use case.
-  const ReconcileLibrary({
+  ReconcileLibrary({
     required this.store,
     required this.documents,
     required this.forgetDocument,
@@ -93,7 +93,22 @@ class ReconcileLibrary {
   /// Reconciles, unless a run happened within [throttle].
   ///
   /// [force] runs regardless, which is what a pull-to-refresh means.
-  Future<Result<ReconcileOutcome>> call({bool force = false}) async {
+  ///
+  /// A call made while a run is in progress joins that run rather than
+  /// starting a second. Two runs side by side would each see the same new file
+  /// as unindexed and each record it, leaving the library showing it twice.
+  Future<Result<ReconcileOutcome>> call({bool force = false}) {
+    final active = _active;
+    if (active != null) return active;
+
+    final run = _run(force: force);
+    _active = run;
+    return run.whenComplete(() => _active = null);
+  }
+
+  Future<Result<ReconcileOutcome>>? _active;
+
+  Future<Result<ReconcileOutcome>> _run({required bool force}) async {
     if (!force && await _isThrottled()) {
       return const Result<ReconcileOutcome>.success(
         ReconcileOutcome(skipped: true),

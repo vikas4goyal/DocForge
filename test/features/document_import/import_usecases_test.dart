@@ -21,6 +21,7 @@ import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_import/application/usecases/import_usecases.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
+import 'package:doc_scanly/features/document_import/domain/repositories/import_repository.dart';
 import 'package:doc_scanly/features/document_import/infrastructure/import_job.dart';
 import 'package:doc_scanly/features/document_import/infrastructure/repositories/fake_import_sources.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -213,6 +214,21 @@ void main() {
 
       expect(events.last, isA<ImportFailed>());
     });
+
+    test('stages an image with no extension under its declared type', () async {
+      // Without the declared type this file is not an image at all, and with
+      // it the staged copy still needs a real extension, not a bare dot.
+      final source = writeSource('IMG_0042');
+
+      final events = await build()(
+        [source],
+        source: ImportSource.shareSheet,
+        mimeTypes: {source: 'image/png'},
+      ).toList();
+
+      final ready = events.whereType<ImportReadyForReview>().single;
+      expect(ready.bundle.pages.single.imagePath, endsWith('.png'));
+    });
   });
 
   group('ImportPdf', () {
@@ -324,6 +340,39 @@ void main() {
       expect(document.pageCount, 2);
     });
 
+    test(
+      'a password offered to an open PDF does not mark it protected',
+      () async {
+        // The regression: the record said "protected" whenever a password was
+        // to hand, so the viewer asked for one the file never needed.
+        final result = await build(inspector: FakePdfInspector(pageCount: 2))(
+          writeSource('plain.pdf'),
+          password: 'hunter2',
+        );
+
+        expect((result as Success<Document>).value.isProtected, isFalse);
+      },
+    );
+
+    test(
+      'accepts a PDF named without an extension when told it is one',
+      () async {
+        final result = await build()(
+          writeSource('Statement'),
+          mimeType: 'application/pdf',
+        );
+
+        expect((result as Success<Document>).value.title, 'Statement');
+      },
+    );
+
+    test('still rejects an unnamed file nobody vouched for', () async {
+      final result = await build()(writeSource('Statement'));
+
+      final failure = (result as Failed<Document>).failure as ImportFailure;
+      expect(failure.unsupportedType, isTrue);
+    });
+
     test('inspects the copy, not the original', () async {
       // Inspecting under the temporary name is what keeps an unreadable file
       // from ever occupying the name a real document would.
@@ -373,6 +422,10 @@ void main() {
   });
 
   group('ImportFiles', () {
+    Failure? damage(String path) => File(path).readAsStringSync() == 'damaged'
+        ? const Failure.corruptFile()
+        : null;
+
     ImportFiles build({FakePdfInspector? inspector, _Writer? writer}) =>
         ImportFiles(
           ImportImages(
@@ -422,14 +475,87 @@ void main() {
       expect((failed.failure as ImportFailure).unsupportedType, isTrue);
     });
 
-    test('ignores unsupported files alongside supported ones', () async {
+    test('reports an unsupported file and still imports the rest', () async {
+      final unsupported = writeSource('a.txt');
+
       final events = await build()([
-        writeSource('a.txt'),
+        unsupported,
         writeSource('b.jpg'),
       ], source: ImportSource.files).toList();
 
       expect(events.whereType<ImportReadyForReview>(), hasLength(1));
+      // Named, so the caller can count it; dropping it silently would leave
+      // the user wondering where the file went.
+      final failed = events.whereType<ImportFailed>().single;
+      expect(failed.sourcePaths, [unsupported]);
+      expect((failed.failure as ImportFailure).unsupportedType, isTrue);
     });
+
+    test('a damaged PDF does not stop the files after it', () async {
+      // The regression: the stream ended at the first failure, so the PDF and
+      // the image after the damaged file were never attempted.
+      final damaged = writeSource('b.pdf', contents: 'damaged');
+
+      final events =
+          await build(inspector: FakePdfInspector(failureFor: damage))([
+            writeSource('a.pdf'),
+            damaged,
+            writeSource('c.pdf'),
+            writeSource('d.jpg'),
+          ], source: ImportSource.shareSheet).toList();
+
+      expect(
+        events.whereType<ImportedDocument>().map((e) => e.document.title),
+        ['a', 'c'],
+      );
+      final failed = events.whereType<ImportFailed>().single;
+      expect(failed.failure, isA<CorruptFileFailure>());
+      expect(failed.sourcePaths, [damaged]);
+      expect(events.whereType<ImportReadyForReview>(), hasLength(1));
+    });
+
+    test('says which selected file each document came from', () async {
+      final source = writeSource('a.pdf');
+
+      final events = await build()([
+        source,
+      ], source: ImportSource.files).toList();
+
+      expect(events.whereType<ImportedDocument>().single.sourcePath, source);
+    });
+
+    test('offers a password only to the file it was entered for', () async {
+      final inspector = FakePdfInspector(requiresPassword: true);
+      final first = writeSource('first.pdf');
+      final second = writeSource('second.pdf');
+
+      final events = await build(inspector: inspector)(
+        [first, second],
+        source: ImportSource.files,
+        passwords: {first: 'hunter2'},
+      ).toList();
+
+      // The first opens with its password; the second is asked about in its
+      // own right and is never tried with a password meant for the first.
+      expect(inspector.offered, ['hunter2', null]);
+      expect(events.whereType<ImportedDocument>(), hasLength(1));
+      expect((events.last as ImportNeedsPassword).sourcePath, second);
+    });
+
+    test(
+      'classifies by the declared type when the name says nothing',
+      () async {
+        final source = writeSource('Statement');
+
+        final events = await build()(
+          [source],
+          source: ImportSource.shareSheet,
+          mimeTypes: {source: 'application/pdf'},
+        ).toList();
+
+        expect(events.whereType<ImportedDocument>(), hasLength(1));
+      },
+    );
 
     test(
       'asks for a password rather than failing on a protected PDF',
@@ -482,7 +608,28 @@ void main() {
     test('takes what was waiting at launch', () async {
       final source = FakeSharedContentSource(pendingPaths: ['/a.pdf']);
 
-      expect(await TakePendingSharedContent(source)(), ['/a.pdf']);
+      expect(await TakePendingSharedContent(source)(), [
+        const SharedFile('/a.pdf'),
+      ]);
+    });
+
+    test('pairs each file with what the sender said it is', () async {
+      final source = FakeSharedContentSource(
+        pendingPaths: ['/inbox/Statement'],
+        mimeTypes: {'/inbox/Statement': 'application/pdf'},
+      );
+
+      expect(await TakePendingSharedContent(source)(), [
+        const SharedFile('/inbox/Statement', mimeType: 'application/pdf'),
+      ]);
+    });
+
+    test('gives a finished file back to the source it came from', () async {
+      final source = FakeSharedContentSource();
+
+      await ReleaseSharedContent(source)('/inbox/a.pdf');
+
+      expect(source.released, ['/inbox/a.pdf']);
     });
 
     test('reports nothing waiting as an empty list, not a failure', () async {
@@ -491,7 +638,7 @@ void main() {
 
     test('delivers content shared while running', () async {
       final source = FakeSharedContentSource();
-      final received = <List<String>>[];
+      final received = <List<SharedFile>>[];
 
       final subscription = WatchSharedContent(source)().listen(received.add);
       source.emit(['/b.jpg']);
@@ -499,7 +646,7 @@ void main() {
       await subscription.cancel();
 
       expect(received, [
-        ['/b.jpg'],
+        [const SharedFile('/b.jpg')],
       ]);
     });
   });

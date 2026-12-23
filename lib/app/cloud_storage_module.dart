@@ -1,6 +1,7 @@
 /// Constructs the iOS-only cloud-storage object graph.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doc_scanly/app/router/app_router.dart';
@@ -177,6 +178,17 @@ Future<Result<CloudStorageModule>> buildCloudStorageModule({
   );
 }
 
+/// Shown when a startup screen could not open the application behind it.
+///
+/// Says only what is known. By the time composition runs, the storage decision
+/// may already have been saved or the migration already finished, so this must
+/// not claim that nothing changed.
+const cloudStartFailedMessage =
+    'DocScanly could not finish starting. Try again.';
+
+/// Key of the dialogue the migration gate raises with [cloudStartFailedMessage].
+const cloudStartFailedDialogKey = CloudStorageKeys.startFailed;
+
 /// Startup screen that moves the device library into iCloud before the
 /// library is composed.
 ///
@@ -210,6 +222,10 @@ class _CloudMigrationGateAppState extends State<CloudMigrationGateApp> {
   late final CloudMigrationGateCubit _cubit = CloudMigrationGateCubit(
     runMigration: widget.runMigration,
   );
+  // Owned here so a failure to open the app can be announced from outside the
+  // gate screen, which belongs to the cloud-storage feature and has no state
+  // for "the migration is done but the app behind it would not start".
+  final _navigator = GlobalKey<NavigatorState>();
   Widget? _resolved;
   bool _resolving = false;
 
@@ -228,9 +244,46 @@ class _CloudMigrationGateAppState extends State<CloudMigrationGateApp> {
   Future<void> _swapTo(Future<Widget> Function() compose) async {
     if (_resolving) return;
     _resolving = true;
-    final resolved = await compose();
-    if (!mounted) return;
-    setState(() => _resolved = resolved);
+    try {
+      final resolved = await compose();
+      if (!mounted) return;
+      setState(() => _resolved = resolved);
+    } on Object {
+      // Composition opens the database and the library folder, and either can
+      // fail. Left uncaught, the flag below would stay set and every button on
+      // this screen would do nothing for the rest of the session.
+      _announceStartFailure();
+    } finally {
+      // Cleared on success too: this widget stays mounted as the host of the
+      // application it resolved to.
+      _resolving = false;
+    }
+  }
+
+  /// Tells the user the application behind this screen would not open.
+  ///
+  /// A dialogue rather than a snack bar: the screen's own buttons are at the
+  /// bottom, exactly where a snack bar sits, and the one the user needs next
+  /// is the one it would cover.
+  void _announceStartFailure() {
+    final context = _navigator.currentContext;
+    if (context == null || !context.mounted) return;
+
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          key: cloudStartFailedDialogKey,
+          content: const Text(cloudStartFailedMessage),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -238,6 +291,7 @@ class _CloudMigrationGateAppState extends State<CloudMigrationGateApp> {
       _resolved ??
       MaterialApp(
         debugShowCheckedModeBanner: false,
+        navigatorKey: _navigator,
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         highContrastTheme: AppTheme.highContrastLight,
@@ -291,14 +345,32 @@ class _CloudLibraryUnavailableAppState
   Widget? _resolved;
   bool _busy = false;
 
+  /// Whether the last attempt to open the application threw.
+  bool _startFailed = false;
+
   Future<void> _swapTo(Future<Widget> Function() compose) async {
     if (_busy) return;
-    setState(() => _busy = true);
-    final resolved = await compose();
+    setState(() {
+      _busy = true;
+      _startFailed = false;
+    });
+
+    Widget? resolved;
+    var failed = false;
+    try {
+      resolved = await compose();
+    } on Object {
+      // Composition opens the database and the library folder, and either can
+      // fail. Left uncaught, this screen would say "Checking iCloud…" with its
+      // buttons disabled until the app was force-quit.
+      failed = true;
+    }
     if (!mounted) return;
+
     setState(() {
       _resolved = resolved;
       _busy = false;
+      _startFailed = failed;
     });
   }
 
@@ -383,6 +455,19 @@ class _CloudLibraryUnavailableAppState
                                 'DocScanly could not switch to this device, so '
                                 'nothing was changed. Try again, or retry the '
                                 'iCloud connection.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (_startFailed) ...[
+                            const SizedBox(height: 16),
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                cloudStartFailedMessage,
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: Theme.of(context).colorScheme.error,

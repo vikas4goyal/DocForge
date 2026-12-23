@@ -9,6 +9,7 @@ import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/filesystem_public_file_store.dart';
+import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/features/cloud_storage/application/usecases/migrate_library_location.dart';
 import 'package:doc_scanly/features/cloud_storage/infrastructure/datasource/scripted_icloud_platform.dart';
 import 'package:doc_scanly/features/cloud_storage/infrastructure/datasource/storage_location_preferences.dart';
@@ -20,17 +21,22 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// An iCloud store that reports a full quota while [full] is set.
+/// An iCloud store with no room left to copy into while [full] is set.
 class _QuotaStore extends FilesystemPublicFileStore {
   _QuotaStore(super.rootDirectory) : super.atRoot();
 
   bool full = true;
 
+  // The move creates its copies exclusively, so this is the write it makes.
   @override
-  Future<Result<String>> writeFile(LibraryPath path, String sourcePath) async =>
-      full
-      ? const Result<String>.failure(Failure.storageFull(debugDetail: 'quota'))
-      : super.writeFile(path, sourcePath);
+  Future<Result<CreatedFile>> createFile(
+    LibraryPath path,
+    String sourcePath,
+  ) async => full
+      ? const Result<CreatedFile>.failure(
+          Failure.storageFull(debugDetail: 'no space'),
+        )
+      : super.createFile(path, sourcePath);
 }
 
 void main() {
@@ -127,7 +133,7 @@ void main() {
     expect(finished, 1);
   });
 
-  testWidgets('a full iCloud keeps the device, then retry succeeds', (
+  testWidgets('a full device keeps the library, then retry succeeds', (
     tester,
   ) async {
     await tester.runAsync(
@@ -139,7 +145,7 @@ void main() {
     await tester.runAsync(cubit.start);
     await tester.pump();
 
-    expect(find.text('Your iCloud storage is full'), findsOneWidget);
+    expect(find.text("This device's storage is full"), findsOneWidget);
     expect(preferences.values['settings.storage.location.v1'], 'local');
     expect(localFile('Receipt.pdf').existsSync(), isTrue);
 

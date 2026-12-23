@@ -61,6 +61,7 @@ void main() {
     required _CapabilityLoader loader,
     InMemoryPreferenceStore? store,
     double textScale = 1,
+    VoidCallback? onOpenSystemSettings,
   }) async {
     final preferences = store ?? InMemoryPreferenceStore();
     final repository = PreferenceSettingsRepository(preferences);
@@ -89,6 +90,7 @@ void main() {
             pickSaveLocation: () async => null,
             onAbout: () {},
             onPrivacyPolicy: () {},
+            onOpenSystemSettings: onOpenSystemSettings,
           ),
         ),
       ),
@@ -175,6 +177,95 @@ void main() {
     expect(loader.calls, 2);
     // Opening may use a cached answer; Retry must re-query the camera.
     expect(loader.refreshes, [false, true]);
+  });
+
+  group('camera access refused', () {
+    const refusedForGood = Result<List<SupportedCameraResolution>>.failure(
+      Failure.permission(kind: PermissionKind.camera, permanentlyDenied: true),
+    );
+    const refusedOnce = Result<List<SupportedCameraResolution>>.failure(
+      Failure.permission(kind: PermissionKind.camera),
+    );
+
+    testWidgets('a final refusal offers Settings and keeps Retry', (
+      tester,
+    ) async {
+      var opened = 0;
+      final loader = _CapabilityLoader([
+        refusedForGood,
+        Result<List<SupportedCameraResolution>>.success([hd]),
+      ]);
+
+      await pumpScreen(
+        tester,
+        loader: loader,
+        onOpenSystemSettings: () => opened++,
+      );
+      await tester.pumpAndSettle();
+
+      // This used to be a message with nothing to press: the failure asks for
+      // Settings, and the screen had no way to open them.
+      expect(
+        find.byKey(SettingsKeys.cameraResolutionOpenSettings),
+        findsOneWidget,
+      );
+      expect(find.byKey(SettingsKeys.cameraResolutionRetry), findsOneWidget);
+
+      await tester.tap(find.byKey(SettingsKeys.cameraResolutionOpenSettings));
+      await tester.pump();
+      expect(opened, 1);
+
+      // Back from Settings with access granted.
+      await tester.tap(find.byKey(SettingsKeys.cameraResolutionRetry));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1280 × 720'), findsWidgets);
+      expect(loader.refreshes, [false, true]);
+    });
+
+    testWidgets('coming back from Settings looks again without being asked', (
+      tester,
+    ) async {
+      final loader = _CapabilityLoader([
+        refusedForGood,
+        Result<List<SupportedCameraResolution>>.success([hd]),
+      ]);
+      await pumpScreen(tester, loader: loader, onOpenSystemSettings: () {});
+      await tester.pumpAndSettle();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(find.text('1280 × 720'), findsWidgets);
+      expect(loader.refreshes, [false, true]);
+    });
+
+    testWidgets('a first refusal offers a retry, which asks again', (
+      tester,
+    ) async {
+      final loader = _CapabilityLoader([
+        refusedOnce,
+        Result<List<SupportedCameraResolution>>.success([hd]),
+      ]);
+      await pumpScreen(tester, loader: loader, onOpenSystemSettings: () {});
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(SettingsKeys.cameraResolutionRetry), findsOneWidget);
+      expect(
+        find.byKey(SettingsKeys.cameraResolutionOpenSettings),
+        findsNothing,
+      );
+
+      // The system prompt sends the app to the background and back. Looking
+      // again on that return would raise it a second time, unasked.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(loader.calls, 1);
+
+      await tester.tap(find.byKey(SettingsKeys.cameraResolutionRetry));
+      await tester.pumpAndSettle();
+      expect(find.text('1280 × 720'), findsWidgets);
+    });
   });
 
   testWidgets('unavailable probing shows maximum copy at large text', (

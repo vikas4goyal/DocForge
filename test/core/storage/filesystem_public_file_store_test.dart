@@ -195,6 +195,20 @@ void main() {
 
       expect(File('${root().path}/Receipt.pdf').readAsStringSync(), 'second');
     });
+
+    test('replacing a file leaves no working copy beside it', () async {
+      final path = LibraryPath.parse('Receipt.pdf');
+      await store.writeFile(path, await sourceFile('a.pdf', contents: 'first'));
+
+      await store.writeFile(
+        path,
+        await sourceFile('b.pdf', contents: 'second'),
+      );
+
+      expect(root().listSync().map((entity) => entity.uri.pathSegments.last), [
+        'Receipt.pdf',
+      ]);
+    });
   });
 
   group('list', () {
@@ -613,6 +627,183 @@ void main() {
 
     test('maps anything else to unexpected', () {
       expect(mapFileSystemError(StateError('x')), isA<UnexpectedFailure>());
+    });
+  });
+
+  // A write copies beside its destination and renames the copy into place. One
+  // killed in between used to leave that hidden copy in the library for good.
+  group('abandoned working copies', () {
+    final longAgo = DateTime.now().subtract(const Duration(days: 3));
+
+    File leftover(String relative, {DateTime? modified}) {
+      final file = File('${root().path}/$relative')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('half a document');
+      if (modified != null) file.setLastModifiedSync(modified);
+      return file;
+    }
+
+    test('initialise removes old ones, wherever they are', () async {
+      final atRoot = leftover('.docscanly-1700000000000000.part');
+      final nested = leftover('Tax/2025/.docscanly-17.part');
+      final inTrash = leftover(
+        '$publicTrashFolderName/t1/payload/.docscanly-42.part',
+      );
+      for (final file in [atRoot, nested, inTrash]) {
+        file.setLastModifiedSync(longAgo);
+      }
+
+      final result = await store.initialise();
+
+      expect(result.isSuccess, isTrue);
+      expect(atRoot.existsSync(), isFalse);
+      expect(nested.existsSync(), isFalse);
+      expect(inTrash.existsSync(), isFalse);
+    });
+
+    test('a recent one may be a write still in progress', () async {
+      final recent = leftover('.docscanly-1700000000000001.part');
+
+      await store.initialise();
+
+      expect(recent.existsSync(), isTrue);
+    });
+
+    test('nothing else is touched', () async {
+      final document = leftover('Receipt.pdf', modified: longAgo);
+      final trashed = leftover(
+        '$publicTrashFolderName/t1/payload/Old.pdf',
+        modified: longAgo,
+      );
+      // Near misses of the working-copy name: not digits, or not the whole
+      // name. None of them was written by this store.
+      final lookalikes = [
+        leftover('.docscanly-notes.part', modified: longAgo),
+        leftover('.docscanly-12.part.pdf', modified: longAgo),
+        leftover('x.docscanly-12.part', modified: longAgo),
+        leftover('.DS_Store', modified: longAgo),
+      ];
+      // A folder that happens to carry the name is not a working copy.
+      final folder = Directory('${root().path}/.docscanly-99.part')
+        ..createSync();
+
+      await store.initialise();
+
+      expect(document.existsSync(), isTrue);
+      expect(trashed.existsSync(), isTrue);
+      for (final file in lookalikes) {
+        expect(file.existsSync(), isTrue, reason: file.path);
+      }
+      expect(folder.existsSync(), isTrue);
+    });
+
+    test('createFile leaves no working copy beside the document', () async {
+      final path = LibraryPath.parse('Receipt.pdf');
+
+      await store.createFile(path, await sourceFile('in.pdf'));
+
+      expect(root().listSync().map((entity) => entity.uri.pathSegments.last), [
+        'Receipt.pdf',
+      ]);
+    });
+
+    test('a refused createFile leaves no working copy either', () async {
+      final path = LibraryPath.parse('Receipt.pdf');
+      File('${root().path}/Receipt.pdf').writeAsStringSync('theirs');
+
+      final result = await store.createFile(path, await sourceFile('in.pdf'));
+
+      expect(result.isFailure, isTrue);
+      expect(root().listSync().map((entity) => entity.uri.pathSegments.last), [
+        'Receipt.pdf',
+      ]);
+    });
+  });
+
+  // Moving a library copies folders under the names they already have, which
+  // the Files app lets be things DocScanly would not accept for a new folder.
+  group('createMirroredFolder', () {
+    test('accepts names a new folder could not have', () async {
+      for (final name in ['Bills?', 'Notes: old', 'Co.', '"2025"']) {
+        expect(
+          (await store.createFolder([name])).failureOrNull,
+          isA<ValidationFailure>(),
+          reason: 'createFolder still refuses $name',
+        );
+
+        final result = await store.createMirroredFolder(['Tax', name]);
+
+        expect(result.isSuccess, isTrue, reason: name);
+        expect(Directory('${root().path}/Tax/$name').existsSync(), isTrue);
+      }
+    });
+
+    test('still refuses anything that leaves the library', () async {
+      for (final segments in [
+        ['..'],
+        ['Tax', '..', '..', 'Elsewhere'],
+        ['.'],
+        [''],
+        ['a/b'],
+        [r'a\b'],
+      ]) {
+        final result = await store.createMirroredFolder(segments);
+
+        expect(
+          result.failureOrNull,
+          isA<ValidationFailure>(),
+          reason: '$segments',
+        );
+      }
+      expect(container.listSync().map((entity) => entity.path), [root().path]);
+    });
+  });
+
+  group('deleteFolderIfEmpty', () {
+    test('removes an empty folder', () async {
+      await store.createFolder(const ['Tax']);
+
+      final result = await store.deleteFolderIfEmpty(const ['Tax']);
+
+      expect(result.valueOrNull, isTrue);
+      expect(Directory('${root().path}/Tax').existsSync(), isFalse);
+    });
+
+    test('an absent folder is already gone', () async {
+      final result = await store.deleteFolderIfEmpty(const ['Tax']);
+
+      expect(result.valueOrNull, isTrue);
+    });
+
+    // What a not-yet-downloaded iCloud document looks like on disk: a dot-name
+    // no listing shows. A recursive delete of the "empty" folder took it too.
+    test('keeps a folder that only holds entries listings hide', () async {
+      await store.createFolder(const ['Tax']);
+      final placeholder = File('${root().path}/Tax/.Receipt.pdf.icloud')
+        ..writeAsStringSync('placeholder');
+      expect((await store.listRecursive(const ['Tax'])).valueOrNull, isEmpty);
+
+      final result = await store.deleteFolderIfEmpty(const ['Tax']);
+
+      expect(result.valueOrNull, isFalse);
+      expect(placeholder.existsSync(), isTrue);
+    });
+
+    test('keeps a folder with a document or a subfolder', () async {
+      await store.createFolder(const ['Tax', '2025']);
+
+      expect(
+        (await store.deleteFolderIfEmpty(const ['Tax'])).valueOrNull,
+        isFalse,
+      );
+      expect(Directory('${root().path}/Tax/2025').existsSync(), isTrue);
+    });
+
+    test('never removes the library root', () async {
+      final result = await store.deleteFolderIfEmpty(const []);
+
+      expect(result.valueOrNull, isFalse);
+      expect(root().existsSync(), isTrue);
     });
   });
 }

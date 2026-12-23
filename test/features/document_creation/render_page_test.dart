@@ -228,6 +228,99 @@ void main() {
     });
   });
 
+  group('reading the original size', () {
+    late int sizeReads;
+    late RenderPage counting;
+    late File original;
+
+    PageDraft staged() =>
+        PageDraft(id: const PageId('page-1'), originalImagePath: original.path);
+
+    setUp(() {
+      sizeReads = 0;
+      original = File('${cache.path}/original.jpg')..writeAsStringSync('photo');
+      counting = RenderPage(
+        cacheDirectory: cache,
+        sizeOf: (path) async {
+          sizeReads++;
+          return const Result<({int width, int height})>.success((
+            width: 1000,
+            height: 800,
+          ));
+        },
+        render: (plan, {required destinationPath, transform, scope}) async {
+          File(destinationPath).writeAsStringSync('rendered');
+          return const Result<void>.success(null);
+        },
+      );
+    });
+
+    test('an original is measured once, however many plans use it', () async {
+      // Every enhancement setting over a cropped page is a new plan. Measuring
+      // the photograph for each one made every preview pay for a full decode.
+      final cropped = staged().withCrop(crop());
+      await counting(PageRenderPlan.of(cropped));
+      await counting(PageRenderPlan.of(cropped.withCrop(crop(0.2))));
+      await counting(
+        PageRenderPlan.of(
+          cropped.withEnhancement(
+            const EnhancementSettings(filter: EnhancementFilter.grayscale),
+          ),
+        ),
+      );
+
+      expect(sizeReads, 1);
+    });
+
+    test('two renders starting together share one measurement', () async {
+      final cropped = staged().withCrop(crop());
+      await Future.wait([
+        counting(PageRenderPlan.of(cropped)),
+        counting(PageRenderPlan.of(cropped.withCrop(crop(0.2)))),
+      ]);
+
+      expect(sizeReads, 1);
+    });
+
+    test('a replaced original is measured again', () async {
+      await counting(PageRenderPlan.of(staged().withCrop(crop())));
+      original.writeAsStringSync('a different, longer photograph');
+
+      await counting(PageRenderPlan.of(staged().withCrop(crop(0.2))));
+
+      expect(sizeReads, 2);
+    });
+
+    test('a failed measurement is not remembered', () async {
+      var fail = true;
+      final flaky = RenderPage(
+        cacheDirectory: cache,
+        sizeOf: (path) async {
+          sizeReads++;
+          return fail
+              ? const Result<({int width, int height})>.failure(
+                  Failure.storage(),
+                )
+              : const Result<({int width, int height})>.success((
+                  width: 1000,
+                  height: 800,
+                ));
+        },
+        render: (plan, {required destinationPath, transform, scope}) async {
+          File(destinationPath).writeAsStringSync('rendered');
+          return const Result<void>.success(null);
+        },
+      );
+      final plan = PageRenderPlan.of(staged().withCrop(crop()));
+
+      expect((await flaky(plan)).isFailure, isTrue);
+      fail = false;
+
+      expect((await flaky(plan)).isSuccess, isTrue);
+      expect(sizeReads, 2);
+    });
+  });
+
   group('discardAll', () {
     test('removes every cached render', () async {
       final result = await renderPage(
@@ -241,6 +334,25 @@ void main() {
 
     test('succeeds when nothing was ever rendered', () async {
       expect((await renderPage.discardAll()).isSuccess, isTrue);
+    });
+
+    test('the cache can be cleared without holding the renderer', () async {
+      final result = await renderPage(
+        PageRenderPlan.of(draft().withCrop(crop())),
+      );
+
+      // What the session's discard does: it knows the cache directory, not the
+      // renderer.
+      final cleared = await RenderPage.discardCache(cache);
+
+      expect(cleared.isSuccess, isTrue);
+      expect(File(result.valueOrNull!).existsSync(), isFalse);
+      expect(
+        Directory(
+          '${cache.path}/${RenderPage.defaultDirectoryName}',
+        ).existsSync(),
+        isFalse,
+      );
     });
   });
 }

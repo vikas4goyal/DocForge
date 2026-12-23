@@ -430,7 +430,14 @@ class DashboardCubit extends Cubit<DashboardState> {
     // failed; the use case repaired the index, so show that repaired state.
     final refused = result.failureOrNull is ValidationFailure;
     if (!refused && !isClosed) {
-      await _loadFolder(path.sublist(0, path.length - 1));
+      // A folder renamed from the search results is shown again in those
+      // results. Loading its parent instead would swap the list for a folder's
+      // contents while the search box still showed the query.
+      if (state.query.trim().isNotEmpty) {
+        await search(state.query);
+      } else {
+        await _loadFolder(path.sublist(0, path.length - 1));
+      }
     }
     return result;
   }

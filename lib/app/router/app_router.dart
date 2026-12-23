@@ -78,6 +78,10 @@ class AppScreens {
   final ScreenBuilder onboarding;
 
   /// Application lock screen.
+  ///
+  /// Not a route: the root widget lays it over the router while the application
+  /// is locked. It is carried here because this is the one object that already
+  /// holds every screen the composition root built.
   final ScreenBuilder unlock;
 
   /// Home.
@@ -140,10 +144,10 @@ class AppScreens {
 
 /// Creates the application router.
 ///
-/// [guard] decides redirects; see [RouteGuard] for why the lock gate is
-/// evaluated before the onboarding gate. [refreshListenable] causes GoRouter to
-/// re-evaluate redirects when gate state changes — without it, unlocking the
-/// app would leave the user sitting on the unlock screen.
+/// [guard] decides redirects; see [RouteGuard]. The application lock is not
+/// one of them: it is laid over this router by the root widget, so
+/// [AppScreens.unlock] has no route here. [refreshListenable] causes GoRouter
+/// to re-evaluate redirects when gate state changes.
 /// [observers] are handed to the router so a screen can learn when a route
 /// pushed over it has popped. Home needs that: it is built once and kept alive,
 /// so nothing else would tell it that a document was added while it was covered.
@@ -164,10 +168,6 @@ GoRouter createAppRouter({
       GoRoute(
         path: AppRoutes.onboarding,
         builder: (context, state) => screens.onboarding(context),
-      ),
-      GoRoute(
-        path: AppRoutes.unlock,
-        builder: (context, state) => screens.unlock(context),
       ),
       GoRoute(
         path: AppRoutes.home,

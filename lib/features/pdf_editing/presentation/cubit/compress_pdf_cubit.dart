@@ -76,6 +76,13 @@ class CompressPdfCubit extends Cubit<CompressPdfState> {
   final RouteJobController _previewJob = RouteJobController();
   final RouteJobController _commitJob = RouteJobController();
 
+  /// How many size calculations have been started.
+  ///
+  /// A preview and a commit both stop the running calculation. Comparing this
+  /// before and after tells them whether the user changed a setting — and so
+  /// started a newer calculation — while they were at work.
+  int _calculationsStarted = 0;
+
   /// Starts initial exact-size calculation.
   Future<void> load() => recalculate();
 
@@ -144,6 +151,7 @@ class CompressPdfCubit extends Cubit<CompressPdfState> {
 
   /// Supersedes and recalculates exact output bytes.
   Future<void> recalculate() async {
+    _calculationsStarted++;
     final ticket = _calculationJob.begin();
     emit(
       state.copyWith(
@@ -151,21 +159,23 @@ class CompressPdfCubit extends Cubit<CompressPdfState> {
         clearCalculatedBytes: true,
       ),
     );
-    final result = await _calculate(
-      _request(),
-      token: ticket.token,
-      onProgress: (progress) {
-        if (!isClosed && _calculationJob.isCurrent(ticket.generation)) {
-          emit(
-            state.copyWith(
-              calculation: AsyncJobView.running(
-                generation: ticket.generation,
-                progress: progress,
+    final result = await _guarded(
+      () => _calculate(
+        _request(),
+        token: ticket.token,
+        onProgress: (progress) {
+          if (!isClosed && _calculationJob.isCurrent(ticket.generation)) {
+            emit(
+              state.copyWith(
+                calculation: AsyncJobView.running(
+                  generation: ticket.generation,
+                  progress: progress,
+                ),
               ),
-            ),
-          );
-        }
-      },
+            );
+          }
+        },
+      ),
     );
     if (isClosed || !_calculationJob.isLatest(ticket.generation)) return;
     emit(switch (result) {
@@ -190,6 +200,12 @@ class CompressPdfCubit extends Cubit<CompressPdfState> {
 
   /// Prepares a temporary candidate and returns its private handle.
   Future<String?> previewPdf() async {
+    // The route owns one candidate at a time. A calculation still building
+    // would finish after the preview and delete the file the preview had just
+    // been handed, so it is stopped here; the preview's own candidate answers
+    // the size question once it exists.
+    _calculationJob.cancel();
+    final calculationsBefore = _calculationsStarted;
     final ticket = _previewJob.begin();
     emit(
       state.copyWith(
@@ -197,23 +213,40 @@ class CompressPdfCubit extends Cubit<CompressPdfState> {
           generation: ticket.generation,
           progress: JobProgress(percent: 0),
         ),
+        // A new attempt answers the last one's failure, so the screen never
+        // shows "could not save" for a Save the user has moved on from.
+        commit: state.commit is AsyncJobFailed
+            ? const AsyncJobView.idle()
+            : null,
       ),
     );
-    final result = await _preparePreview(
-      _request(),
-      token: ticket.token,
-      onProgress: (progress) => _emitProgress(
-        controller: _previewJob,
-        generation: ticket.generation,
-        progress: progress,
-        preview: true,
+    final result = await _guarded(
+      () => _preparePreview(
+        _request(),
+        token: ticket.token,
+        onProgress: (progress) => _emitProgress(
+          controller: _previewJob,
+          generation: ticket.generation,
+          progress: progress,
+          preview: true,
+        ),
       ),
     );
     if (isClosed || !_previewJob.isLatest(ticket.generation)) return null;
-    return switch (result) {
-      Success(:final value) => _previewSucceeded(ticket.generation, value),
-      Failed(:final failure) => _previewFailed(ticket.generation, failure),
-    };
+    switch (result) {
+      case Success(:final value):
+        final handle = _previewSucceeded(ticket.generation, value);
+        // Only while the settings are the ones previewed. A change made in
+        // the meantime started its own calculation, and that one answers.
+        if (_calculationsStarted == calculationsBefore) {
+          _adoptCalculatedCandidate(value);
+        }
+        return handle;
+      case Failed(:final failure):
+        _previewFailed(ticket.generation, failure);
+        _resumeCalculation(calculationsBefore);
+        return null;
+    }
   }
 
   /// Cancels preview preparation without changing configuration.
@@ -251,6 +284,7 @@ class CompressPdfCubit extends Cubit<CompressPdfState> {
   }) async {
     if (!state.canSave) return null;
     _calculationJob.cancel();
+    final calculationsBefore = _calculationsStarted;
     final ticket = _commitJob.begin();
     emit(
       state.copyWith(
@@ -260,23 +294,32 @@ class CompressPdfCubit extends Cubit<CompressPdfState> {
           generation: ticket.generation,
           progress: JobProgress(percent: 0),
         ),
+        preview: state.preview is AsyncJobFailed
+            ? const AsyncJobView.idle()
+            : null,
       ),
     );
-    final result = await _save(
-      _request(destination: destination),
-      token: ticket.token,
-      onProgress: (progress) => _emitProgress(
-        controller: _commitJob,
-        generation: ticket.generation,
-        progress: progress,
-        preview: false,
+    final result = await _guarded(
+      () => _save(
+        _request(destination: destination),
+        token: ticket.token,
+        onProgress: (progress) => _emitProgress(
+          controller: _commitJob,
+          generation: ticket.generation,
+          progress: progress,
+          preview: false,
+        ),
+        allowNoBenefit: allowNoBenefit,
       ),
-      allowNoBenefit: allowNoBenefit,
     );
     if (isClosed || !_commitJob.isLatest(ticket.generation)) return null;
     return switch (result) {
       Success(:final value) => _saveSucceeded(ticket.generation, value),
-      Failed(:final failure) => _saveFailed(ticket.generation, failure),
+      Failed(:final failure) => _saveFailed(
+        ticket.generation,
+        failure,
+        calculationsBefore: calculationsBefore,
+      ),
     };
   }
 
@@ -351,7 +394,11 @@ class CompressPdfCubit extends Cubit<CompressPdfState> {
     return result;
   }
 
-  CompressionCommitResult? _saveFailed(int generation, Failure failure) {
+  CompressionCommitResult? _saveFailed(
+    int generation,
+    Failure failure, {
+    required int calculationsBefore,
+  }) {
     final needsReview =
         failure is ValidationFailure &&
         failure.debugDetail == 'compressed candidate has no byte-size benefit';
@@ -365,7 +412,68 @@ class CompressPdfCubit extends Cubit<CompressPdfState> {
         showNoBenefitReview: needsReview,
       ),
     );
+
+    // Starting the commit stopped the size calculation. Without this the size
+    // line stayed on "will be calculated automatically" for good, and the
+    // no-benefit review quoted the original's size as if it were the result.
+    final reviewed = needsReview ? _save.retainedCandidate : null;
+    if (reviewed != null && _calculationsStarted == calculationsBefore) {
+      _adoptCalculatedCandidate(reviewed);
+    } else {
+      _resumeCalculation(calculationsBefore);
+    }
     return null;
+  }
+
+  /// Records [candidate]'s size as the answer to the size calculation.
+  ///
+  /// A preview or a refused commit builds exactly the candidate a calculation
+  /// would have, so its size is used rather than built a second time. A new
+  /// generation is begun so a calculation that was cancelled, but has not
+  /// reported back yet, cannot overwrite the answer with "cancelled".
+  void _adoptCalculatedCandidate(PdfCandidate candidate) {
+    final ticket = _calculationJob.begin();
+    emit(
+      state.copyWith(
+        calculation: AsyncJobView.succeeded(
+          generation: ticket.generation,
+          summary: _summary(candidate),
+        ),
+        calculatedBytes: candidate.exactBytes,
+      ),
+    );
+  }
+
+  /// Restarts the size calculation a preview or commit stopped, unless its
+  /// answer is already on screen or a newer one has started since.
+  ///
+  /// [calculationsBefore] is [_calculationsStarted] as it was when the
+  /// calculation was stopped.
+  void _resumeCalculation(int calculationsBefore) {
+    if (isClosed) return;
+    if (_calculationsStarted != calculationsBefore) return;
+    if (state.calculation is AsyncJobSucceeded &&
+        state.calculatedBytes != null) {
+      return;
+    }
+    unawaited(recalculate());
+  }
+
+  /// Runs [job], turning anything it throws into a failed result.
+  ///
+  /// Use cases report through [Result], so a throw is a defect — but one that
+  /// must still end the job. Left to escape, it kept the job "running" for
+  /// ever and its progress dialog on screen with nothing able to close it.
+  Future<Result<T>> _guarded<T>(Future<Result<T>> Function() job) async {
+    try {
+      return await job();
+    } on Object catch (error) {
+      // Only the type: the message of an arbitrary error is not known to be
+      // free of a title, a path or a password.
+      return Result<T>.failure(
+        Failure.unexpected(debugDetail: '${error.runtimeType}'),
+      );
+    }
   }
 
   JobResultSummary _summary(PdfCandidate candidate) => JobResultSummary(

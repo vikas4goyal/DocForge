@@ -8,12 +8,15 @@ library;
 import 'dart:async';
 
 import 'package:doc_scanly/app/scanning_module.dart';
+import 'package:doc_scanly/app/screens/screen_support.dart';
 import 'package:doc_scanly/core/contracts/contracts.dart';
 import 'package:doc_scanly/core/contracts/models/camera_resolution.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/contracts/models/page_draft.dart';
 import 'package:doc_scanly/core/contracts/models/page_render_plan.dart';
+import 'package:doc_scanly/core/failures/failure.dart';
+import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/capture_staging.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
@@ -229,7 +232,7 @@ class _CreationFlowState extends State<CreationFlow> {
     _table.beginAddingPage();
 
     final staged = switch (choice) {
-      PageSourceChoice.camera => await _captureOne(),
+      PageSourceChoice.camera => await _capturePages(),
       PageSourceChoice.gallery => await _pickMany(),
     };
 
@@ -256,8 +259,14 @@ class _CreationFlowState extends State<CreationFlow> {
     if (mounted) _table.cancelAddingPage();
   }
 
-  Future<List<PageDraft>> _captureOne() async {
-    CapturedPage? captured;
+  /// Opens the camera and stages everything one visit to it produced.
+  ///
+  /// One page outside batch mode, as many as were shot inside it — every one of
+  /// them, in the order they were taken. Keeping only the newest meant a batch
+  /// of ten came back as its tenth page, with the other nine left behind in the
+  /// camera's staging area.
+  Future<List<PageDraft>> _capturePages() async {
+    final captured = <CapturedPage>[];
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (routeContext) => BlocProvider(
@@ -269,9 +278,14 @@ class _CreationFlowState extends State<CreationFlow> {
           ),
           child: ScanCaptureScreen(
             previewBuilder: widget.module.scanning.buildPreview,
-            onPageCaptured: (_, page) async => captured = page,
+            onPageCaptured: (_, page) async => captured.add(page),
             onFinished: () => Navigator.of(routeContext).pop(),
-            onCancelled: () => Navigator.of(routeContext).pop(),
+            onCancelled: () {
+              // Cancelling deletes the files these pages point at. Holding on
+              // to the list would stage paths to images that no longer exist.
+              captured.clear();
+              Navigator.of(routeContext).pop();
+            },
             onOpenSettings: () =>
                 unawaited(widget.module.scanning.openSettings()),
             onImportInstead: () => Navigator.of(routeContext).pop(),
@@ -279,21 +293,57 @@ class _CreationFlowState extends State<CreationFlow> {
         ),
       ),
     );
-    if (!mounted || captured == null) return const [];
-    final staged = await widget.module.stagePage(
-      captured!.imagePath,
-      sessionId: _sessionId,
-      moveSource: true,
+    if (!mounted || captured.isEmpty) return const [];
+
+    final staged = await stageCapturedPages(
+      captured,
+      stage: (imagePath) => widget.module.stagePage(
+        imagePath,
+        sessionId: _sessionId,
+        moveSource: true,
+      ),
     );
-    return switch (staged) {
-      Success(:final value) => [value],
-      Failed() => const [],
-    };
+    if (staged.failure case final failure? when mounted) {
+      _reportFailure(failure);
+    }
+    return staged.pages;
   }
 
   Future<List<PageDraft>> _pickMany() async {
     final picked = await widget.module.addFromGallery(sessionId: _sessionId);
+    if (picked case Failed(:final failure)) {
+      // Photo access refused, or the device full: without a word the sheet
+      // simply closed and no page appeared, which reads as the app ignoring
+      // the tap.
+      if (mounted) _reportFailure(failure);
+      return const [];
+    }
     return picked.valueOrNull ?? const [];
+  }
+
+  /// Tells the user why no page was added.
+  ///
+  /// A cancellation says nothing: the user knows they backed out.
+  void _reportFailure(Failure failure) {
+    final message = addPageFailureMessage(failure);
+    if (message == null) return;
+
+    if (failure.presentation.action != RecoveryAction.openSettings) {
+      report(context, message);
+      return;
+    }
+
+    // A permission that can no longer be asked for in-app is only fixed in
+    // Settings, so the message carries the way there.
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: SnackBarAction(
+          label: 'Open settings',
+          onPressed: () => unawaited(widget.module.scanning.openSettings()),
+        ),
+      ),
+    );
   }
 
   /// Takes a freshly staged page through crop, then enhancement.
@@ -509,6 +559,44 @@ class _CreationFlowState extends State<CreationFlow> {
       ),
     );
   }
+}
+
+/// What staging one visit to the camera produced.
+typedef StagedCapture = ({List<PageDraft> pages, Failure? failure});
+
+/// Stages every page in [captured], in the order they were shot.
+///
+/// A page that cannot be staged is left out rather than costing the others —
+/// the same rule the photo library follows — and the first failure is handed
+/// back with whatever did stage, so the caller can say why pages are missing
+/// instead of quietly adding fewer than were taken.
+Future<StagedCapture> stageCapturedPages(
+  Iterable<CapturedPage> captured, {
+  required Future<Result<PageDraft>> Function(String imagePath) stage,
+}) async {
+  final pages = <PageDraft>[];
+  Failure? firstFailure;
+
+  for (final page in captured) {
+    switch (await stage(page.imagePath)) {
+      case Success(:final value):
+        pages.add(value);
+      case Failed(:final failure):
+        firstFailure ??= failure;
+    }
+  }
+
+  return (pages: pages, failure: firstFailure);
+}
+
+/// The message to show when adding a page failed, or null to stay silent.
+///
+/// Silent for a cancellation — backing out of the camera or the picker is not
+/// something to be told about — and for a failure that has nothing to say.
+String? addPageFailureMessage(Failure failure) {
+  if (failure.isCancellation) return null;
+  final message = failure.presentation.message;
+  return message.isEmpty ? null : message;
 }
 
 /// Runs Crop then Enhance while making Enhance Back return to Crop.

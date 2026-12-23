@@ -17,6 +17,7 @@ import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_sto
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_import/application/usecases/import_usecases.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
+import 'package:doc_scanly/features/document_import/domain/repositories/import_repository.dart';
 import 'package:doc_scanly/features/document_import/infrastructure/import_job.dart';
 import 'package:doc_scanly/features/document_import/infrastructure/repositories/fake_import_sources.dart';
 import 'package:doc_scanly/features/document_import/presentation/widgets/shared_content_watcher.dart';
@@ -56,7 +57,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester,
     FakeSharedContentSource source,
-    void Function(List<String>) onContent,
+    void Function(List<SharedFile>) onContent,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -74,7 +75,7 @@ void main() {
     testWidgets('delivers content that was waiting when the app started', (
       tester,
     ) async {
-      final received = <List<String>>[];
+      final received = <List<SharedFile>>[];
       final source = FakeSharedContentSource(pendingPaths: ['/shared/a.pdf']);
 
       await pump(tester, source, received.add);
@@ -83,13 +84,28 @@ void main() {
       await tester.pump();
 
       expect(received, [
-        ['/shared/a.pdf'],
+        [const SharedFile('/shared/a.pdf')],
       ]);
+    });
+
+    testWidgets('carries what the sender said each file is', (tester) async {
+      // The name alone would not get this file imported; the declared type
+      // has to arrive with it.
+      final received = <List<SharedFile>>[];
+      final source = FakeSharedContentSource(
+        pendingPaths: ['/shared/Statement'],
+        mimeTypes: {'/shared/Statement': 'application/pdf'},
+      );
+
+      await pump(tester, source, received.add);
+      await tester.pump();
+
+      expect(received.single.single.mimeType, 'application/pdf');
     });
 
     testWidgets('an ordinary launch delivers nothing', (tester) async {
       // Calling back with an empty list would open an import for no content.
-      final received = <List<String>>[];
+      final received = <List<SharedFile>>[];
 
       await pump(tester, FakeSharedContentSource(), received.add);
       await tester.pump();
@@ -102,7 +118,7 @@ void main() {
     testWidgets('delivers content shared without restarting anything', (
       tester,
     ) async {
-      final received = <List<String>>[];
+      final received = <List<SharedFile>>[];
       final source = FakeSharedContentSource();
 
       await pump(tester, source, received.add);
@@ -112,14 +128,14 @@ void main() {
       await tester.pump();
 
       expect(received, [
-        ['/shared/b.jpg'],
+        [const SharedFile('/shared/b.jpg')],
       ]);
       // Still the same tree; nothing was rebuilt from scratch.
       expect(find.text('Home'), findsOneWidget);
     });
 
     testWidgets('stops listening once removed', (tester) async {
-      final received = <List<String>>[];
+      final received = <List<SharedFile>>[];
       final source = FakeSharedContentSource();
 
       await pump(tester, source, received.add);
@@ -160,11 +176,10 @@ void main() {
         pendingPaths: [writeSource('a.pdf'), writeSource('b.pdf')],
       );
 
-      final paths = await TakePendingSharedContent(source)();
-      final events = await importer(
-        paths,
-        source: ImportSource.shareSheet,
-      ).toList();
+      final files = await TakePendingSharedContent(source)();
+      final events = await importer([
+        for (final file in files) file.path,
+      ], source: ImportSource.shareSheet).toList();
 
       expect(events.whereType<ImportedDocument>(), hasLength(2));
       expect(writer.saved, hasLength(2));

@@ -34,6 +34,14 @@ import kotlin.math.roundToInt
 private const val SCHEMA_VERSION = 1
 private const val COLOUR_PIPELINE_VERSION = 1
 
+// The largest bitmap every hardware canvas will draw. Android refuses anything
+// over its limit with a plain RuntimeException ("trying to draw too large
+// bitmap"), which would be reported as an unexpected failure and so rule out
+// the CPU renderer that could have handled the page. The platform's limit is
+// not public; this is the smallest value it takes (RecordingCanvas). A device
+// that allows more loses nothing but speed: such a page goes to the CPU.
+private const val MAXIMUM_HARDWARE_BITMAP_BYTES = 100 * 1024 * 1024
+
 internal data class AndroidEnhancement(
     val filter: String,
     val brightness: Float,
@@ -166,6 +174,13 @@ class ImageProcessingPlugin(
         } else {
             val decoded = BitmapFactory.decodeFile(request.source.path) ?: throw NativeFailure("corrupt_input", "decode failed")
             val oriented = orient(decoded, request.source)
+            // Checked before the bitmap is cached: an allocation failure sends
+            // the page to the CPU renderer, which decodes it again, and a
+            // cached copy this size would sit in memory beside that one.
+            if (oriented.byteCount > MAXIMUM_HARDWARE_BITMAP_BYTES) {
+                oriented.recycle()
+                throw NativeFailure("allocation", "source exceeds the hardware bitmap limit")
+            }
             cachedSource?.third?.takeUnless { it.isRecycled }?.recycle()
             cachedSource = Triple(request.source.path, modified, oriented)
             oriented
@@ -209,38 +224,62 @@ class ImageProcessingPlugin(
     }
 
     private fun gpuRender(source: Bitmap, width: Int, height: Int, request: AndroidRenderRequest): Bitmap {
+        // The reader, the renderer and the image each hold graphics memory
+        // that the garbage collector does not see. They are released in
+        // `finally` blocks so that a draw which throws part-way cannot leave
+        // them behind: a few such leaks and every later render fails.
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2,
             HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_CPU_READ_RARELY)
-        val renderer = HardwareRenderer()
-        val node = RenderNode("docscanly-image").apply { setPosition(0, 0, width, height) }
-        val canvas = node.beginRecording(width, height)
-        canvas.drawColor(android.graphics.Color.WHITE)
-        val matrix = geometryMatrix(source.width, source.height, width, height, request)
-        canvas.drawBitmap(source, matrix, null)
-        node.endRecording()
-        val shader = RuntimeShader(ENHANCEMENT_SHADER)
-        shader.setFloatUniform("size", width.toFloat(), height.toFloat())
-        shader.setFloatUniform("brightness", request.enhancement.brightness)
-        shader.setFloatUniform("contrast", if (request.enhancement.contrast >= 0) 1 + request.enhancement.contrast * 3 else 1 + request.enhancement.contrast)
-        shader.setFloatUniform("sharpen", request.enhancement.sharpen)
-        shader.setFloatUniform("shadow", if (request.enhancement.shadowRemoval) 1f else 0f)
-        shader.setFloatUniform("filter", when (request.enhancement.filter) { "grayscale" -> 1f; "autoEnhance" -> 2f; "magicColour" -> 3f; "blackAndWhite" -> 4f; else -> 0f })
-        shader.setFloatUniform("radius", min(16f, max(1f, min(width, height) * .05f)))
-        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
-        renderer.setSurface(reader.surface); renderer.setContentRoot(node)
-        val status = renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
-        if (status != HardwareRenderer.SYNC_OK) { renderer.destroy(); reader.close(); throw NativeFailure("context_lost", "GPU draw failed") }
-        val image = reader.acquireLatestImage() ?: run { renderer.destroy(); reader.close(); throw NativeFailure("context_lost", "GPU output missing") }
-        val plane = image.planes[0]
-        val buffer = plane.buffer.order(ByteOrder.nativeOrder())
-        val rowPixels = plane.rowStride / plane.pixelStride
-        val padded = Bitmap.createBitmap(rowPixels, height, Bitmap.Config.ARGB_8888)
-        padded.copyPixelsFromBuffer(buffer)
-        val cropped = Bitmap.createBitmap(padded, 0, 0, width, height)
-        // The buffer's first row is already the top of the page: no flip needed.
-        if (cropped !== padded) padded.recycle()
-        image.close(); renderer.destroy(); reader.close()
-        return cropped
+        try {
+            val renderer = HardwareRenderer()
+            try {
+                val node = RenderNode("docscanly-image").apply { setPosition(0, 0, width, height) }
+                val canvas = node.beginRecording(width, height)
+                try {
+                    canvas.drawColor(android.graphics.Color.WHITE)
+                    val matrix = geometryMatrix(source.width, source.height, width, height, request)
+                    canvas.drawBitmap(source, matrix, null)
+                } finally {
+                    // A recording left open makes the node unusable.
+                    node.endRecording()
+                }
+                val shader = RuntimeShader(ENHANCEMENT_SHADER)
+                shader.setFloatUniform("size", width.toFloat(), height.toFloat())
+                shader.setFloatUniform("brightness", request.enhancement.brightness)
+                shader.setFloatUniform("contrast", if (request.enhancement.contrast >= 0) 1 + request.enhancement.contrast * 3 else 1 + request.enhancement.contrast)
+                shader.setFloatUniform("sharpen", request.enhancement.sharpen)
+                shader.setFloatUniform("shadow", if (request.enhancement.shadowRemoval) 1f else 0f)
+                shader.setFloatUniform("filter", when (request.enhancement.filter) { "grayscale" -> 1f; "autoEnhance" -> 2f; "magicColour" -> 3f; "blackAndWhite" -> 4f; else -> 0f })
+                shader.setFloatUniform("radius", min(16f, max(1f, min(width, height) * .05f)))
+                node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+                renderer.setSurface(reader.surface); renderer.setContentRoot(node)
+                val status = renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+                if (status != HardwareRenderer.SYNC_OK) throw NativeFailure("context_lost", "GPU draw failed")
+                val image = reader.acquireLatestImage() ?: throw NativeFailure("context_lost", "GPU output missing")
+                try {
+                    val plane = image.planes[0]
+                    val buffer = plane.buffer.order(ByteOrder.nativeOrder())
+                    val rowPixels = plane.rowStride / plane.pixelStride
+                    val padded = Bitmap.createBitmap(rowPixels, height, Bitmap.Config.ARGB_8888)
+                    try {
+                        padded.copyPixelsFromBuffer(buffer)
+                        val cropped = Bitmap.createBitmap(padded, 0, 0, width, height)
+                        // The buffer's first row is already the top of the page: no flip needed.
+                        if (cropped !== padded) padded.recycle()
+                        return cropped
+                    } catch (error: Throwable) {
+                        padded.recycle()
+                        throw error
+                    }
+                } finally {
+                    image.close()
+                }
+            } finally {
+                renderer.destroy()
+            }
+        } finally {
+            reader.close()
+        }
     }
 
     private fun geometryMatrix(sourceWidth: Int, sourceHeight: Int, width: Int, height: Int, request: AndroidRenderRequest): Matrix {

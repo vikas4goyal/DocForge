@@ -135,7 +135,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Your iCloud storage is full'), findsOneWidget);
+    expect(find.text("This device's storage is full"), findsOneWidget);
     expect(
       find.bySemanticsLabel(CloudStorageSemantics.retryMigration),
       findsOneWidget,

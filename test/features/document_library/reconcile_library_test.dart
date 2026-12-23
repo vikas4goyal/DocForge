@@ -92,6 +92,15 @@ void main() {
       expect(saved.contentModifiedAt, isNotNull);
     });
 
+    test('two runs started together index a new file once', () async {
+      store.files['Statement.pdf'] = 'pdf-bytes';
+      final reconcile = build();
+
+      await Future.wait([reconcile(force: true), reconcile(force: true)]);
+
+      expect(documents.documents, hasLength(1));
+    });
+
     test('reads the page count from the file itself', () async {
       store.files['Statement.pdf'] = 'pdf-bytes';
 

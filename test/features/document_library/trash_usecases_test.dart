@@ -143,9 +143,91 @@ void main() {
         document.libraryPath.fileName,
         'Invoice — Acme Ltd (Recovered 1).pdf',
       );
+      expect(document.title, 'Invoice — Acme Ltd (Recovered 1)');
       expect(trash.entries, isEmpty);
     },
   );
+
+  test('restore recreates a folder that has gone since', () async {
+    final filed = sampleDocument.copyWith(
+      id: const DocumentId('filed'),
+      libraryPath: LibraryPath.parse('Bills/Water.pdf'),
+    );
+    documents.documents[filed.id] = filed;
+    store.folderPaths.add('Bills');
+    store.files[filed.relativePath] = 'water';
+    final moved = await MoveDocumentToTrash(
+      documents,
+      trash,
+      store,
+      clock,
+      ids,
+    )(filed.id);
+    store.folderPaths.remove('Bills');
+
+    final restored = await RestoreTrashEntry(trash, documents, folders, store)(
+      moved.valueOrNull!.id,
+    );
+
+    expect(restored.valueOrNull, 'Bills/Water.pdf');
+    expect(store.files['Bills/Water.pdf'], 'water');
+    expect(documents.documents[filed.id]!.trashId, isNull);
+  });
+
+  test('restore keeps the entry when the record cannot be updated', () async {
+    final moved = await MoveDocumentToTrash(
+      documents,
+      trash,
+      store,
+      clock,
+      ids,
+    )(sampleDocument.id);
+    documents.failure = const Failure.storage();
+
+    final restored = await RestoreTrashEntry(trash, documents, folders, store)(
+      moved.valueOrNull!.id,
+    );
+
+    expect(restored.failureOrNull, const Failure.storage());
+    expect(trash.entries, hasLength(1));
+  });
+
+  test('deleting a trashed document for good leaves a newer file of the same '
+      'name alone', () async {
+    final moved = await MoveDocumentToTrash(
+      documents,
+      trash,
+      store,
+      clock,
+      ids,
+    )(sampleDocument.id);
+    // The name is free once the first document is in Trash, so another
+    // document can take it.
+    final replacement = sampleDocument.copyWith(
+      id: const DocumentId('replacement'),
+    );
+    documents.documents[replacement.id] = replacement;
+    store.files[replacement.relativePath] = 'replacement';
+    final purge = PurgeTrashEntry(
+      trash,
+      folders,
+      store,
+      PurgeDocument(
+        documents,
+        FakePageRepository(),
+        store,
+        FakeDocumentFileStore(),
+        InMemorySecureStore(),
+      ),
+    );
+
+    final result = await purge(moved.valueOrNull!.id);
+
+    expect(result.isSuccess, isTrue);
+    expect(store.files[replacement.relativePath], 'replacement');
+    expect(documents.documents.keys, [replacement.id]);
+    expect(trash.entries, isEmpty);
+  });
 
   test('expiry includes the exact thirty-day boundary', () async {
     final moved = await MoveDocumentToTrash(

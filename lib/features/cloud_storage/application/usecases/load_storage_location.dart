@@ -19,6 +19,7 @@ class LoadedStorageLocation extends Equatable {
   const LoadedStorageLocation({
     required this.decision,
     required this.cloudAvailability,
+    this.stored,
   });
 
   /// What the composition root must do before building the library.
@@ -27,23 +28,30 @@ class LoadedStorageLocation extends Equatable {
   /// Current iCloud state, even while the device library is used.
   final CloudAvailability cloudAvailability;
 
+  /// The location that was stored when the decision was made, if any.
+  final StorageLocation? stored;
+
   /// The root that is authoritative right now, before any gate runs.
   ///
   /// A pending migration keeps the device authoritative until its switch; an
   /// unreachable iCloud library stays authoritative although it cannot open.
   StorageLocation get location => switch (decision) {
     UseICloud() || ICloudUnavailable() => StorageLocation.iCloud,
+    // The same test the policy applies. A move stopped between recording the
+    // new location and recording that cleanup began has a checkpoint that
+    // still says `switching`; the stored location is what says it switched.
     MigrateToICloud(:final resume) =>
       resume != null &&
               (resume.phase == StorageMigrationPhase.cleaning ||
-                  resume.phase == StorageMigrationPhase.completed)
+                  resume.phase == StorageMigrationPhase.completed ||
+                  stored == StorageLocation.iCloud)
           ? StorageLocation.iCloud
           : StorageLocation.local,
     UseLocal() => StorageLocation.local,
   };
 
   @override
-  List<Object?> get props => [decision, cloudAvailability];
+  List<Object?> get props => [decision, cloudAvailability, stored];
 }
 
 /// Gathers the startup inputs, applies [ResolveStorageDecision], and persists
@@ -168,7 +176,11 @@ class LoadStorageLocation {
       return Result<LoadedStorageLocation>.failure(failure);
     }
     return Result<LoadedStorageLocation>.success(
-      LoadedStorageLocation(decision: decision, cloudAvailability: snapshot),
+      LoadedStorageLocation(
+        decision: decision,
+        cloudAvailability: snapshot,
+        stored: stored.valueOrNull,
+      ),
     );
   }
 

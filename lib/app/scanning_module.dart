@@ -112,7 +112,11 @@ ScanningModule buildScanningModule({
   final resolvedCapabilities =
       cameraCapabilities ??
       (scanner == null
-          ? CameraPluginCapabilityRepository(const FlutterCameraPresetProbe())
+          ? CameraPluginCapabilityRepository(
+              // The same permission service as the camera itself, so a test
+              // or a screenshot run that replaces it replaces it here too.
+              FlutterCameraPresetProbe(permissions: permissions),
+            )
           : const _UnavailableCameraCapabilities());
   final loadCameraResolutions = LoadCameraResolutions(resolvedCapabilities);
 

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/geometry/perspective_transform.dart';
+import 'package:doc_scanly/core/contracts/models/camera_resolution.dart';
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/isolates/background_worker.dart';
@@ -213,6 +215,39 @@ void main() {
 
       expect(result.isFailure, isTrue);
     });
+
+    test('opening for a caller that has gone opens nothing', () async {
+      final result = await CapturePage(scanner).initialise(
+        const DesiredCameraResolution.fullResolution(),
+        isCancelled: () => true,
+      );
+
+      // The screen was closed while permission was being asked for. Carrying
+      // on would open a camera nobody is there to release.
+      expect(result.failureOrNull, isA<CancelledFailure>());
+      expect(scanner.requestedResolutions, isEmpty);
+      expect(scanner.isReady, isFalse);
+    });
+
+    test(
+      'a caller that goes while the camera opens does not leave it open',
+      () async {
+        var gone = false;
+        scanner.initialiseGate = Completer<void>();
+
+        final opening = CapturePage(scanner).initialise(
+          const DesiredCameraResolution.fullResolution(),
+          isCancelled: () => gone,
+        );
+        await pumpEventQueue();
+        gone = true;
+        scanner.initialiseGate!.complete();
+
+        expect((await opening).failureOrNull, isA<CancelledFailure>());
+        expect(scanner.isReady, isFalse);
+        expect(scanner.cancelledInitialisations, 1);
+      },
+    );
 
     test('a permission failure is passed through unchanged', () async {
       scanner.captureFailure = const Failure.permission(

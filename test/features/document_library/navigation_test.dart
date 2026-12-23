@@ -199,10 +199,7 @@ void main() {
 
   Future<GoRouter> pumpAt(WidgetTester tester, String location) async {
     final router = createAppRouter(
-      guard: RouteGuard(
-        lockGate: FakeAppLockGate(),
-        onboardingGate: FakeOnboardingGate(),
-      ),
+      guard: RouteGuard(onboardingGate: FakeOnboardingGate()),
       screens: buildScreens(),
       initialLocation: location,
     );

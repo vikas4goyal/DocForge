@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Writing into the user-visible Documents/DocScanly folder.
 
          API 29+ needs no permission at all: MediaStore lets an app create and
@@ -14,14 +15,33 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- The camera plugin declares the microphone for video recording. This
+         application only takes still photographs and opens the camera with
+         audio off, so the permission is taken out: it would otherwise appear
+         on the Play listing and in the system's permission list as something
+         a document scanner has no reason to hold. -->
+    <uses-permission
+        android:name="android.permission.RECORD_AUDIO"
+        tools:node="remove" />
+    <!-- Backup is off, and the two rule files exclude every storage area for
+         the cases the flag alone does not cover (a transfer to a new phone on
+         Android 12 and later). What the app keeps privately is the document
+         index, the lock settings and cached page images of the user's
+         documents; none of it may leave the device, and restored elsewhere it
+         would describe files that are not there. The documents themselves
+         live in the shared Documents/DocScanly folder and are unaffected. -->
     <application
         android:label="DocScanly"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        tools:targetApi="s">
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -35,6 +55,15 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Flutter's own deep linking, switched off. DocScanly has no deep
+                 links: every route is reached from inside the app. Left on (the
+                 default), Flutter hands the data URI of a VIEW intent to the
+                 router as if it were a route, so opening a PDF from a file
+                 manager showed "That page does not exist" instead of importing
+                 it, and any app could send a VIEW intent to steer the router. -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -44,9 +73,11 @@
                  a single PDF or image (SEND) and for several at once
                  (SEND_MULTIPLE), which the multiple-files scenario requires.
                  Declared on the launcher activity, whose launchMode is
-                 singleTop, so a share arriving while the app is running is
-                 delivered to the existing instance rather than starting a
-                 second one. -->
+                 singleTask, so a share arriving while the app is running is
+                 delivered to the existing instance. With singleTop a share
+                 from another app started a second copy of DocScanly inside
+                 that app's task: two engines over one document index, and a
+                 copy that the application lock had not been asked about. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>

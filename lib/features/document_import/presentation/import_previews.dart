@@ -89,7 +89,7 @@ class _PreviewImportCubit extends ImportCubit {
   Future<void> submitPassword(String password) async {}
 
   @override
-  void cancelPassword() {}
+  Future<void> cancelPassword() async {}
 
   @override
   void cancel() {}

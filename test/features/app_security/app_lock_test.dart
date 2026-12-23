@@ -5,12 +5,15 @@
 /// nowhere until the app runs on a device.
 library;
 
+import 'dart:async';
+
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/features/app_security/application/usecases/app_lock_usecases.dart';
 import 'package:doc_scanly/features/app_security/domain/app_lock.dart';
+import 'package:doc_scanly/features/app_security/domain/repositories/app_lock_repository.dart';
 import 'package:doc_scanly/features/app_security/infrastructure/repositories/local_auth_authenticator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -309,8 +312,7 @@ void main() {
 
   group('AppLockGateImpl', () {
     test('is locked before the configuration has been read', () async {
-      // The router asks on the very first navigation, which happens before the
-      // secure read has finished.
+      // The first frame can be asked for before the secure read has finished.
       final gate = AppLockGateImpl(
         IsAppLockEnabled(InMemoryAppLockConfiguration()),
       );
@@ -381,6 +383,186 @@ void main() {
       expect(gate.isLocked, isFalse);
     });
 
+    test('locks before lock() returns, without being awaited', () async {
+      // The application is told it is being hidden and gets no further turn
+      // before its picture is taken. A lock that first went to read secure
+      // storage would engage after that moment, not at it.
+      final gate = AppLockGateImpl(
+        IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+      );
+      addTearDown(gate.dispose);
+      await gate.load();
+      gate.markUnlocked();
+      // Deliberately not awaited.
+      unawaited(gate.lock());
+
+      expect(gate.isLocked, isTrue);
+    });
+
+    test('announces the lock before lock() returns', () async {
+      // The lock screen is asked for by this event. Delivered a turn later, a
+      // frame could still be drawn of whatever was on screen.
+      final gate = AppLockGateImpl(
+        IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+      );
+      addTearDown(gate.dispose);
+      await gate.load();
+      gate.markUnlocked();
+
+      final emitted = <bool>[];
+      final subscription = gate.lockChanges.listen(emitted.add);
+      addTearDown(subscription.cancel);
+
+      unawaited(gate.lock());
+
+      expect(emitted, [true]);
+    });
+
+    test('answers lock() from memory, not from storage', () async {
+      final configuration = _CountingConfiguration(enabled: true);
+      final gate = AppLockGateImpl(IsAppLockEnabled(configuration));
+      addTearDown(gate.dispose);
+      await gate.load();
+      final readsAfterLoad = configuration.reads;
+
+      gate.markUnlocked();
+      await gate.lock();
+      gate.markUnlocked();
+      await gate.lock();
+
+      expect(configuration.reads, readsAfterLoad);
+      expect(gate.isLocked, isTrue);
+    });
+
+    test('locks when asked before the setting has been read', () async {
+      // Not knowing whether the lock is on is not the same as it being off.
+      final gate = AppLockGateImpl(
+        IsAppLockEnabled(InMemoryAppLockConfiguration()),
+      );
+      addTearDown(gate.dispose);
+
+      expect(gate.isEnabled, isTrue);
+      await gate.lock();
+
+      expect(gate.isLocked, isTrue);
+    });
+
+    test('treats a setting that cannot be read as an enabled lock', () async {
+      final gate = AppLockGateImpl(
+        IsAppLockEnabled(
+          InMemoryAppLockConfiguration(
+            failure: const Failure.secureStorageUnavailable(),
+          ),
+        ),
+      );
+      addTearDown(gate.dispose);
+
+      await gate.load();
+      expect(gate.isLocked, isTrue);
+      expect(gate.isEnabled, isTrue);
+
+      gate.markUnlocked();
+      await gate.lock();
+      expect(gate.isLocked, isTrue);
+    });
+
+    test('re-locks from the moment the lock is turned on', () async {
+      // The setting used to be re-read from storage on every resume. Answered
+      // from memory instead, the gate has to be told when it changes, or a lock
+      // enabled this session would not engage until the next launch.
+      final gate = AppLockGateImpl(
+        IsAppLockEnabled(InMemoryAppLockConfiguration()),
+      );
+      addTearDown(gate.dispose);
+      await gate.load();
+
+      gate.setEnabled(enabled: true);
+
+      // Whoever turned it on has just authenticated: the session stays open.
+      expect(gate.isLocked, isFalse);
+
+      await gate.lock();
+      expect(gate.isLocked, isTrue);
+    });
+
+    test('stops re-locking from the moment the lock is turned off', () async {
+      final gate = AppLockGateImpl(
+        IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+      );
+      addTearDown(gate.dispose);
+      await gate.load();
+      gate
+        ..markUnlocked()
+        ..setEnabled(enabled: false);
+
+      await gate.lock();
+
+      expect(gate.isLocked, isFalse);
+    });
+
+    test('turning the lock off opens a locked session', () async {
+      // A lock that no longer exists has nothing left to hide, and nothing
+      // would ever take its screen away again.
+      final gate = AppLockGateImpl(
+        IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+      );
+      addTearDown(gate.dispose);
+      await gate.load();
+      expect(gate.isLocked, isTrue);
+
+      gate.setEnabled(enabled: false);
+
+      expect(gate.isLocked, isFalse);
+    });
+
+    test(
+      'tells the host whether the lock is on, and each time it changes',
+      () async {
+        final reported = <bool>[];
+        final gate = AppLockGateImpl(
+          IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+          onEnabledChanged: reported.add,
+        );
+        addTearDown(gate.dispose);
+
+        // Nothing before the setting is known: a guess sent to the host would
+        // either blank the app switcher for a user with no lock or, worse,
+        // uncover it for one who has.
+        gate.reportEnabled();
+        expect(reported, isEmpty);
+
+        await gate.load();
+        expect(reported, [true]);
+
+        gate.setEnabled(enabled: false);
+        expect(reported, [true, false]);
+
+        // Repeated on request, for a host that missed it.
+        gate.reportEnabled();
+        expect(reported, [true, false, false]);
+      },
+    );
+
+    test(
+      'tells the host the lock is on when the setting cannot be read',
+      () async {
+        final reported = <bool>[];
+        final gate = AppLockGateImpl(
+          IsAppLockEnabled(
+            InMemoryAppLockConfiguration(
+              failure: const Failure.secureStorageUnavailable(),
+            ),
+          ),
+          onEnabledChanged: reported.add,
+        );
+        addTearDown(gate.dispose);
+
+        await gate.load();
+
+        expect(reported, [true]);
+      },
+    );
+
     test('emits only when locked-ness actually changes', () async {
       final gate = AppLockGateImpl(
         IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
@@ -393,7 +575,7 @@ void main() {
       await gate.load();
       gate
         ..markUnlocked()
-        // Already unlocked — the router has nothing to re-evaluate.
+        // Already unlocked — nothing has to be rebuilt.
         ..markUnlocked();
       await Future<void>.delayed(Duration.zero);
       await subscription.cancel();
@@ -401,4 +583,94 @@ void main() {
       expect(emitted, [false]);
     });
   });
+  group('ObservedAppLockConfiguration', () {
+    test('reports a change once it has been stored', () async {
+      final stored = InMemoryAppLockConfiguration();
+      final changes = <bool>[];
+      final observed = ObservedAppLockConfiguration(
+        stored,
+        onChanged: ({required enabled}) => changes.add(enabled),
+      );
+
+      await observed.setEnabled(enabled: true);
+      await observed.setEnabled(enabled: false);
+
+      expect(changes, [true, false]);
+      expect(stored.enabled, isFalse);
+    });
+
+    test('reports nothing when the change could not be stored', () async {
+      // The gate must go on believing what is actually on disk. Told of a
+      // change that did not happen, it would stop re-locking for a lock that
+      // is still enabled.
+      final changes = <bool>[];
+      final observed = ObservedAppLockConfiguration(
+        InMemoryAppLockConfiguration(
+          enabled: true,
+          failure: const Failure.secureStorageUnavailable(),
+        ),
+        onChanged: ({required enabled}) => changes.add(enabled),
+      );
+
+      final written = await observed.setEnabled(enabled: false);
+
+      expect(written.isFailure, isTrue);
+      expect(changes, isEmpty);
+    });
+
+    test('reads through to what is stored', () async {
+      final observed = ObservedAppLockConfiguration(
+        InMemoryAppLockConfiguration(enabled: true),
+        onChanged: ({required enabled}) {},
+      );
+
+      expect((await observed.isEnabled()).valueOrNull, isTrue);
+    });
+
+    test(
+      'turning the lock on through settings makes the gate re-lock',
+      () async {
+        // The whole chain, as the composition root wires it: the settings use
+        // case writes through the observed configuration, and the gate hears.
+        final stored = InMemoryAppLockConfiguration();
+        final gate = AppLockGateImpl(IsAppLockEnabled(stored));
+        addTearDown(gate.dispose);
+        await gate.load();
+        final setEnabled = SetAppLockEnabled(
+          FakeDeviceAuthenticator(),
+          ObservedAppLockConfiguration(stored, onChanged: gate.setEnabled),
+        );
+
+        await gate.lock();
+        expect(gate.isLocked, isFalse);
+
+        await setEnabled(enabled: true);
+        await gate.lock();
+
+        expect(gate.isLocked, isTrue);
+      },
+    );
+  });
+}
+
+/// Counts how often the stored setting is read.
+class _CountingConfiguration implements AppLockConfiguration {
+  _CountingConfiguration({required this.enabled});
+
+  bool enabled;
+
+  /// How many times [isEnabled] has been called.
+  int reads = 0;
+
+  @override
+  Future<Result<bool>> isEnabled() async {
+    reads++;
+    return Result<bool>.success(enabled);
+  }
+
+  @override
+  Future<Result<void>> setEnabled({required bool enabled}) async {
+    this.enabled = enabled;
+    return const Result<void>.success(null);
+  }
 }

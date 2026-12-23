@@ -282,11 +282,16 @@ class RestoreTrashEntry {
     final segments = entry.originalRelativePath.split('/');
     final parent = segments.sublist(0, segments.length - 1);
     final originalName = segments.last;
+    // The folder the entry came from may have been renamed, moved or trashed
+    // since. Restoring recreates it, so a missing folder simply holds nothing
+    // the restored name could collide with.
     final listed = await _store.list(parent);
-    if (listed case Failed(:final failure)) {
+    if (listed case Failed(
+      :final failure,
+    ) when failure != const Failure.notFound()) {
       return Result<String>.failure(failure);
     }
-    final taken = listed.valueOrNull!
+    final taken = (listed.valueOrNull ?? const <PublicEntry>[])
         .map((item) => item.name.toLowerCase())
         .toSet();
     final finalName = recoveredName(
@@ -313,6 +318,11 @@ class RestoreTrashEntry {
 
     for (final documentId in entry.documentIds) {
       final result = await _documents.findById(documentId);
+      if (result case Failed(
+        :final failure,
+      ) when failure != const Failure.notFound()) {
+        return Result<String>.failure(failure);
+      }
       if (result case Success(:final value)) {
         final newPath = entry.kind == TrashEntryKind.document
             ? LibraryPath.inFolder(parent, finalName)
@@ -322,9 +332,23 @@ class RestoreTrashEntry {
                   finalRelative,
                 ),
               );
-        await _documents.save(
-          value.copyWith(libraryPath: newPath, trashId: null, trashedAt: null),
+        // A document's title is its file name, so a restore that had to pick
+        // a different name gives the title that name too.
+        final renamed =
+            entry.kind == TrashEntryKind.document && finalName != originalName;
+        final saved = await _documents.save(
+          value.copyWith(
+            title: renamed ? newPath.baseName : value.title,
+            libraryPath: newPath,
+            trashId: null,
+            trashedAt: null,
+          ),
         );
+        // The entry stays in Trash when a record could not be updated, so the
+        // document is not left marked as trashed with nothing to show for it.
+        if (saved case Failed(:final failure)) {
+          return Result<String>.failure(failure);
+        }
       }
     }
     for (final folderId in entry.folderIds) {
@@ -334,7 +358,7 @@ class RestoreTrashEntry {
           entry.originalRelativePath,
           finalRelative,
         );
-        await _folders.save(
+        final saved = await _folders.save(
           value.copyWith(
             name: value.relativePath == entry.originalRelativePath
                 ? finalName
@@ -344,6 +368,9 @@ class RestoreTrashEntry {
             trashedAt: null,
           ),
         );
+        if (saved case Failed(:final failure)) {
+          return Result<String>.failure(failure);
+        }
       }
     }
     final deleted = await _trash.delete(id);

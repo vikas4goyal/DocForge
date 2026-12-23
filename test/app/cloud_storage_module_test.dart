@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doc_scanly/app/cloud_storage_module.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
+import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/filesystem_public_file_store.dart';
+import 'package:doc_scanly/features/cloud_storage/application/usecases/migrate_library_location.dart';
 import 'package:doc_scanly/features/cloud_storage/domain/entities/storage_decision.dart';
 import 'package:doc_scanly/features/cloud_storage/domain/entities/storage_location.dart';
 import 'package:doc_scanly/features/cloud_storage/infrastructure/datasource/scripted_icloud_platform.dart';
@@ -161,6 +164,197 @@ void main() {
 
       expect(adopted, 1);
       expect(find.text('device library'), findsOneWidget);
+    });
+
+    testWidgets(
+      'a retry that cannot start the app says so, and can be retried',
+      (tester) async {
+        // Composition opens the database and the library folder; either can
+        // throw. The screen used to stay on "Checking iCloud…" with its buttons
+        // disabled until the app was force-quit.
+        var attempts = 0;
+        await pump(
+          tester,
+          onRetry: () async {
+            attempts++;
+            if (attempts == 1) throw StateError('the database is locked');
+            return _stand('recomposed');
+          },
+        );
+
+        await tester.tap(find.byKey(CloudStorageKeys.retry));
+        await tester.pump();
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text(cloudStartFailedMessage), findsOneWidget);
+        expect(find.text('Checking iCloud…'), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(CloudStorageKeys.retry))
+              .onPressed,
+          isNotNull,
+          reason: 'the retry control must be usable again.',
+        );
+
+        await tester.tap(find.byKey(CloudStorageKeys.retry));
+        await tester.pump();
+        await tester.pump();
+
+        expect(attempts, 2);
+        expect(find.text('recomposed'), findsOneWidget);
+      },
+    );
+
+    testWidgets('the failure message goes away while the next attempt runs', (
+      tester,
+    ) async {
+      final second = Completer<Widget>();
+      var attempts = 0;
+      await pump(
+        tester,
+        onRetry: () {
+          attempts++;
+          if (attempts == 1) throw StateError('the database is locked');
+          return second.future;
+        },
+      );
+
+      await tester.tap(find.byKey(CloudStorageKeys.retry));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(cloudStartFailedMessage), findsOneWidget);
+
+      await tester.tap(find.byKey(CloudStorageKeys.retry));
+      await tester.pump();
+
+      // An old error beside a running attempt reads as "it failed again".
+      expect(find.text(cloudStartFailedMessage), findsNothing);
+      expect(find.text('Checking iCloud…'), findsOneWidget);
+
+      // And a tap while it runs does not start another beside it.
+      await tester.tap(find.byKey(CloudStorageKeys.retry), warnIfMissed: false);
+      await tester.pump();
+      expect(attempts, 2);
+
+      second.complete(_stand('recomposed'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('recomposed'), findsOneWidget);
+    });
+
+    testWidgets('a device escape that cannot start the app says so', (
+      tester,
+    ) async {
+      var adoptions = 0;
+      await pump(
+        tester,
+        onRetry: () async => _stand('retried'),
+        onUseDevice: () async {
+          adoptions++;
+          if (adoptions == 1) throw StateError('the library folder is gone');
+          return _stand('device library');
+        },
+      );
+
+      await tester.tap(find.byKey(CloudStorageKeys.useDevice));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(CloudStorageKeys.useDeviceConfirm));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text(cloudStartFailedMessage), findsOneWidget);
+
+      await tester.tap(find.byKey(CloudStorageKeys.useDevice));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(CloudStorageKeys.useDeviceConfirm));
+      await tester.pumpAndSettle();
+
+      expect(find.text('device library'), findsOneWidget);
+    });
+  });
+
+  group('CloudMigrationGateApp', () {
+    /// A migration with nothing to move, which finishes at once.
+    Future<Result<void>> migrated({
+      required StorageLocation source,
+      required StorageLocation destination,
+      StorageMigrationProgressCallback? onProgress,
+      bool Function()? shouldCancel,
+    }) async => const Result<void>.success(null);
+
+    testWidgets('a finished migration whose app cannot start says so, and can '
+        'be retried', (tester) async {
+      // The documents are already in iCloud at this point. A Continue button
+      // that silently stopped working would leave the user staring at "done"
+      // with no way into the app that holds them.
+      var attempts = 0;
+      await tester.pumpWidget(
+        CloudMigrationGateApp(
+          runMigration: migrated,
+          onFinished: () async {
+            attempts++;
+            if (attempts == 1) throw StateError('the database is locked');
+            return _stand('library in iCloud');
+          },
+          onContinueLocal: () async => _stand('device library'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final proceed = find.byKey(CloudStorageKeys.migrationContinue);
+      await tester.ensureVisible(proceed);
+      await tester.tap(proceed);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(cloudStartFailedDialogKey), findsOneWidget);
+      expect(find.text(cloudStartFailedMessage), findsOneWidget);
+      expect(find.text('library in iCloud'), findsNothing);
+
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(cloudStartFailedDialogKey), findsNothing);
+
+      // The same control works again.
+      await tester.tap(proceed);
+      await tester.pump();
+      await tester.pump();
+
+      expect(attempts, 2);
+      expect(find.text('library in iCloud'), findsOneWidget);
+    });
+
+    testWidgets('a second tap while the app is starting starts nothing more', (
+      tester,
+    ) async {
+      final composed = Completer<Widget>();
+      var attempts = 0;
+      await tester.pumpWidget(
+        CloudMigrationGateApp(
+          runMigration: migrated,
+          onFinished: () {
+            attempts++;
+            return composed.future;
+          },
+          onContinueLocal: () async => _stand('device library'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final proceed = find.byKey(CloudStorageKeys.migrationContinue);
+      await tester.ensureVisible(proceed);
+      await tester.tap(proceed);
+      await tester.tap(proceed);
+      await tester.pump();
+
+      // Two compositions at once would both open the same database.
+      expect(attempts, 1);
+
+      composed.complete(_stand('library in iCloud'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('library in iCloud'), findsOneWidget);
     });
   });
 }

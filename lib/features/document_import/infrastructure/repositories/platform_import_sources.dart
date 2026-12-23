@@ -7,9 +7,11 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
+import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
 import 'package:doc_scanly/features/document_import/domain/repositories/import_repository.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
@@ -79,11 +81,15 @@ class SystemFileBrowser implements FileBrowser {
 }
 
 /// A [SharedContentSource] backed by the operating system share sheet.
-class SystemSharedContentSource implements SharedContentSource {
+///
+/// Also the [SharedContentInbox]: on Android every shared file reaches the
+/// application as a private copy in the cache's inbox folder, and this is what
+/// remembers what the sender called each one and deletes it afterwards.
+class SystemSharedContentSource implements SharedContentInbox {
   /// Creates the source and begins listening.
   SystemSharedContentSource() {
     _subscription = ReceiveSharingIntent.instance.getMediaStream().listen(
-      (files) => _controller.add([for (final file in files) file.path]),
+      _receive,
       // A malformed share is dropped rather than crashing the application, and
       // is not reported: the user did not ask DocScanly for anything they are
       // waiting on.
@@ -94,27 +100,105 @@ class SystemSharedContentSource implements SharedContentSource {
   final _controller = StreamController<List<String>>.broadcast();
   StreamSubscription<List<SharedMediaFile>>? _subscription;
 
+  /// Shares that arrived while nothing was listening, oldest first.
+  ///
+  /// The listener is the Home screen, and it is not always there: the app
+  /// lock replaces it with the unlock screen every time the application is
+  /// backgrounded, which is exactly when a share from another application
+  /// arrives. A broadcast stream drops an event nobody is subscribed for, so
+  /// without this the file would vanish with nothing said.
+  final _waiting = <String>[];
+
+  /// What the sender said each handed-over file is, keyed by path.
+  final _mimeTypes = <String, String>{};
+
+  /// Delivers [files] now, or keeps them until somebody asks.
+  void _receive(List<SharedMediaFile> files) {
+    final paths = _remember(files);
+    if (paths.isEmpty) return;
+
+    if (_controller.hasListener) {
+      _controller.add(paths);
+    } else {
+      _waiting.addAll(paths);
+    }
+  }
+
+  /// Records what is known about [files] and returns their paths.
+  List<String> _remember(List<SharedMediaFile> files) {
+    final paths = <String>[];
+    for (final file in files) {
+      if (file.path.isEmpty) continue;
+      paths.add(file.path);
+
+      final mimeType = file.mimeType;
+      if (mimeType != null) _mimeTypes[file.path] = mimeType;
+    }
+    return paths;
+  }
+
   @override
   Future<Result<List<String>>> pending() async {
+    var launch = const <String>[];
+    Failure? failure;
+
     try {
       final files = await ReceiveSharingIntent.instance.getInitialMedia();
+      launch = _remember(files);
 
       // Told to the plugin that the launch payload has been consumed, so a
-      // later resume does not import the same file a second time.
+      // later resume does not import the same file a second time. Only after
+      // the payload has been read: resetting is allowed to empty it.
       unawaited(ReceiveSharingIntent.instance.reset());
-
-      return Result<List<String>>.success([
-        for (final file in files) file.path,
-      ]);
     } on Object catch (error) {
-      return Result<List<String>>.failure(
-        Failure.import(debugDetail: '$error'),
-      );
+      failure = Failure.import(debugDetail: '$error');
     }
+
+    // Read after the await above, so a share that arrived while the launch
+    // payload was being fetched is handed over now and not left for a later
+    // call that may never come.
+    final paths = [...launch, ..._waiting];
+    _waiting.clear();
+
+    // What was waiting is still delivered when the launch payload could not
+    // be read: the two have nothing to do with each other.
+    return failure != null && paths.isEmpty
+        ? Result<List<String>>.failure(failure)
+        : Result<List<String>>.success(paths);
   }
 
   @override
   Stream<List<String>> get incoming => _controller.stream;
+
+  @override
+  String? mimeTypeOf(String path) => _mimeTypes[path];
+
+  @override
+  Future<void> release(String path) async {
+    _mimeTypes.remove(path);
+
+    // An inbox copy is `<cache>/shared_inbox/<random id>/<name>`, and the
+    // directory holding it exists for that one file. Recognised by that shape
+    // and by nothing else: this is also called for files that were never ours
+    // to delete, such as one shared on iOS, and those must be left alone.
+    final item = File(path).parent;
+    if (_nameOf(item.parent) != ImportRules.sharedInboxDirectoryName) return;
+
+    try {
+      if (item.existsSync()) await item.delete(recursive: true);
+    } on FileSystemException {
+      // Best-effort. The copy sits in the cache, where a startup sweep and the
+      // operating system can both still reclaim it.
+    }
+  }
+
+  /// The last segment of [directory]'s path.
+  String _nameOf(Directory directory) {
+    final segments = directory.path
+        .split(Platform.pathSeparator)
+        .where((segment) => segment.isNotEmpty);
+    return segments.isEmpty ? '' : segments.last;
+  }
 
   @override
   Future<void> dispose() async {

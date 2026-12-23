@@ -30,6 +30,11 @@ abstract final class SettingsKeys {
   /// Retries a failed active-camera capability query.
   static const cameraResolutionRetry = Key('settings_camera_resolution_retry');
 
+  /// Opens the system settings when camera access has been refused.
+  static const cameraResolutionOpenSettings = Key(
+    'settings_camera_resolution_open_settings',
+  );
+
   /// One supported camera-resolution choice.
   static Key cameraResolutionOption(String tier) =>
       Key('settings_camera_resolution_option_$tier');

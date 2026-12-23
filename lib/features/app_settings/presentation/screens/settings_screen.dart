@@ -29,6 +29,7 @@ class SettingsScreen extends StatelessWidget {
     this.onToggleAppLock,
     this.onStorageLocation,
     this.storageLocationSummary,
+    this.onOpenSystemSettings,
   });
 
   /// Invoked when the user leaves settings.
@@ -56,6 +57,12 @@ class SettingsScreen extends StatelessWidget {
   /// Where this session stores PDFs, such as “iCloud Drive” or “On this
   /// device”; shown as the storage-location row's value.
   final String? storageLocationSummary;
+
+  /// Opens this application's page in the system settings.
+  ///
+  /// Offered from the camera-resolution screen when camera access has been
+  /// refused. Null leaves that screen to open the settings itself.
+  final VoidCallback? onOpenSystemSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -159,6 +166,7 @@ class SettingsScreen extends StatelessWidget {
                 value: cubit,
                 child: CameraResolutionScreen(
                   onBack: () => Navigator.of(routeContext).pop(),
+                  onOpenSettings: onOpenSystemSettings,
                 ),
               ),
             ),

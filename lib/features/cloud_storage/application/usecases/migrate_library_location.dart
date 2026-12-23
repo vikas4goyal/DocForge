@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
+import 'package:doc_scanly/core/storage/public_storage/filesystem_public_file_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/features/cloud_storage/domain/entities/cloud_library_marker.dart';
 import 'package:doc_scanly/features/cloud_storage/domain/entities/storage_location.dart';
@@ -110,6 +111,29 @@ class MigrateLibraryLocation {
     StorageMigrationProgressCallback? onProgress,
     bool Function()? shouldCancel,
   }) async {
+    try {
+      return await _migrate(
+        source: source,
+        destination: destination,
+        onProgress: onProgress,
+        shouldCancel: shouldCancel,
+      );
+    } on Object catch (error) {
+      // Reading a document to hash it throws when the file vanishes or cannot
+      // be read, and so does a name no library path can carry. Those are
+      // failures like any other: the gate that runs this has to be able to
+      // say the move stopped and offer to retry, and an exception leaving
+      // here would instead leave it showing progress that never moves.
+      return Result<void>.failure(mapFileSystemError(error));
+    }
+  }
+
+  Future<Result<void>> _migrate({
+    required StorageLocation source,
+    required StorageLocation destination,
+    StorageMigrationProgressCallback? onProgress,
+    bool Function()? shouldCancel,
+  }) async {
     if (source == destination) return const Result<void>.success(null);
 
     final cloudAvailable = await _requireCloudWhenInvolved(
@@ -148,9 +172,15 @@ class MigrateLibraryLocation {
     final merge = established.valueOrNull!;
 
     for (final directory in directories) {
-      final created = await destinationStore.createFolder(
-        directory.folderSegments,
-      );
+      // These names were read from the source library, not typed just now. A
+      // folder made in the Files app may be called something DocScanly would
+      // refuse for a new folder (`Bills?`, `Notes: old`), and holding it to
+      // those rules would fail the move on every launch.
+      final created = destinationStore is FilesystemPublicFileStore
+          ? await destinationStore.createMirroredFolder(
+              directory.folderSegments,
+            )
+          : await destinationStore.createFolder(directory.folderSegments);
       if (created case Failed(:final failure)) {
         return Result<void>.failure(failure);
       }
@@ -162,10 +192,31 @@ class MigrateLibraryLocation {
     }
     final resume = previous.valueOrNull;
 
-    if (resume != null &&
+    final stored = await locations.readLocation();
+    if (stored case Failed(:final failure)) {
+      return Result<void>.failure(failure);
+    }
+    // The destination is already the library the app opens. From here on
+    // nothing may be removed from it, whatever phase the checkpoint names.
+    final alreadySwitched = stored.valueOrNull == destination;
+
+    final resuming =
+        resume != null &&
         resume.source == source &&
-        resume.destination == destination &&
-        resume.phase == StorageMigrationPhase.cleaning) {
+        resume.destination == destination;
+
+    // The switch is two writes: the stored location, then the `cleaning`
+    // checkpoint. Stopped between them, the checkpoint still says `switching`
+    // although the location has moved, and that is the same state as
+    // `cleaning`. Treating it as an unfinished copy would let a cancel roll
+    // back files out of the library that is now the authority.
+    final switchedBeforeResume =
+        resuming &&
+        (resume.phase == StorageMigrationPhase.cleaning ||
+            (resume.phase == StorageMigrationPhase.switching &&
+                alreadySwitched));
+
+    if (switchedBeforeResume) {
       // The authority already switched. A retry must only finish forward
       // cleanup; attempting to copy back from a partly-cleaned source can
       // neither restore authority nor prove a rollback is safe.
@@ -205,10 +256,6 @@ class MigrateLibraryLocation {
       return const Result<void>.success(null);
     }
 
-    final resuming =
-        resume != null &&
-        resume.source == source &&
-        resume.destination == destination;
     final verified = resuming
         ? resume.verifiedRelativePaths.toSet()
         : <String>{};
@@ -219,6 +266,19 @@ class MigrateLibraryLocation {
       if (resuming)
         for (final file in resume.writtenFiles) file.relativePath: file.digest,
     };
+
+    if (resuming && !alreadySwitched) {
+      final current = await _forgetOutdatedCopies(
+        sourceStore,
+        destinationStore,
+        files,
+        owned: owned,
+        verified: verified,
+      );
+      if (current case Failed(:final failure)) {
+        return Result<void>.failure(failure);
+      }
+    }
 
     StorageMigrationCheckpoint checkpointAt(StorageMigrationPhase phase) =>
         StorageMigrationCheckpoint(
@@ -251,13 +311,17 @@ class MigrateLibraryLocation {
     for (final entry in files) {
       final path = entry.path!;
       if (shouldCancel?.call() ?? false) {
-        await _rollback(
-          destinationStore,
-          entries,
-          owned: owned,
-          removeFolders: !merge,
-        );
-        await locations.clearCheckpoint();
+        // Rolling back deletes from the destination, which is only safe while
+        // the source is still the library the app opens.
+        if (!alreadySwitched) {
+          await _rollback(
+            destinationStore,
+            entries,
+            owned: owned,
+            removeFolders: !merge,
+          );
+          await locations.clearCheckpoint();
+        }
         return const Result<void>.failure(Failure.cancelled());
       }
       if (source == StorageLocation.iCloud) {
@@ -284,6 +348,14 @@ class MigrateLibraryLocation {
           // exactly which bytes make it so.
           owned[candidate.relative] = digest;
           return locations.writeCheckpoint(checkpointAt(phase));
+        },
+        forgetIntent: (candidate) async {
+          // The write left nothing of its own at that path. Whatever is there
+          // now is another device's, and must not stay recorded as something
+          // a cancel may delete. If this write fails the entry survives, and
+          // is still guarded by its digest.
+          owned.remove(candidate.relative);
+          await locations.writeCheckpoint(checkpointAt(phase));
         },
       );
       if (copied case Failed(:final failure)) {
@@ -338,9 +410,8 @@ class MigrateLibraryLocation {
       return Result<void>.failure(failure);
     }
 
-    await locations.writeCheckpoint(
-      checkpointAt(StorageMigrationPhase.cleaning),
-    );
+    // Reported before the checkpoint is written, not after: the location has
+    // moved, and observers must know that even if the next write fails.
     onProgress?.call(
       StorageMigrationProgress(
         phase: StorageMigrationPhase.cleaning,
@@ -348,6 +419,15 @@ class MigrateLibraryLocation {
         totalFiles: files.length,
       ),
     );
+    final cleaning = await locations.writeCheckpoint(
+      checkpointAt(StorageMigrationPhase.cleaning),
+    );
+    if (cleaning case Failed(:final failure)) {
+      // Nothing is cleaned up without a record that cleanup began. The
+      // `switching` checkpoint is still there, and with the location moved
+      // the next run finishes from it.
+      return Result<void>.failure(failure);
+    }
 
     final cleaned = await _cleanup(sourceStore, entries);
     if (cleaned case Failed(:final failure)) {
@@ -423,6 +503,7 @@ class MigrateLibraryLocation {
     required bool keepBothOnConflict,
     required Future<Result<void>> Function(LibraryPath candidate, int digest)
     recordIntent,
+    required Future<void> Function(LibraryPath candidate) forgetIntent,
   }) async {
     final sourcePath = await source.materialise(path);
     if (sourcePath case Failed(:final failure)) {
@@ -463,7 +544,12 @@ class MigrateLibraryLocation {
               // later cancel would have no way to know it may remove it.
               return Result<void>.failure(failure);
             }
-            return await _writeVerified(destination, candidate, sourceFile);
+            return await _writeVerified(
+              destination,
+              candidate,
+              sourceFile,
+              forgetIntent: () => forgetIntent(candidate),
+            );
         }
       }
     } finally {
@@ -497,30 +583,52 @@ class MigrateLibraryLocation {
     }
   }
 
+  /// Creates [path] in [destination] from [sourceFile] and checks the bytes.
+  ///
+  /// The create refuses a name that is taken. [path] was absent when it was
+  /// probed, but the iCloud container changes underneath: a file another
+  /// device synced in since then must be kept, not replaced.
+  ///
+  /// [forgetIntent] is awaited whenever this returns a failure having left
+  /// nothing of its own at [path].
   Future<Result<void>> _writeVerified(
     PublicFileStore destination,
     LibraryPath path,
-    File sourceFile,
-  ) async {
-    final result = await destination.writeFile(path, sourceFile.path);
-    if (result case Failed(:final failure)) {
-      // The destination did not exist before this attempt, so any partial
-      // output belongs to this migration and is safe to remove for retry.
-      await destination.delete(path);
+    File sourceFile, {
+    required Future<void> Function() forgetIntent,
+  }) async {
+    final created = await destination.createFile(path, sourceFile.path);
+    if (created case Failed(:final failure)) {
+      // A failed create leaves nothing behind, so anything at the path now is
+      // somebody else's. It is not deleted.
+      await forgetIntent();
       return Result<void>.failure(failure);
     }
-    final matches = await _matchesExisting(destination, path, sourceFile);
-    if (matches case Failed(:final failure)) {
-      await destination.delete(path);
-      return Result<void>.failure(failure);
-    }
-    if (matches.valueOrNull != true) {
-      await destination.delete(path);
+    final file = created.valueOrNull!;
+    if (file.path != path) {
+      // A store may settle on another name when the one asked for is taken
+      // out of its sight. Payloads are addressed by exact path, so that is a
+      // collision like any other.
+      final removed = await destination.deleteCreated(file);
+      if (removed.isSuccess) await forgetIntent();
       return const Result<void>.failure(
-        Failure.corruptFile(debugDetail: 'migration digest mismatch'),
+        Failure.storage(debugDetail: 'cloud:conflict'),
       );
     }
-    return const Result<void>.success(null);
+
+    final matches = await _matchesExisting(destination, path, sourceFile);
+    if (matches.valueOrNull ?? false) return const Result<void>.success(null);
+
+    // Removed through the store's own record of the file it created, so a
+    // file that has replaced it in the meantime is left alone.
+    final removed = await destination.deleteCreated(file);
+    if (removed.isSuccess) await forgetIntent();
+    return switch (matches) {
+      Failed(:final failure) => Result<void>.failure(failure),
+      Success() => const Result<void>.failure(
+        Failure.corruptFile(debugDetail: 'migration digest mismatch'),
+      ),
+    };
   }
 
   Future<Result<void>> _requireCloudWhenInvolved({
@@ -580,8 +688,11 @@ class MigrateLibraryLocation {
   ///
   /// Folders are removed only when [removeFolders] (the destination was not an
   /// established library) *and* they are empty once the owned files are gone.
-  /// [PublicFileStore.deleteFolder] is recursive, so an unconditional removal
-  /// would delete whatever else lived in the folder.
+  /// [PublicFileStore.deleteFolder] is recursive, so it is never used here: a
+  /// listing does not show dot-names, which is how a container holds documents
+  /// that are not downloaded yet, and a folder that merely lists as empty
+  /// would take those with it. A store that cannot remove a folder only when
+  /// it is truly empty keeps the folder; a leftover empty folder is harmless.
   Future<void> _rollback(
     PublicFileStore destination,
     List<PublicEntry> entries, {
@@ -590,24 +701,99 @@ class MigrateLibraryLocation {
   }) async {
     for (final MapEntry(key: relative, value: digest) in owned.entries) {
       if (digest == null) continue;
-      final path = LibraryPath.parse(relative);
+      final path = _pathOf(relative);
       if (await _stillHolds(destination, path, digest)) {
         await destination.delete(path);
       }
     }
-    if (!removeFolders) return;
+    if (!removeFolders || destination is! FilesystemPublicFileStore) return;
     final directories = entries.where((entry) => entry.isFolder).toList()
       ..sort(
         (a, b) => b.folderSegments.length.compareTo(a.folderSegments.length),
       );
     for (final entry in directories) {
-      final contents = await destination.listRecursive(entry.folderSegments);
-      // Unreadable or non-empty: keep it. A leftover empty folder is
-      // harmless; a deleted foreign document is not.
-      if (contents case Success(:final value) when value.isEmpty) {
-        await destination.deleteFolder(entry.folderSegments);
-      }
+      // Unreadable or non-empty: kept. A leftover empty folder is harmless; a
+      // deleted foreign document is not.
+      await destination.deleteFolderIfEmpty(entry.folderSegments);
     }
+  }
+
+  /// Brings a resumed move's records back in line with the source as it is.
+  ///
+  /// Between an attempt that stopped and this one the user went on using the
+  /// device library. A document they deleted, trashed, renamed or moved since
+  /// has left its earlier copy behind in [destination]; left there, it would
+  /// come back as a live document once the library switched, on every device.
+  /// A document they edited no longer matches its earlier copy, and would be
+  /// taken for someone else's: the outdated copy would keep the real name
+  /// and the current version would become a "Conflict" duplicate.
+  ///
+  /// So every copy this move recorded in [owned] whose source is gone or
+  /// holds different bytes now is removed, under the rule a cancel follows:
+  /// only while the copy still holds exactly the bytes this move wrote. The
+  /// copy loop then writes whatever the source has today.
+  ///
+  /// A keep-both copy is recorded under its conflict name, which no source
+  /// file has, so it is removed here and written again by the loop if it is
+  /// still needed. An entry without a digest cannot be proven unchanged and
+  /// is kept.
+  Future<Result<void>> _forgetOutdatedCopies(
+    PublicFileStore source,
+    PublicFileStore destination,
+    List<PublicEntry> files, {
+    required Map<String, int?> owned,
+    required Set<String> verified,
+  }) async {
+    final current = {
+      for (final entry in files) entry.path!.relative: entry.path!,
+    };
+    // A path that is no longer in the source is not something this run will
+    // verify, and counting it would report more files done than there are.
+    verified.retainWhere(current.containsKey);
+
+    for (final relative in owned.keys.toList()) {
+      final digest = owned[relative];
+      if (digest == null) continue;
+
+      final sourcePath = current[relative];
+      if (sourcePath != null) {
+        final materialised = await source.materialise(sourcePath);
+        if (materialised case Failed(:final failure)) {
+          return Result<void>.failure(failure);
+        }
+        final int sourceDigest;
+        try {
+          sourceDigest = await contentDigest(File(materialised.valueOrNull!));
+        } finally {
+          await source.releaseMaterialised(sourcePath);
+        }
+        if (sourceDigest == digest) continue;
+      }
+
+      final path = _pathOf(relative);
+      if (await _stillHolds(destination, path, digest)) {
+        final removed = await destination.delete(path);
+        if (removed case Failed(:final failure)) {
+          return Result<void>.failure(failure);
+        }
+      }
+      owned.remove(relative);
+      verified.remove(relative);
+    }
+    return const Result<void>.success(null);
+  }
+
+  /// The path a checkpoint recorded as [relative], exactly as it was written.
+  ///
+  /// Not [LibraryPath.parse], which trims and validates: these names came
+  /// from a directory listing, where a name is whatever the folder holds, and
+  /// a trimmed one would address a different file.
+  LibraryPath _pathOf(String relative) {
+    final segments = relative.split('/');
+    return LibraryPath.raw(
+      folders: segments.sublist(0, segments.length - 1),
+      fileName: segments.last,
+    );
   }
 
   /// Whether [destination] already holds an established DocScanly library.

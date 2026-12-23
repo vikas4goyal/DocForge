@@ -9,6 +9,7 @@ import 'package:doc_scanly/core/contracts/models/page_draft.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/core/theme/app_tokens.dart';
 import 'package:doc_scanly/core/theme/app_typography.dart';
+import 'package:doc_scanly/features/document_scanning/domain/crop_selection_rules.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_cubits.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/cubit/scan_states.dart';
 import 'package:doc_scanly/features/document_scanning/presentation/scan_keys.dart';
@@ -31,6 +32,11 @@ const _handleMargin = AppTheme.minimumTouchTarget / 2 + 8;
 /// angle is the same as turning the selection by minus that angle, so the
 /// perspective correction goes on receiving the document's outline in the
 /// capture's own coordinates.
+///
+/// A mirrored page is placed mirrored here too. The picture is drawn flipped,
+/// so a point on the page really is on the other side of the screen; a
+/// placement that ignored that would draw the selection over one part of the
+/// page and crop another.
 @immutable
 class PageTransform {
   /// Creates a transform placing [imageSize] at [centre].
@@ -39,6 +45,8 @@ class PageTransform {
     required this.centre,
     required this.scale,
     required this.radians,
+    this.flippedHorizontally = false,
+    this.flippedVertically = false,
   });
 
   /// Fits [imageSize] inside [available], leaving it whole at any rotation.
@@ -51,6 +59,8 @@ class PageTransform {
     required Size imageSize,
     required Rect available,
     required double degrees,
+    bool flippedHorizontally = false,
+    bool flippedVertically = false,
   }) {
     final radians = degrees * math.pi / 180;
     final cos = math.cos(radians).abs();
@@ -72,6 +82,8 @@ class PageTransform {
       centre: available.center,
       scale: scale,
       radians: radians,
+      flippedHorizontally: flippedHorizontally,
+      flippedVertically: flippedVertically,
     );
   }
 
@@ -86,6 +98,22 @@ class PageTransform {
 
   /// Clockwise rotation applied to the page.
   final double radians;
+
+  /// Whether the page is shown mirrored left-to-right.
+  final bool flippedHorizontally;
+
+  /// Whether the page is shown mirrored top-to-bottom.
+  final bool flippedVertically;
+
+  /// Whether the page reads as a mirror image.
+  ///
+  /// One flip mirrors it; both together are a half turn, which does not. This
+  /// is what decides which way round the selection's corners run on the page
+  /// when they run clockwise on screen.
+  bool get isMirrored => flippedHorizontally != flippedVertically;
+
+  double get _flipX => flippedHorizontally ? -1 : 1;
+  double get _flipY => flippedVertically ? -1 : 1;
 
   /// The page's on-screen size, before rotation.
   Size get displaySize => imageSize * scale;
@@ -107,9 +135,12 @@ class PageTransform {
   }
 
   /// Converts a point on the page into canvas coordinates.
+  ///
+  /// Mirrored first and turned second, the order the picture itself is drawn
+  /// in, so a point lands on the pixel it names.
   Offset toScreen(NormalisedPoint point) {
-    final dx = (point.x - 0.5) * imageSize.width * scale;
-    final dy = (point.y - 0.5) * imageSize.height * scale;
+    final dx = (point.x - 0.5) * imageSize.width * scale * _flipX;
+    final dy = (point.y - 0.5) * imageSize.height * scale * _flipY;
     final cos = math.cos(radians);
     final sin = math.sin(radians);
 
@@ -130,8 +161,9 @@ class PageTransform {
     final cos = math.cos(-radians);
     final sin = math.sin(-radians);
 
-    final dx = delta.dx * cos - delta.dy * sin;
-    final dy = delta.dx * sin + delta.dy * cos;
+    // Unturned, then unmirrored: [toScreen] run backwards.
+    final dx = (delta.dx * cos - delta.dy * sin) * _flipX;
+    final dy = (delta.dx * sin + delta.dy * cos) * _flipY;
 
     final x = dx / (imageSize.width * scale) + 0.5;
     final y = dy / (imageSize.height * scale) + 0.5;
@@ -192,6 +224,12 @@ class _CropScreenState extends State<CropScreen> {
   /// leaves an orientation that is hard to predict and harder to undo — the
   /// rotation reverses along with the page — so the page is returned to square
   /// and then mirrored, which is one obvious result rather than two combined.
+  ///
+  /// The selection goes with the page: it stays around the same part of the
+  /// document, which is now on the other side of the screen. Its corners keep
+  /// their places on the page and exchange names, so the one called "top left"
+  /// is again the one at the top left of the screen — and the output, which is
+  /// built from those names, comes out mirrored exactly as shown.
   void _flip(BuildContext context, {required bool horizontal}) {
     final cubit = context.read<CropCubit>();
     _rotate(context, 0);
@@ -226,15 +264,22 @@ class _CropScreenState extends State<CropScreen> {
       return;
     }
 
+    // Both placements carry the flips. A mirrored page turns the other way
+    // round under the frame, and a placement that did not know it was mirrored
+    // would rewrite the selection for a turn in the opposite direction.
     final before = PageTransform.fit(
       imageSize: imageSize,
       available: available,
       degrees: _rotation,
+      flippedHorizontally: _flippedHorizontally,
+      flippedVertically: _flippedVertically,
     );
     final after = PageTransform.fit(
       imageSize: imageSize,
       available: available,
       degrees: degrees,
+      flippedHorizontally: _flippedHorizontally,
+      flippedVertically: _flippedVertically,
     );
 
     final quad = context.read<CropCubit>().state.quad;
@@ -286,11 +331,37 @@ class _CropScreenState extends State<CropScreen> {
 
       // Dismissed rather than answered: stay, with the adjustment intact.
       if (shouldApply == null) return;
-      if (shouldApply) await cubit.apply();
+      if (shouldApply) {
+        // The user asked for the change to be applied *and then* to continue.
+        // When the apply fails, continuing would carry on with the uncropped
+        // page as though it had worked — so stay here, where the reason is
+        // shown and the selection is still in place to try again.
+        final applied = await _apply(cubit);
+        if (!applied) return;
+      }
     }
 
+    if (!mounted) return;
     widget.onNext(cubit.page);
   }
+
+  /// Applies the pending crop and, when it took, squares the view again.
+  ///
+  /// The turn and the flips are part of the pending change: once applied they
+  /// are in the picture and the view returns to upright. When the apply fails
+  /// they are still pending, and resetting the view would leave the selection
+  /// drawn for a page that is no longer turned the way it was made.
+  Future<bool> _apply(CropCubit cubit) async {
+    final applied = await cubit.apply();
+    if (applied && mounted) _resetView();
+    return applied;
+  }
+
+  void _resetView() => setState(() {
+    _rotation = 0;
+    _flippedHorizontally = false;
+    _flippedVertically = false;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -395,16 +466,7 @@ class _CropScreenState extends State<CropScreen> {
                   // Applies in place and stays put. The screen showing the
                   // cropped result is what lets the user crop it again.
                   onPressed: state.canApply
-                      ? () async {
-                          await context.read<CropCubit>().apply();
-                          if (context.mounted) {
-                            setState(() {
-                              _rotation = 0;
-                              _flippedHorizontally = false;
-                              _flippedVertically = false;
-                            });
-                          }
-                        }
+                      ? () => _apply(context.read<CropCubit>())
                       : null,
                   child: const Text('Apply crop'),
                 ),
@@ -416,13 +478,7 @@ class _CropScreenState extends State<CropScreen> {
                   onPressed: state.canRevert
                       ? () async {
                           await context.read<CropCubit>().revertToOriginal();
-                          if (context.mounted) {
-                            setState(() {
-                              _rotation = 0;
-                              _flippedHorizontally = false;
-                              _flippedVertically = false;
-                            });
-                          }
+                          if (context.mounted) _resetView();
                         }
                       : null,
                   child: const Text('Revert to original'),
@@ -667,6 +723,10 @@ class _CropCanvasState extends State<_CropCanvas> {
           imageSize: _imageSize ?? const Size(1000, 1000),
           available: available,
           degrees: widget.rotation,
+          // The same flips the picture below is drawn with, so the selection
+          // and its handles sit on the part of the page they name.
+          flippedHorizontally: widget.flippedHorizontally,
+          flippedVertically: widget.flippedVertically,
         );
 
         final provider = _provider;
@@ -990,9 +1050,22 @@ class _CornerHandleState extends State<_CornerHandle> {
 
     final moved = startCentre + globalPosition - startGlobal;
     widget.onDragPoint(moved + _grabOffset);
-    context.read<CropCubit>().adjust(
-      replaceCorner(startQuad, widget.corner, startTransform.toPage(moved)),
+
+    final next = replaceCorner(
+      startQuad,
+      widget.corner,
+      startTransform.toPage(moved),
     );
+    // A corner dragged across the others, or onto them, stops where the
+    // outline was last a page. Following the finger further would describe a
+    // bow-tie or a line, and the correction would make a page of it anyway.
+    if (!CropSelectionRules.isUsable(
+      next,
+      mirrored: startTransform.isMirrored,
+    )) {
+      return;
+    }
+    context.read<CropCubit>().adjust(next);
   }
 
   static String _labelFor(int corner) => switch (corner) {
@@ -1137,6 +1210,14 @@ class _EdgeHandleState extends State<_EdgeHandle> {
     );
     next = replaceCorner(next, second, startTransform.toPage(moved(second)));
 
+    // As for a corner: an edge pushed through the one opposite would turn the
+    // outline inside out, which crops a mirror image nobody asked for.
+    if (!CropSelectionRules.isUsable(
+      next,
+      mirrored: startTransform.isMirrored,
+    )) {
+      return;
+    }
     context.read<CropCubit>().adjust(next);
   }
 

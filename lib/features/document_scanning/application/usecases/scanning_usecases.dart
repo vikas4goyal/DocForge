@@ -4,6 +4,7 @@ library;
 import 'package:doc_scanly/core/contracts/geometry/perspective_transform.dart';
 import 'package:doc_scanly/core/contracts/models/camera_resolution.dart';
 import 'package:doc_scanly/core/contracts/models/page.dart';
+import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/isolates/background_worker.dart';
 import 'package:doc_scanly/core/isolates/cancellation.dart';
@@ -65,9 +66,19 @@ class CapturePage {
   final ResolveCaptureResolution? resolveCaptureResolution;
 
   /// Resolves and prepares the camera for [desired].
+  ///
+  /// [isCancelled] is asked between the steps and handed on to the camera, so a
+  /// caller that has gone away — the capture screen closed while the camera
+  /// was still opening — gets a cancellation back and no camera left open.
   Future<Result<SupportedCameraResolution?>> initialise(
-    DesiredCameraResolution desired,
-  ) async {
+    DesiredCameraResolution desired, {
+    bool Function()? isCancelled,
+  }) async {
+    bool cancelled() => isCancelled?.call() ?? false;
+    const abandoned = Result<SupportedCameraResolution?>.failure(
+      Failure.cancelled(),
+    );
+
     // Permission first, before the resolution probe opens any controller: a
     // controller opened without access raises the system prompt itself and
     // reports "Don't Allow" as a camera fault, which would show "the camera is
@@ -77,19 +88,27 @@ class CapturePage {
       if (access case Failed(:final failure)) {
         return Result<SupportedCameraResolution?>.failure(failure);
       }
+      if (cancelled()) return abandoned;
     }
 
     final resolver = resolveCaptureResolution;
     if (resolver == null) {
-      final opened = await _scanner.initialise();
+      final opened = await _scanner.initialise(isCancelled: isCancelled);
       return opened.map((_) => null);
     }
     final resolved = await resolver(desired);
     if (resolved case Failed(:final failure)) {
       return Result<SupportedCameraResolution?>.failure(failure);
     }
+    // The first resolve measures the device, which takes seconds: long enough
+    // for the screen to have been closed before the camera is even asked for.
+    if (cancelled()) return abandoned;
+
     final resolution = resolved.valueOrNull;
-    final opened = await _scanner.initialise(resolution: resolution);
+    final opened = await _scanner.initialise(
+      resolution: resolution,
+      isCancelled: isCancelled,
+    );
     return opened.map((_) => resolution);
   }
 

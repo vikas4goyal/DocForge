@@ -105,7 +105,20 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
     return Scaffold(
       key: LibraryKeys.documentListScreen,
       appBar: AppBar(title: Text(widget.title), actions: widget.actions),
-      body: BlocBuilder<DocumentListCubit, DocumentListState>(
+      body: BlocConsumer<DocumentListCubit, DocumentListState>(
+        // The next page is otherwise asked for only when the list scrolls. A
+        // first page that does not fill a tall screen cannot scroll, so on a
+        // large tablet the rest would never be asked for and the footer
+        // spinner would turn for ever. Once a page has been laid out, the
+        // same nearness check runs again without waiting for a scroll.
+        listenWhen: (previous, current) =>
+            current.hasMore &&
+            !current.isLoadingMore &&
+            previous.documents.length != current.documents.length,
+        listener: (context, state) =>
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _onScroll();
+            }),
         builder: (context, state) => switch (state.status) {
           LoadStatus.initial || LoadStatus.loading => const AppLoadingIndicator(
             key: LibraryKeys.documentListLoading,

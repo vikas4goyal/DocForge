@@ -70,6 +70,13 @@ abstract interface class ScannerRepository {
   /// Fails with a permission failure when access is refused.
   Future<Result<void>> requestCameraAccess();
 
+  /// Whether camera access is granted right now, without asking for it.
+  ///
+  /// For looking again after the user has been to Settings. Asking would raise
+  /// the system prompt a second time for someone who has only just answered
+  /// it; this reads what they decided and nothing more.
+  Future<bool> hasCameraAccess();
+
   /// Prepares the camera for capture.
   ///
   /// Fails with a permission failure when access was refused and a camera
@@ -81,7 +88,17 @@ abstract interface class ScannerRepository {
   /// [resolution] re-opens it. Capture relies on this to re-apply the user's
   /// current preference before every shot without paying for a re-open when
   /// nothing changed.
-  Future<Result<void>> initialise({SupportedCameraResolution? resolution});
+  ///
+  /// [isCancelled] is asked at each point the caller could have gone away —
+  /// opening a camera takes long enough for the screen that wanted it to be
+  /// closed first. When it answers true the camera this call was opening is
+  /// released and a cancellation is returned, so a screen that has already left
+  /// cannot leave the device held behind it. Only the camera *this call* opened
+  /// is released: one opened since by someone else is not touched.
+  Future<Result<void>> initialise({
+    SupportedCameraResolution? resolution,
+    bool Function()? isCancelled,
+  });
 
   /// Captures one page, writing it to disk before returning.
   ///

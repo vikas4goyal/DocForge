@@ -5,6 +5,7 @@ import 'package:camera/camera.dart';
 import 'package:doc_scanly/core/contracts/models/camera_resolution.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
+import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/camera_capability_repository.dart';
 
 /// One actual dimension pair observed after requesting a plugin preset.
@@ -27,6 +28,24 @@ class CameraPresetMeasurement {
 
   /// Number of pixels in the reported dimensions.
   int get pixelCount => width * height;
+}
+
+/// Thrown by a probe when the user has not allowed the camera.
+///
+/// Typed, rather than left to surface as whatever the camera plugin throws
+/// when a controller is opened without access: that arrives as an opaque
+/// "access denied" with no way to tell a first refusal, which can simply be
+/// asked again, from one that can only be undone in Settings.
+class CameraAccessRefusedException implements Exception {
+  /// Creates the exception.
+  const CameraAccessRefusedException({required this.permanentlyDenied});
+
+  /// Whether the system will no longer show its prompt for this app.
+  final bool permanentlyDenied;
+
+  @override
+  String toString() =>
+      'CameraAccessRefusedException(permanentlyDenied: $permanentlyDenied)';
 }
 
 /// Probes preset requests against the currently active camera.
@@ -112,6 +131,16 @@ class CameraPluginCapabilityRepository implements CameraCapabilityRepository {
       final resolutions = byTier.values.toList()
         ..sort((left, right) => left.tier.compareTo(right.tier));
       return Result<List<SupportedCameraResolution>>.success(resolutions);
+    } on CameraAccessRefusedException catch (refusal) {
+      // Asked and refused before any controller was opened. Carrying whether
+      // it can be asked again is what lets the screen offer a retry for a
+      // first refusal and Settings for a final one.
+      return Result<List<SupportedCameraResolution>>.failure(
+        Failure.permission(
+          kind: PermissionKind.camera,
+          permanentlyDenied: refusal.permanentlyDenied,
+        ),
+      );
     } on CameraException catch (error) {
       // A refused permission reaches the probe as a camera exception too. It
       // must surface as a permission failure so the UI offers Settings rather
@@ -150,10 +179,32 @@ class CameraPluginCapabilityRepository implements CameraCapabilityRepository {
 /// Live Flutter-camera probe used by the composition root.
 class FlutterCameraPresetProbe implements CameraPresetProbe {
   /// Creates a probe that prefers the rear camera for document scanning.
-  const FlutterCameraPresetProbe();
+  ///
+  /// [permissions] defaults to the platform's own service, so the probe asks
+  /// for access wherever it is built without each caller having to remember to
+  /// hand it one.
+  const FlutterCameraPresetProbe({
+    this.permissions = const PluginPermissionService(),
+  });
+
+  /// Asked for camera access before any controller is opened.
+  final PermissionService permissions;
 
   @override
   Future<List<CameraPresetMeasurement>> probeActiveCamera() async {
+    // Permission first. Settings can reach this probe before the capture
+    // screen has ever asked, and a controller opened without access raises the
+    // system prompt itself and reports "Don't Allow" as a camera fault — after
+    // which the resolution screen showed an error with nothing to press.
+    final access = await permissions.request(PermissionKind.camera);
+    if (access != PermissionState.granted) {
+      throw CameraAccessRefusedException(
+        // Restricted (Screen Time, device policy) cannot be asked again any
+        // more than a permanent refusal can.
+        permanentlyDenied: access != PermissionState.denied,
+      );
+    }
+
     final cameras = await availableCameras();
     if (cameras.isEmpty) return const [];
     final camera = cameras.firstWhere(

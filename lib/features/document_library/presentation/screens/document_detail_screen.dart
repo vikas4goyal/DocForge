@@ -263,7 +263,9 @@ class _Body extends StatelessWidget {
     if (document == null) return const SizedBox.shrink();
 
     final tokens = context.tokens;
-    final gutter = tokens.spacing.gutterFor(MediaQuery.sizeOf(context).width);
+    final gutter = tokens.spacing.readableGutterFor(
+      MediaQuery.sizeOf(context).width,
+    );
 
     return ListView(
       padding: EdgeInsets.symmetric(
@@ -566,6 +568,8 @@ class _DuplicateDialogState extends State<_DuplicateDialog> {
         final request = state.duplicateRequest!;
         final submitting = state.duplicateStatus == DuplicateStatus.submitting;
         final currentToken = request.destinationFolderId?.value ?? '_root';
+        final sourceFolderId = widget.source.folderId;
+        final sourceFolders = widget.source.libraryPath.folders;
         return AlertDialog(
           key: LibraryKeys.documentDuplicateDialog,
           title: const Text('Duplicate document'),
@@ -594,19 +598,23 @@ class _DuplicateDialogState extends State<_DuplicateDialog> {
                       value: '_root',
                       child: const Text('Root'),
                     ),
-                    if (request.destinationFolderId != null &&
+                    // The folder the original is in is left out of the move
+                    // options, so it is listed here for as long as the dialog
+                    // is open. Listing it only while it was selected made it
+                    // impossible to pick again after trying another folder.
+                    if (sourceFolderId != null &&
                         !state.folderOptions.any(
-                          (folder) => folder.id == request.destinationFolderId,
+                          (folder) => folder.id == sourceFolderId,
                         ))
                       DropdownMenuItem(
                         key: LibraryKeys.documentDuplicateFolderOption(
-                          request.destinationFolderId!.value,
+                          sourceFolderId.value,
                         ),
-                        value: request.destinationFolderId!.value,
+                        value: sourceFolderId.value,
                         child: Text(
-                          request.destinationFolders.isEmpty
+                          sourceFolders.isEmpty
                               ? 'Current folder'
-                              : request.destinationFolders.join('/'),
+                              : sourceFolders.join('/'),
                         ),
                       ),
                     for (final folder in state.folderOptions)
@@ -628,6 +636,15 @@ class _DuplicateDialogState extends State<_DuplicateDialog> {
                           final folder = state.folderOptions
                               .where((item) => item.id.value == value)
                               .firstOrNull;
+                          if (folder == null &&
+                              sourceFolderId != null &&
+                              value == sourceFolderId.value) {
+                            cubit.updateDuplicateDestinationPath(
+                              folders: sourceFolders,
+                              folderId: sourceFolderId,
+                            );
+                            return;
+                          }
                           cubit.updateDuplicateDestination(folder);
                         },
                 ),

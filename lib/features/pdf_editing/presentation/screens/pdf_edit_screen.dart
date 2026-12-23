@@ -438,7 +438,7 @@ class _ManagePagesScreenState extends State<_ManagePagesScreen> {
   EdgeInsets _listPadding(BuildContext context) {
     final spacing = context.tokens.spacing;
     return EdgeInsets.symmetric(
-      horizontal: spacing.gutterFor(MediaQuery.sizeOf(context).width),
+      horizontal: spacing.readableGutterFor(MediaQuery.sizeOf(context).width),
       vertical: spacing.s,
     );
   }
@@ -743,7 +743,7 @@ class _FocusedCompress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final spacing = context.tokens.spacing;
-    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
+    final gutter = spacing.readableGutterFor(MediaQuery.sizeOf(context).width);
     return ListView(
       padding: EdgeInsets.fromLTRB(gutter, spacing.xl, gutter, spacing.xl),
       children: [
@@ -847,7 +847,7 @@ class _FocusedSplitState extends State<_FocusedSplit> {
     final validBoundary = PdfEditRules.canSplit(boundary, pageCount: pageCount);
     final tokens = context.tokens;
     final spacing = tokens.spacing;
-    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
+    final gutter = spacing.readableGutterFor(MediaQuery.sizeOf(context).width);
 
     return Scaffold(
       key: PdfEditKeys.pageNamingScreen,
@@ -977,7 +977,7 @@ class _WatermarkToolState extends State<_WatermarkTool> {
   @override
   Widget build(BuildContext context) {
     final spacing = context.tokens.spacing;
-    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
+    final gutter = spacing.readableGutterFor(MediaQuery.sizeOf(context).width);
     // Scrollable because the keyboard leaves less room than the form needs.
     return SingleChildScrollView(
       padding: EdgeInsets.symmetric(horizontal: gutter, vertical: spacing.l),
@@ -1081,7 +1081,7 @@ class _PasswordToolState extends State<_PasswordTool> {
     final isProtected = widget.state.document?.isProtected ?? false;
 
     final spacing = context.tokens.spacing;
-    final gutter = spacing.gutterFor(MediaQuery.sizeOf(context).width);
+    final gutter = spacing.readableGutterFor(MediaQuery.sizeOf(context).width);
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: gutter, vertical: spacing.l),

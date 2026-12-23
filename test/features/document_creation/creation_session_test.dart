@@ -189,6 +189,10 @@ void main() {
       expect(CreationRules.validateName('   '), ValidationIssue.emptyName);
     });
 
+    test('rejects a name that would be hidden', () {
+      expect(CreationRules.validateName('.notes'), ValidationIssue.illegalName);
+    });
+
     test('rejects a name that is illegal on disk', () {
       // The name becomes a file in a folder the user can also reach from their
       // file browser, so "not empty" is no longer enough.

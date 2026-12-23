@@ -72,6 +72,10 @@ class PageTableCubit extends Cubit<PageTableState> {
   }
 
   /// Puts the most recently deleted page back where it was.
+  ///
+  /// "Where it was" is its old position in the table as it stands now. If
+  /// rows have been moved or removed since, that is still the closest thing to
+  /// where the user last saw it, and the position is kept inside the table.
   void undoDelete() {
     final deleted = state.lastDeleted;
     if (deleted == null) return;
@@ -83,6 +87,8 @@ class PageTableCubit extends Cubit<PageTableState> {
           deleted.page,
           deleted.index,
         ),
+        // Spent. Left in place, a second Undo would insert the page again.
+        clearLastDeleted: true,
       ),
     );
   }

@@ -99,11 +99,16 @@ class IosICloudChannel implements ICloudPlatformApi {
 
   @override
   Future<Map<String, Object?>?> readMarker() async {
+    // No fallback for a read that timed out: null means "this container has no
+    // library marker", and a marker that merely could not be read in time is
+    // a different thing. Taking one for the other let a cancelled move treat
+    // an established library as its own to tidy up, and let startup write a
+    // fresh marker over the one it had failed to read. The timeout is thrown
+    // instead, which callers already treat as "could not check".
     final value = await _invoke<Map<String, Object?>?>(
       'read_marker',
       () => methods.invokeMapMethod<String, Object?>('readMarker'),
       timeout: invocationTimeout,
-      timeoutFallback: () => null,
     );
     return value == null ? null : Map<String, Object?>.from(value);
   }

@@ -17,6 +17,7 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/capture_staging.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_creation/application/usecases/add_page.dart';
+import 'package:doc_scanly/features/document_creation/application/usecases/render_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -206,6 +207,23 @@ void main() {
       expect(added.valueOrNull, hasLength(1));
     });
 
+    test('a selection none of which could be staged is a failure', () async {
+      final add = AddPagesFromGallery(
+        () async => Result<List<String>>.success([
+          '${root.path}/absent-1.jpg',
+          '${root.path}/absent-2.jpg',
+        ]),
+        stage,
+      );
+
+      final added = await add(sessionId: sessionId);
+
+      // An empty success here would look exactly like choosing nothing, and
+      // the user who chose two images would be told nothing about why neither
+      // became a page.
+      expect(added.failureOrNull, isA<NotFoundFailure>());
+    });
+
     test('a failed picker is reported', () async {
       final add = AddPagesFromGallery(
         () async => const Result<List<String>>.failure(
@@ -234,5 +252,52 @@ void main() {
         reason: 'A discarded session must leave no originals behind.',
       );
     });
+
+    test('removes the pages rendered from those originals', () async {
+      // Where `RenderPage` writes when it shares the staging area's cache
+      // directory, which is how the application builds the two.
+      final renders = Directory(
+        '${root.path}/${RenderPage.defaultDirectoryName}',
+      )..createSync(recursive: true);
+      File('${renders.path}/full-page.jpg').writeAsBytesSync(const [1, 2, 3]);
+
+      final result = await DiscardCreationSession(staging)(sessionId);
+
+      // A rendered page is a readable, full-resolution copy of the user's
+      // document. Left behind, it outlives the PDF's own deletion or password.
+      expect(result.isSuccess, isTrue);
+      expect(renders.existsSync(), isFalse);
+    });
+
+    test('uses the supplied render discard when one is given', () async {
+      var discarded = 0;
+
+      await DiscardCreationSession(
+        staging,
+        discardRenders: () async {
+          discarded++;
+          return const Result<void>.success(null);
+        },
+      )(sessionId);
+
+      expect(discarded, 1);
+    });
+
+    test(
+      'a failed render discard is reported, with the originals gone',
+      () async {
+        await stage(await sourceImage('picked.jpg'), sessionId: sessionId);
+
+        final result = await DiscardCreationSession(
+          staging,
+          discardRenders: () async =>
+              const Result<void>.failure(Failure.storage()),
+        )(sessionId);
+
+        expect(result.failureOrNull, isA<StorageFailure>());
+        final directory = Directory('${staging.root.path}/$sessionId');
+        expect(directory.existsSync(), isFalse);
+      },
+    );
   });
 }

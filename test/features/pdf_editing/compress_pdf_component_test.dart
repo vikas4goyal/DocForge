@@ -1,5 +1,6 @@
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/contracts.dart';
@@ -217,6 +218,139 @@ void main() {
     expect(harness.cubit.state.commit, isA<AsyncJobFailed>());
   });
 
+  testWidgets('a failed Save says so, and Try again saves', (tester) async {
+    // The regression: the progress dialog closed and the screen looked
+    // exactly as it had before Save was pressed.
+    harness.candidates.promoteFailure = const Failure.storageFull();
+    await pumpScreen(tester);
+
+    await tester.tap(find.byKey(PdfEditKeys.compressSave));
+    await tester.pumpAndSettle();
+    await tapWithFileWork(
+      tester,
+      find.byKey(PdfEditKeys.compressDestinationCopy),
+    );
+
+    expect(find.byKey(PdfEditKeys.compressProgressDialog), findsNothing);
+    expect(find.byKey(PdfEditKeys.errorView), findsOneWidget);
+    expect(find.text('The compressed PDF could not be saved'), findsOneWidget);
+    expect(completions, isEmpty);
+
+    harness.candidates.promoteFailure = null;
+    await tester.ensureVisible(find.byKey(PdfEditKeys.errorRetryButton));
+    await tester.pump();
+    await tapWithFileWork(tester, find.byKey(PdfEditKeys.errorRetryButton));
+
+    // Straight to the destination already chosen, without asking again.
+    expect(find.byKey(PdfEditKeys.compressDestinationDialog), findsNothing);
+    expect(completions.single.destination, CompressionDestination.copy);
+    expect(find.byKey(PdfEditKeys.errorView), findsNothing);
+  });
+
+  testWidgets('a failed Preview says so, and Try again previews', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    // The calculated candidate is gone and cannot be rebuilt, so the preview
+    // has nothing to show.
+    File(harness.candidates.owned!.handle).deleteSync();
+    harness.candidates.buildFailure = const Failure.pdf();
+
+    await tester.tap(find.byKey(PdfEditKeys.compressPreview));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(PdfEditKeys.compressProgressDialog), findsNothing);
+    expect(find.byKey(PdfEditKeys.errorView), findsOneWidget);
+    expect(find.text('The preview could not be prepared'), findsOneWidget);
+    expect(previews, isEmpty);
+
+    harness.candidates.buildFailure = null;
+    await tester.ensureVisible(find.byKey(PdfEditKeys.errorRetryButton));
+    await tester.pump();
+    await tester.tap(find.byKey(PdfEditKeys.errorRetryButton));
+    await tester.pumpAndSettle();
+
+    expect(previews, hasLength(1));
+    expect(find.byKey(PdfEditKeys.errorView), findsNothing);
+  });
+
+  testWidgets('a job that throws still closes its progress dialog', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    File(harness.candidates.owned!.handle).deleteSync();
+    harness.candidates.buildError = StateError('defect');
+
+    await tester.tap(find.byKey(PdfEditKeys.compressPreview));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(PdfEditKeys.compressProgressDialog), findsNothing);
+    expect(find.byKey(PdfEditKeys.errorView), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('system back during a Save stops it and keeps the dialog', (
+    tester,
+  ) async {
+    // The regression: back dismissed the dialog and the commit ran on unseen.
+    // When it finished, the screen underneath was popped in the dialog's place.
+    final gate = Completer<void>();
+    harness.candidates.promoteGate = gate;
+    await pumpScreen(tester);
+
+    await tester.tap(find.byKey(PdfEditKeys.compressSave));
+    await tester.pumpAndSettle();
+    await tapWithFileWork(
+      tester,
+      find.byKey(PdfEditKeys.compressDestinationCopy),
+    );
+    expect(find.byKey(PdfEditKeys.compressProgressDialog), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // Still up: the job has been asked to stop but has not stopped yet.
+    expect(find.byKey(PdfEditKeys.compressProgressDialog), findsOneWidget);
+
+    await tester.runAsync(() async {
+      gate.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(PdfEditKeys.compressProgressDialog), findsNothing);
+    expect(find.byKey(PdfEditKeys.compressScreen), findsOneWidget);
+    expect(harness.cubit.state.commit, isA<AsyncJobCancelled>());
+    expect(completions, isEmpty);
+  });
+
+  testWidgets('the no-benefit review states the size of the result', (
+    tester,
+  ) async {
+    // Without a calculation first, so nothing but the refused candidate can
+    // supply the size. It used to quote the original's size as the result.
+    harness.candidates.resultBytes = 120;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CompressPdfScreen(
+          cubit: harness.cubit,
+          onOpenPreview: previews.add,
+          onCompleted: completions.add,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(PdfEditKeys.compressSave));
+    await tester.pumpAndSettle();
+    await tapWithFileWork(
+      tester,
+      find.byKey(PdfEditKeys.compressDestinationCopy),
+    );
+
+    expect(find.byKey(PdfEditKeys.compressNoBenefitDialog), findsOneWidget);
+    expect(find.text('The result is 120 B. Save it anyway?'), findsOneWidget);
+  });
+
   testWidgets('wide layout and maximum text scale remain scrollable', (
     tester,
   ) async {
@@ -417,12 +551,20 @@ class _Candidates implements CompressionCandidateRepository {
   bool cancelDuringPromotion = false;
   PdfCandidate? owned;
 
+  /// Thrown by every build, standing in for a defect below the use cases.
+  Error? buildError;
+
+  /// Holds a promotion until completed, the way a real commit takes time.
+  Completer<void>? promoteGate;
+
   @override
   Future<Result<PdfCandidate>> buildCandidate(
     CompressionCandidateRequest request, {
     required CancellationToken token,
     required CompressionCandidateProgress onProgress,
   }) async {
+    final error = buildError;
+    if (error != null) throw error;
     final failure = buildFailure;
     if (failure != null) return Result<PdfCandidate>.failure(failure);
     builds++;
@@ -453,6 +595,13 @@ class _Candidates implements CompressionCandidateRepository {
   }) async {
     final failure = promoteFailure;
     if (failure != null) return Result<EditedPdf>.failure(failure);
+    final gate = promoteGate;
+    if (gate != null) {
+      await gate.future;
+      if (token.isCancelled) {
+        return const Result<EditedPdf>.failure(Failure.cancelled());
+      }
+    }
     File(candidate.handle).copySync(destinationPath);
     File(candidate.handle).deleteSync();
     owned = null;

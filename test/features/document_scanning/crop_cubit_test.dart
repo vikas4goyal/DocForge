@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
@@ -221,7 +222,168 @@ void main() {
     );
   });
 
+  group('a selection that is not a page', () {
+    PageQuad bowTie() => const PageQuad(
+      topLeft: NormalisedPoint(x: 0.1, y: 0.1),
+      topRight: NormalisedPoint(x: 0.9, y: 0.1),
+      bottomRight: NormalisedPoint(x: 0.1, y: 0.9),
+      bottomLeft: NormalisedPoint(x: 0.9, y: 0.9),
+    );
+
+    test('is not applied when its corners have crossed', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      cubit.adjust(bowTie());
+
+      final applied = await cubit.apply();
+
+      // The correction would have rendered a folded smear and called it the
+      // page. Nothing is rendered and nothing is appended.
+      expect(applied, isFalse);
+      expect(cubit.state.page.hasGeometry, isFalse);
+      expect(renders, isEmpty);
+      expect(cubit.state.canApply, isFalse);
+    });
+
+    test('is not applied when it has been squeezed to a line', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      cubit.adjust(box(0.5, 0.1, 0.5, 0.9));
+
+      expect(await cubit.apply(), isFalse);
+      expect(cubit.state.page.hasGeometry, isFalse);
+      expect(renders, isEmpty);
+    });
+
+    test('a mirrored selection is still applied', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      // What a horizontal flip leaves pending: the same outline with its left
+      // and right corners exchanged.
+      cubit.adjust(
+        const PageQuad(
+          topLeft: NormalisedPoint(x: 0.8, y: 0.2),
+          topRight: NormalisedPoint(x: 0.2, y: 0.2),
+          bottomRight: NormalisedPoint(x: 0.2, y: 0.8),
+          bottomLeft: NormalisedPoint(x: 0.8, y: 0.8),
+        ),
+      );
+
+      expect(await cubit.apply(), isTrue);
+      expect(cubit.state.page.geometry, hasLength(1));
+    });
+  });
+
+  group('a selection turned away and back', () {
+    test('is the whole page again, not a change waiting to be applied', () {
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      // What holding the selection still through a turn and its reverse leaves
+      // behind: the whole page, give or take the arithmetic.
+      cubit.adjust(
+        const PageQuad(
+          topLeft: NormalisedPoint(x: 2e-13, y: -1e-13),
+          topRight: NormalisedPoint(x: 1 - 4e-13, y: 3e-14),
+          bottomRight: NormalisedPoint(x: 1 + 2e-13, y: 1 - 1e-13),
+          bottomLeft: NormalisedPoint(x: -3e-14, y: 1 + 5e-14),
+        ),
+      );
+
+      expect(cubit.state.quad, PageQuad.full);
+      // Otherwise Apply lights up and Next asks about a change nobody made.
+      expect(cubit.state.hasUnappliedChanges, isFalse);
+      expect(cubit.state.canApply, isFalse);
+    });
+
+    test('a real adjustment is kept exactly as placed', () {
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      cubit.adjust(box(0.001, 0.2, 0.8, 0.8));
+
+      expect(cubit.state.quad, box(0.001, 0.2, 0.8, 0.8));
+      expect(cubit.state.hasUnappliedChanges, isTrue);
+    });
+  });
+
+  group('a render that has been overtaken', () {
+    test('is not shown over the page that replaced it', () async {
+      // The opening render of a cropped page is slow; the user reverts the
+      // crop before it lands.
+      final held = Completer<void>();
+      final slow = RenderPage(
+        cacheDirectory: cache,
+        sizeOf: (path) async => const Result<({int width, int height})>.success(
+          (width: 1000, height: 800),
+        ),
+        render: (plan, {required destinationPath, transform, scope}) async {
+          await held.future;
+          File(destinationPath).writeAsStringSync('rendered');
+          return const Result<void>.success(null);
+        },
+      );
+      final cropped = draft().withCrop(CropOp(quad: box(0.2, 0.2, 0.8, 0.8)));
+      final cubit = CropCubit(cropped, slow);
+      addTearDown(cubit.close);
+
+      await cubit.revertToOriginal();
+      final afterRevert = cubit.state.renderPath;
+      expect(afterRevert, draft().originalImagePath);
+
+      held.complete();
+      await pumpEventQueue();
+
+      // The cropped render landing now would put the crop back on screen under
+      // a selection drawn for the whole page.
+      expect(cubit.state.renderPath, afterRevert);
+      expect(cubit.state.page.hasGeometry, isFalse);
+    });
+
+    test('nor over a crop applied while it was running', () async {
+      final held = Completer<void>();
+      var calls = 0;
+      final slowFirst = RenderPage(
+        cacheDirectory: cache,
+        sizeOf: (path) async => const Result<({int width, int height})>.success(
+          (width: 1000, height: 800),
+        ),
+        render: (plan, {required destinationPath, transform, scope}) async {
+          if (++calls == 1) await held.future;
+          File(destinationPath).writeAsStringSync('rendered');
+          return const Result<void>.success(null);
+        },
+      );
+      final cropped = draft().withCrop(CropOp(quad: box(0.1, 0.1, 0.9, 0.9)));
+      final cubit = CropCubit(cropped, slowFirst);
+      addTearDown(cubit.close);
+
+      cubit.adjust(box(0.2, 0.2, 0.8, 0.8));
+      expect(await cubit.apply(), isTrue);
+      final applied = cubit.state.renderPath;
+
+      held.complete();
+      await pumpEventQueue();
+
+      expect(cubit.state.renderPath, applied);
+      expect(cubit.state.page.geometry, hasLength(2));
+    });
+  });
+
   group('apply failure', () {
+    test('says it did not apply', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      renderFailure = const Failure.unexpected();
+      cubit.adjust(box(0.2, 0.2, 0.8, 0.8));
+
+      // What the screen reads before deciding whether to move on.
+      expect(await cubit.apply(), isFalse);
+
+      renderFailure = null;
+      expect(await cubit.apply(), isTrue);
+    });
+
     blocTest<CropCubit, CropState>(
       'reports the failure and keeps the page unchanged',
       build: build,

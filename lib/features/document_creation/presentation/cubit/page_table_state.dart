@@ -58,8 +58,11 @@ class PageTableState extends Equatable {
 
   /// The most recent deletion, while it can still be undone.
   ///
-  /// Cleared by the next edit: an undo offered after three further changes
-  /// would put a page back into a list it no longer belongs to.
+  /// Kept through whatever else happens to the table, and dropped only when
+  /// it is undone, replaced by a newer deletion, or the table is cleared. The
+  /// Undo control stays on screen for several seconds, and the user is free to
+  /// reorder or edit another page in that time; an Undo that had silently
+  /// stopped working by the time they pressed it would be worse than none.
   final DeletedDraft? lastDeleted;
 
   /// What went wrong, when something did.
@@ -89,17 +92,22 @@ class PageTableState extends Equatable {
 
   /// Returns a copy with the given fields replaced.
   ///
-  /// [failure] and [lastDeleted] are cleared unless supplied, so a resolved
-  /// error and a stale undo cannot outlive the conditions that produced them.
+  /// [failure] is cleared unless supplied, so a resolved error cannot outlive
+  /// the condition that produced it.
+  ///
+  /// [lastDeleted] is the opposite: it is kept unless [clearLastDeleted] says
+  /// otherwise. Every change to the table goes through here, and clearing it
+  /// by default is what used to make Undo do nothing after any other edit.
   PageTableState copyWith({
     PageTableStatus? status,
     List<PageDraft>? pages,
     DeletedDraft? lastDeleted,
+    bool clearLastDeleted = false,
     Failure? failure,
   }) => PageTableState._(
     status: status ?? this.status,
     pages: pages ?? this.pages,
-    lastDeleted: lastDeleted,
+    lastDeleted: clearLastDeleted ? null : lastDeleted ?? this.lastDeleted,
     failure: failure,
   );
 

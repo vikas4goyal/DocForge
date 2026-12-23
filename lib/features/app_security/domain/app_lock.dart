@@ -122,10 +122,10 @@ abstract final class AppLockRules {
     required bool isSessionAuthenticated,
   }) => isEnabled && !isSessionAuthenticated;
 
-  /// Whether the lock status is settled enough for the router to act on.
+  /// Whether the lock status is settled enough to act on.
   ///
-  /// The router must not treat [AppLockStatus.unknown] as unlocked; it holds at
-  /// the lock screen until the stored configuration has been read.
+  /// Nothing may treat [AppLockStatus.unknown] as unlocked; the application
+  /// stays behind the lock screen until the stored configuration has been read.
   static bool isResolved(AppLockStatus status) =>
       status != AppLockStatus.unknown;
 

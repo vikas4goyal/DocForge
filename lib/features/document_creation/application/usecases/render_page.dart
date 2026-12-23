@@ -49,8 +49,32 @@ class RenderPage implements PageRenderer {
     required this.render,
     required this.sizeOf,
     this.cancelRender,
-    this.directoryName = 'renders-v4-view-sized',
+    this.directoryName = defaultDirectoryName,
   });
+
+  /// The directory renders are cached in unless a caller names another.
+  ///
+  /// Named once so whatever clears the cache — the session's discard, the
+  /// startup sweep — removes the directory renders are actually written to.
+  static const defaultDirectoryName = 'renders-v4-view-sized';
+
+  /// Removes the render cache under [cacheDirectory], without a renderer.
+  ///
+  /// What [discardAll] does, for a caller that knows where the cache is but has
+  /// no reason to hold the renderer itself: the session's discard deletes the
+  /// renders alongside the originals they were derived from.
+  static Future<Result<void>> discardCache(
+    Directory cacheDirectory, {
+    String directoryName = defaultDirectoryName,
+  }) async {
+    try {
+      final root = Directory('${cacheDirectory.path}/$directoryName');
+      if (root.existsSync()) await root.delete(recursive: true);
+      return const Result<void>.success(null);
+    } on Object catch (error) {
+      return Result<void>.failure(Failure.storage(debugDetail: '$error'));
+    }
+  }
 
   /// Where renders are cached.
   ///
@@ -75,6 +99,18 @@ class RenderPage implements PageRenderer {
   /// An instance field rather than a static: two sessions in a test must not
   /// interfere, and nothing here is global mutable state.
   final Map<String, Future<Result<String>>> _inFlight = {};
+
+  /// Sizes already read, by original path.
+  ///
+  /// An original never changes once staged, and reading its size means opening
+  /// the photograph. Every new crop or enhancement setting is a new plan over
+  /// the same original, so without this each preview of a cropped page paid for
+  /// that read again. Kept with the file's length and modification time, so a
+  /// path that is ever reused for a different image is read afresh.
+  final Map<String, _MeasuredOriginal> _sizes = {};
+
+  /// How many originals' sizes are remembered at once.
+  static const _rememberedSizes = 128;
 
   /// The root cached renders sit under.
   Directory get root => Directory('${cacheDirectory.path}/$directoryName');
@@ -115,12 +151,49 @@ class RenderPage implements PageRenderer {
   ///
   /// Called when the session ends: the renders are derived from originals that
   /// are themselves about to be deleted.
-  Future<Result<void>> discardAll() async {
+  Future<Result<void>> discardAll() {
+    _sizes.clear();
+    return discardCache(cacheDirectory, directoryName: directoryName);
+  }
+
+  /// The original's dimensions, read once per file.
+  ///
+  /// The read itself is shared while it is in flight, so a page table and an
+  /// editor opening on the same page do not both open the photograph. A failed
+  /// read is forgotten rather than remembered: the next attempt may succeed.
+  Future<Result<({int width, int height})>> _sizeOfOriginal(String path) {
+    final stamp = _stampOf(path);
+    // A file that cannot be identified is read every time: with nothing to
+    // tell one version of it from the next, a remembered size could be wrong.
+    if (stamp == null) return sizeOf(path);
+
+    final known = _sizes[path];
+    if (known != null && known.stamp == stamp) return known.size;
+
+    // A session holds a few dozen pages at most. The bound only stops a
+    // renderer that lives as long as the application from remembering every
+    // original it was ever shown.
+    if (_sizes.length >= _rememberedSizes) _sizes.remove(_sizes.keys.first);
+
+    final measured = _MeasuredOriginal(stamp, sizeOf(path));
+    _sizes[path] = measured;
+    return measured.size.then((result) {
+      if (result.isFailure && identical(_sizes[path], measured)) {
+        _sizes.remove(path);
+      }
+      return result;
+    });
+  }
+
+  /// Identifies the file at [path] as it is now, or null when it cannot be
+  /// read — in which case nothing is remembered against it.
+  static ({int length, DateTime modified})? _stampOf(String path) {
     try {
-      if (root.existsSync()) await root.delete(recursive: true);
-      return const Result<void>.success(null);
-    } on Object catch (error) {
-      return Result<void>.failure(Failure.storage(debugDetail: '$error'));
+      final stat = File(path).statSync();
+      if (stat.type == FileSystemEntityType.notFound) return null;
+      return (length: stat.size, modified: stat.modified);
+    } on Object {
+      return null;
     }
   }
 
@@ -132,7 +205,7 @@ class RenderPage implements PageRenderer {
     ComposedGeometry? transform;
 
     if (plan.geometry.isNotEmpty) {
-      final size = await sizeOf(plan.originalImagePath);
+      final size = await _sizeOfOriginal(plan.originalImagePath);
       if (size case Failed(:final failure)) {
         return Result<String>.failure(failure);
       }
@@ -171,4 +244,15 @@ class RenderPage implements PageRenderer {
   }
 
   String _pathFor(PageRenderPlan plan) => '${root.path}/${plan.cacheKey}.jpg';
+}
+
+/// A size read for one original, and the file it was read from.
+class _MeasuredOriginal {
+  _MeasuredOriginal(this.stamp, this.size);
+
+  /// The file's length and modification time when the read began.
+  final ({int length, DateTime modified}) stamp;
+
+  /// The read, shared by everyone who asked while it was running.
+  final Future<Result<({int width, int height})>> size;
 }

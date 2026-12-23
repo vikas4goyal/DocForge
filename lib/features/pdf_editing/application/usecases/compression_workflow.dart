@@ -198,6 +198,13 @@ class SaveCompressedPdf {
   final Directory _workingDirectory;
   CompressionCommitResult? _completed;
 
+  /// The candidate this route is holding, when it holds one.
+  ///
+  /// A commit refused for lack of benefit leaves its candidate here, so the
+  /// review that follows can state the size the user would actually get
+  /// rather than fall back on the original's.
+  PdfCandidate? get retainedCandidate => _cache.candidate;
+
   /// Immediately builds or reuses a candidate, then commits it exactly once.
   ///
   /// A candidate that does not reduce bytes requires [allowNoBenefit]. The
@@ -356,6 +363,11 @@ class SaveCompressedPdf {
     CancellationToken token,
   ) async {
     final source = request.source;
+    // Materialised but never released here. On Android this is the very cache
+    // file the open Compress screen builds its candidates from, and it belongs
+    // to that route, which releases it when it closes. Releasing it from here
+    // left a cancelled or failed overwrite on a screen whose source was gone,
+    // so every later calculation, preview and save failed.
     final materialised = await _store.materialise(source.libraryPath);
     if (materialised case Failed(:final failure)) {
       return Result<CompressionCommitResult>.failure(failure);
@@ -385,19 +397,15 @@ class SaveCompressedPdf {
       if (readable case Failed(:final failure)) {
         return await _rollbackOverwrite(source, backupPath, failure);
       }
-      try {
-        final publishedCandidate = candidate.copyWith(
-          handle: readable.valueOrNull!,
-        );
-        final verified = await _repository.verifyCandidate(
-          publishedCandidate,
-          password: request.candidateRequest.password,
-        );
-        if (verified case Failed(:final failure)) {
-          return await _rollbackOverwrite(source, backupPath, failure);
-        }
-      } finally {
-        await _store.releaseMaterialised(source.libraryPath);
+      final publishedCandidate = candidate.copyWith(
+        handle: readable.valueOrNull!,
+      );
+      final verified = await _repository.verifyCandidate(
+        publishedCandidate,
+        password: request.candidateRequest.password,
+      );
+      if (verified case Failed(:final failure)) {
+        return await _rollbackOverwrite(source, backupPath, failure);
       }
 
       final updated = source.copyWith(
@@ -423,7 +431,6 @@ class SaveCompressedPdf {
         Failure.storage(debugDetail: '$error'),
       );
     } finally {
-      await _store.releaseMaterialised(source.libraryPath);
       await _deleteFile(backupPath);
     }
   }
@@ -456,13 +463,28 @@ class SaveCompressedPdf {
       for (final entry in listed.valueOrNull!)
         if (!entry.isFolder) entry.name,
     };
-    final desired = LibraryPath.pdfFileName('${source.title} (compressed)');
-    return Result<LibraryPath>.success(
-      LibraryPath.inFolder(
-        source.libraryPath.folders,
-        LibraryPath.deduplicate(desired, taken),
-      ),
-    );
+    // A title is free text and a file name is not: a document called
+    // "Notes: draft" is legal, a file of that name is refused. Sanitised and
+    // caught, because an exception here used to escape the whole commit and
+    // leave its progress dialog up with nothing able to close it.
+    try {
+      final desired = LibraryPath.pdfFileName(
+        LibraryPath.sanitiseName('${source.title} (compressed)'),
+      );
+      return Result<LibraryPath>.success(
+        LibraryPath.inFolder(
+          source.libraryPath.folders,
+          LibraryPath.deduplicate(desired, taken),
+        ),
+      );
+    } on InvalidLibraryPath catch (error) {
+      return Result<LibraryPath>.failure(
+        Failure.validation(
+          issue: ValidationIssue.illegalName,
+          debugDetail: '$error',
+        ),
+      );
+    }
   }
 
   Future<void> _discard(PdfCandidate candidate) async {

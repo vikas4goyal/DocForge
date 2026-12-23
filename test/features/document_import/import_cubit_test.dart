@@ -14,6 +14,7 @@ import 'package:doc_scanly/core/storage/public_storage/in_memory_public_file_sto
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_import/application/usecases/import_usecases.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
+import 'package:doc_scanly/features/document_import/domain/repositories/import_repository.dart';
 import 'package:doc_scanly/features/document_import/infrastructure/import_job.dart';
 import 'package:doc_scanly/features/document_import/infrastructure/repositories/fake_import_sources.dart';
 import 'package:doc_scanly/features/document_import/presentation/cubit/import_cubit.dart';
@@ -40,16 +41,29 @@ void main() {
     if (temporary.existsSync()) temporary.deleteSync(recursive: true);
   });
 
-  String writeSource(String name) {
-    final file = File('${temporary.path}/$name')..writeAsStringSync('content');
+  String writeSource(String name, {String contents = 'content'}) {
+    final file = File('${temporary.path}/$name')..writeAsStringSync(contents);
     return file.path;
   }
+
+  /// Whether the staged copy at [path] stands for a protected PDF.
+  ///
+  /// The inspector is shown the staged copy, never the original, so a test
+  /// that mixes protected and plain files marks them by what they contain.
+  bool isLocked(String path) => File(path).readAsStringSync() == 'locked';
+
+  /// Why the staged copy at [path] cannot be read, when it stands for a
+  /// damaged PDF.
+  Failure? damage(String path) => File(path).readAsStringSync() == 'damaged'
+      ? const Failure.corruptFile()
+      : null;
 
   ImportCubit build({
     FakeGalleryPicker? gallery,
     FakeFileBrowser? files,
     FakePdfInspector? inspector,
     List<String> folders = const [],
+    ReleaseImportSource? releaseSource,
   }) {
     Directory staging() =>
         Directory('${temporary.path}/staging')..createSync(recursive: true);
@@ -74,6 +88,7 @@ void main() {
         ),
       ),
       folders: folders,
+      releaseSource: releaseSource,
     );
   }
 
@@ -242,25 +257,343 @@ void main() {
       ),
       act: (cubit) async {
         await cubit.fromFiles();
-        cubit.cancelPassword();
+        await cubit.cancelPassword();
       },
       verify: (cubit) {
         expect(cubit.state.status, ImportStatus.idle);
         expect(cubit.state.imported, isEmpty);
       },
     );
+
+    test('a retry resumes at the file that asked', () async {
+      // The regression: the retry used to run the whole selection again, so
+      // the plain file was imported twice, the second time as "a (2)".
+      final inspector = FakePdfInspector(isProtectedFile: isLocked);
+      final cubit = build(
+        files: FakeFileBrowser(
+          paths: [
+            writeSource('a.pdf'),
+            writeSource('b.pdf', contents: 'locked'),
+            writeSource('c.pdf'),
+          ],
+        ),
+        inspector: inspector,
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromFiles();
+      expect(cubit.state.status, ImportStatus.awaitingPassword);
+      expect(cubit.state.protectedFilePath, endsWith('b.pdf'));
+      expect(cubit.state.imported.map((d) => d.title), ['a']);
+
+      await cubit.submitPassword('hunter2');
+
+      expect(cubit.state.status, ImportStatus.done);
+      expect(cubit.state.imported.map((d) => d.title), ['a', 'b', 'c']);
+      expect(cubit.state.imported.map((d) => d.relativePath), [
+        'a.pdf',
+        'b.pdf',
+        'c.pdf',
+      ]);
+    });
+
+    test('the password is offered only to the file that asked', () async {
+      // The regression: one password was handed to every PDF in the batch and
+      // every one of them was then recorded as protected.
+      final inspector = FakePdfInspector(isProtectedFile: isLocked);
+      final cubit = build(
+        files: FakeFileBrowser(
+          paths: [
+            writeSource('a.pdf'),
+            writeSource('b.pdf', contents: 'locked'),
+            writeSource('c.pdf'),
+          ],
+        ),
+        inspector: inspector,
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromFiles();
+      await cubit.submitPassword('hunter2');
+
+      // a, then b refused, then b again with the password, then c.
+      expect(inspector.offered, [null, null, 'hunter2', null]);
+      expect(
+        {for (final d in cubit.state.imported) d.title: d.isProtected},
+        {'a': false, 'b': true, 'c': false},
+      );
+    });
+
+    test('a wrong password keeps the prompt up and imports nothing', () async {
+      final cubit = build(
+        files: FakeFileBrowser(
+          paths: [
+            writeSource('a.pdf'),
+            writeSource('b.pdf', contents: 'locked'),
+          ],
+        ),
+        inspector: FakePdfInspector(
+          isProtectedFile: isLocked,
+          password: 'hunter2',
+        ),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromFiles();
+      await cubit.submitPassword('wrong');
+
+      expect(cubit.state.status, ImportStatus.awaitingPassword);
+      expect(cubit.state.passwordRejected, isTrue);
+      // Each wrong attempt used to add another copy of the file before it.
+      expect(cubit.state.imported.map((d) => d.title), ['a']);
+
+      await cubit.submitPassword('hunter2');
+
+      expect(cubit.state.status, ImportStatus.done);
+      expect(cubit.state.imported.map((d) => d.title), ['a', 'b']);
+    });
+
+    test('a second protected file is asked about, not accused', () async {
+      final cubit = build(
+        files: FakeFileBrowser(
+          paths: [
+            writeSource('a.pdf', contents: 'locked'),
+            writeSource('b.pdf', contents: 'locked'),
+          ],
+        ),
+        inspector: FakePdfInspector(isProtectedFile: isLocked),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromFiles();
+      await cubit.submitPassword('first');
+
+      // The password for a.pdf was right. b.pdf is simply the next file
+      // asking, so its prompt must not open by saying the entry was wrong.
+      expect(cubit.state.status, ImportStatus.awaitingPassword);
+      expect(cubit.state.protectedFilePath, endsWith('b.pdf'));
+      expect(cubit.state.passwordRejected, isFalse);
+    });
+
+    test('declining one file still imports the files after it', () async {
+      final cubit = build(
+        files: FakeFileBrowser(
+          paths: [
+            writeSource('a.pdf', contents: 'locked'),
+            writeSource('b.pdf'),
+          ],
+        ),
+        inspector: FakePdfInspector(isProtectedFile: isLocked),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromFiles();
+      await cubit.cancelPassword();
+
+      expect(cubit.state.status, ImportStatus.done);
+      expect(cubit.state.imported.map((d) => d.title), ['b']);
+    });
+  });
+
+  group('a batch with a file that cannot be imported', () {
+    test('imports the rest and says how many failed', () async {
+      // The regression: the import stopped at the first bad file, so every
+      // file after it was dropped and the failure was never mentioned.
+      final cubit = build(
+        files: FakeFileBrowser(
+          paths: [
+            writeSource('a.pdf'),
+            writeSource('b.pdf', contents: 'damaged'),
+            writeSource('c.pdf'),
+          ],
+        ),
+        inspector: FakePdfInspector(failureFor: damage),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromFiles();
+
+      expect(cubit.state.status, ImportStatus.done);
+      expect(cubit.state.imported.map((d) => d.title), ['a', 'c']);
+      expect(cubit.state.failedCount, 1);
+      expect(cubit.state.outcomeMessage, '2 imported, 1 failed.');
+    });
+
+    test('counts a file of an unsupported type as failed', () async {
+      final cubit = build(
+        files: FakeFileBrowser(
+          paths: [writeSource('a.pdf'), writeSource('notes.txt')],
+        ),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromFiles();
+
+      expect(cubit.state.status, ImportStatus.done);
+      expect(cubit.state.outcomeMessage, '1 imported, 1 failed.');
+    });
+
+    test('shows the reason when nothing at all was imported', () async {
+      final cubit = build(
+        files: FakeFileBrowser(
+          paths: [writeSource('a.pdf', contents: 'damaged')],
+        ),
+        inspector: FakePdfInspector(failureFor: damage),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromFiles();
+
+      // One file, one failure: the error view, with that file's own reason.
+      expect(cubit.state.status, ImportStatus.failure);
+      expect(cubit.state.failure, isA<CorruptFileFailure>());
+      expect(cubit.state.imported, isEmpty);
+    });
+
+    test('still reaches review, and keeps the count for it', () async {
+      final cubit = build(
+        files: FakeFileBrowser(
+          paths: [
+            writeSource('a.pdf', contents: 'damaged'),
+            writeSource('b.jpg'),
+          ],
+        ),
+        inspector: FakePdfInspector(failureFor: damage),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromFiles();
+
+      expect(cubit.state.status, ImportStatus.readyForReview);
+      expect(cubit.state.bundle?.pageCount, 1);
+      expect(cubit.state.hasOutcomeToReport, isTrue);
+      expect(cubit.state.outcomeMessage, '1 file could not be imported.');
+    });
   });
 
   group('share sheet', () {
     blocTest<ImportCubit, ImportState>(
       'imports content handed over by another application',
       build: build,
-      act: (cubit) => cubit.fromShareSheet([writeSource('shared.pdf')]),
+      act: (cubit) =>
+          cubit.fromShareSheet([SharedFile(writeSource('shared.pdf'))]),
       verify: (cubit) {
         expect(cubit.state.status, ImportStatus.done);
         expect(cubit.state.source, ImportSource.shareSheet);
       },
     );
+
+    test('imports a PDF whose name does not say it is one', () async {
+      // Shared as "Statement", with the sender saying it is a PDF. Judged by
+      // its name alone this was refused as an unsupported type.
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      await cubit.fromShareSheet([
+        SharedFile(writeSource('Statement'), mimeType: 'application/pdf'),
+      ]);
+
+      expect(cubit.state.status, ImportStatus.done);
+      expect(cubit.state.imported.single.title, 'Statement');
+    });
+
+    test(
+      'stages an image by its declared type when it has no extension',
+      () async {
+        final cubit = build();
+        addTearDown(cubit.close);
+
+        await cubit.fromShareSheet([
+          SharedFile(writeSource('IMG_0042'), mimeType: 'image/jpeg'),
+        ]);
+
+        expect(cubit.state.status, ImportStatus.readyForReview);
+        expect(cubit.state.bundle!.pages.single.imagePath, endsWith('.jpg'));
+      },
+    );
+  });
+
+  group('giving shared files back', () {
+    test('every file is given back once the import has finished', () async {
+      final released = <String>[];
+      final good = writeSource('a.pdf');
+      final bad = writeSource('b.pdf', contents: 'damaged');
+      final cubit = build(
+        inspector: FakePdfInspector(failureFor: damage),
+        releaseSource: (path) async => released.add(path),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromShareSheet([SharedFile(good), SharedFile(bad)]);
+
+      // Success or failure makes no difference: neither copy has any further
+      // use, and nothing else will ever delete it.
+      expect(released, unorderedEquals([good, bad]));
+    });
+
+    test(
+      'a file waiting for its password is kept until it is answered',
+      () async {
+        final released = <String>[];
+        final locked = writeSource('locked.pdf');
+        final cubit = build(
+          inspector: FakePdfInspector(requiresPassword: true),
+          releaseSource: (path) async => released.add(path),
+        );
+        addTearDown(cubit.close);
+
+        await cubit.fromShareSheet([SharedFile(locked)]);
+
+        // Given back now, the retry would have nothing left to open.
+        expect(cubit.state.status, ImportStatus.awaitingPassword);
+        expect(released, isEmpty);
+
+        await cubit.submitPassword('hunter2');
+
+        expect(cubit.state.status, ImportStatus.done);
+        expect(released, [locked]);
+      },
+    );
+
+    test('a declined file is given back', () async {
+      final released = <String>[];
+      final locked = writeSource('locked.pdf');
+      final cubit = build(
+        inspector: FakePdfInspector(requiresPassword: true),
+        releaseSource: (path) async => released.add(path),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromShareSheet([SharedFile(locked)]);
+      await cubit.cancelPassword();
+
+      expect(released, [locked]);
+    });
+
+    test('closing with the prompt still up gives the file back', () async {
+      final released = <String>[];
+      final locked = writeSource('locked.pdf');
+      final cubit = build(
+        inspector: FakePdfInspector(requiresPassword: true),
+        releaseSource: (path) async => released.add(path),
+      );
+
+      await cubit.fromShareSheet([SharedFile(locked)]);
+      await cubit.close();
+
+      expect(released, [locked]);
+    });
+
+    test('a release that fails does not fail the import', () async {
+      final cubit = build(
+        releaseSource: (path) async => throw const FileSystemException('busy'),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromShareSheet([SharedFile(writeSource('a.pdf'))]);
+
+      expect(cubit.state.status, ImportStatus.done);
+    });
   });
 
   group('dismissError', () {

@@ -70,13 +70,20 @@ enum ImportedFileKind {
 /// One file selected for import.
 class ImportCandidate {
   /// Creates a candidate at [path].
-  const ImportCandidate({required this.path, required this.kind});
+  const ImportCandidate({
+    required this.path,
+    required this.kind,
+    this.mimeType,
+  });
 
   /// Where the file is now, before anything has been copied.
   final String path;
 
   /// What it turned out to be.
   final ImportedFileKind kind;
+
+  /// What whoever supplied the file said it is, when they said.
+  final String? mimeType;
 
   /// Whether this candidate can be imported at all.
   bool get isSupported => kind != ImportedFileKind.unsupported;
@@ -106,6 +113,29 @@ abstract final class ImportRules {
   /// The directory name, inside app-private storage, holding imported pages.
   static const stagingDirectoryName = 'import_staging';
 
+  /// The directory name, inside the cache, holding files shared into the app.
+  ///
+  /// Written by the Android side of the sharing plugin, one sub-directory per
+  /// shared file, so this has to stay the same as `SharedInbox.DIRECTORY` in
+  /// `third_party/receive_sharing_intent`.
+  static const sharedInboxDirectoryName = 'shared_inbox';
+
+  /// The MIME types DocScanly can import, and the extension each stands for.
+  ///
+  /// Used only when a file's own name does not say what it is.
+  static const _extensionsByMimeType = <String, String>{
+    'application/pdf': pdfExtension,
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/png': 'png',
+    'image/heic': 'heic',
+    'image/heif': 'heif',
+    'image/webp': 'webp',
+    'image/bmp': 'bmp',
+    'image/x-ms-bmp': 'bmp',
+    'image/tiff': 'tif',
+  };
+
   /// Returns the lower-cased extension of [path], without its dot.
   ///
   /// Returns an empty string when there is none — a file with no extension is
@@ -117,15 +147,44 @@ abstract final class ImportRules {
     return name.substring(dot + 1).toLowerCase();
   }
 
-  /// Classifies the file at [path] by its extension.
+  /// Returns the extension [mimeType] stands for, or an empty string.
+  ///
+  /// Empty for a missing type, a wildcard such as `image/*`, and any type
+  /// DocScanly cannot import.
+  static String extensionForMimeType(String? mimeType) {
+    if (mimeType == null) return '';
+    // Parameters such as "; charset=binary" are not part of the type.
+    final type = mimeType.split(';').first.trim().toLowerCase();
+    return _extensionsByMimeType[type] ?? '';
+  }
+
+  /// Returns the extension the file at [path] should be handled under.
+  ///
+  /// Its own, when that is one DocScanly can import. Otherwise the one
+  /// [mimeType] stands for, and an empty string when neither says anything
+  /// useful.
+  static String importableExtensionOf(String path, {String? mimeType}) {
+    final extension = extensionOf(path);
+    if (extension == pdfExtension || imageExtensions.contains(extension)) {
+      return extension;
+    }
+    return extensionForMimeType(mimeType);
+  }
+
+  /// Classifies the file at [path] by its extension, then by [mimeType].
   ///
   /// Extension rather than content, deliberately: the pickers on both platforms
   /// already filter by type, the file may be a security-scoped URL that cannot
   /// be read until it has been copied, and a PDF that is not really a PDF is
   /// caught when it is opened — which is the check that actually matters and
   /// which happens anyway.
-  static ImportedFileKind kindFor(String path) {
-    final extension = extensionOf(path);
+  ///
+  /// [mimeType] is consulted only when the extension settles nothing. A file
+  /// shared from another application can arrive as "Statement" or
+  /// "download.bin" with the sender saying it is a PDF, and refusing it for
+  /// its name would be refusing a file we were told how to read.
+  static ImportedFileKind kindFor(String path, {String? mimeType}) {
+    final extension = importableExtensionOf(path, mimeType: mimeType);
     if (extension == pdfExtension) return ImportedFileKind.pdf;
     if (imageExtensions.contains(extension)) return ImportedFileKind.image;
     return ImportedFileKind.unsupported;
@@ -136,8 +195,19 @@ abstract final class ImportRules {
   /// Order is preserved because the gallery scenario requires the selected
   /// images to become pages "in selection order", and a set or a map would lose
   /// exactly that.
-  static List<ImportCandidate> classify(Iterable<String> paths) => [
-    for (final path in paths) ImportCandidate(path: path, kind: kindFor(path)),
+  ///
+  /// [mimeTypes] holds what is known about a path beyond its name, keyed by
+  /// path. Paths missing from it are classified by extension alone.
+  static List<ImportCandidate> classify(
+    Iterable<String> paths, {
+    Map<String, String> mimeTypes = const {},
+  }) => [
+    for (final path in paths)
+      ImportCandidate(
+        path: path,
+        kind: kindFor(path, mimeType: mimeTypes[path]),
+        mimeType: mimeTypes[path],
+      ),
   ];
 
   /// The message shown when a selected file is of a type DocScanly cannot read.
@@ -170,6 +240,21 @@ abstract final class ImportRules {
     1 => '1 document imported.',
     _ => '$count documents imported.',
   };
+
+  /// How the outcome of a batch is reported when it did not all succeed.
+  ///
+  /// [imported] documents were created and [failed] files could not be. A
+  /// batch that lost a file says so: reporting only the successes would leave
+  /// the user counting documents to find out one is missing.
+  static String outcomeMessage({required int imported, required int failed}) {
+    if (failed <= 0) return importedCountMessage(imported);
+    if (imported <= 0) {
+      return failed == 1
+          ? '1 file could not be imported.'
+          : '$failed files could not be imported.';
+    }
+    return '$imported imported, $failed failed.';
+  }
 
   /// The label shown while [completed] of [total] files are imported.
   static String progressLabel(int completed, int total) =>

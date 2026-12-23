@@ -4,9 +4,9 @@
 /// is off, the library is empty.
 ///
 /// What it proves: a brand-new install completes onboarding and lands on the
-/// dashboard. That sounds trivial and is not — cold start runs the guard's full
-/// redirect chain, home → unlock → onboarding → home, with both gates read
-/// before the first frame. A gate that resolved a moment late, or an onboarding
+/// dashboard. That sounds trivial and is not — cold start reads the lock and
+/// runs the guard's redirect chain, home → onboarding → home, with both gates
+/// read before the first frame. A gate that resolved a moment late, or an onboarding
 /// completion that did not update the in-memory gate, would bounce the user
 /// straight back into the introduction they just finished.
 library;
