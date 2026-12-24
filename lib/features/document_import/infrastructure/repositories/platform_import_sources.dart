@@ -89,7 +89,7 @@ class SystemFileBrowser implements FileBrowser {
 class SystemSharedContentSource implements SharedContentInbox {
   /// Creates the source and begins listening.
   ///
-  /// [host] is told when the share that started the app has been read.
+  /// [host] is told when the share that started the app is finished with.
   SystemSharedContentSource({this.host = const SharedContentHostChannel()}) {
     _subscription = ReceiveSharingIntent.instance.getMediaStream().listen(
       _receive,
@@ -117,6 +117,9 @@ class SystemSharedContentSource implements SharedContentInbox {
 
   /// What the sender said each handed-over file is, keyed by path.
   final _mimeTypes = <String, String>{};
+
+  /// Files of the share that started the app which have not been given back.
+  final _unfinishedLaunch = <String>{};
 
   /// Delivers [files] now, or keeps them until somebody asks.
   void _receive(List<SharedMediaFile> files) {
@@ -151,16 +154,22 @@ class SystemSharedContentSource implements SharedContentInbox {
     try {
       final files = await ReceiveSharingIntent.instance.getInitialMedia();
       launch = _remember(files);
+      _unfinishedLaunch.addAll(launch);
 
       // Told to the plugin that the launch payload has been consumed, so a
       // later resume does not import the same file a second time. Only after
       // the payload has been read: resetting is allowed to empty it.
       unawaited(ReceiveSharingIntent.instance.reset());
 
-      // And to the host, which otherwise cannot tell a share that was read
-      // from one still waiting behind the lock screen when Android rebuilds
-      // the activity. Only once read, so an unread share is kept.
-      unawaited(host.launchShareTaken());
+      // The host is told only once every file has been given back, in
+      // [release]. Until then the share exists nowhere but in memory: a
+      // protected PDF can still be waiting for its password when Android
+      // reclaims the process, and the host then has to offer it again.
+      //
+      // With nothing to give back there is nothing to wait for. Checked
+      // against the whole set, because Home asks again after every unlock,
+      // which can be while the launch share is still being imported.
+      if (_unfinishedLaunch.isEmpty) unawaited(host.launchShareTaken());
     } on Object catch (error) {
       failure = Failure.import(debugDetail: '$error');
     }
@@ -187,6 +196,9 @@ class SystemSharedContentSource implements SharedContentInbox {
   @override
   Future<void> release(String path) async {
     _mimeTypes.remove(path);
+    if (_unfinishedLaunch.remove(path) && _unfinishedLaunch.isEmpty) {
+      await host.launchShareTaken();
+    }
 
     // An inbox copy is `<cache>/shared_inbox/<random id>/<name>`, and the
     // directory holding it exists for that one file. Recognised by that shape

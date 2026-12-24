@@ -54,6 +54,13 @@ void main() {
     );
     host = _RecordingHost();
     source = SystemSharedContentSource(host: host);
+
+    // Registered here and not in a tearDown for the whole file: a test that
+    // never starts a source has none to dispose of.
+    addTearDown(() async {
+      await source.dispose();
+      await platform.close();
+    });
   }
 
   /// Delivers [files] as the platform would, and lets the event land.
@@ -64,11 +71,6 @@ void main() {
 
   Future<List<String>> pending() async =>
       (await source.pending() as Success<List<String>>).value;
-
-  tearDown(() async {
-    await source.dispose();
-    await platform.close();
-  });
 
   group('a share that arrives while nobody is listening', () {
     test('is kept, and handed over by the next pending()', () async {
@@ -161,16 +163,52 @@ void main() {
       expect(await pending(), isEmpty);
     });
 
-    test('is reported to the host as taken once it has been read', () async {
-      // Android gives a rebuilt activity its first intent again. The host
-      // drops a share from it only after hearing this, so one still waiting
-      // behind the lock screen is not thrown away unread.
+    test('is reported to the host once its file is given back', () async {
+      // Android gives a rebuilt activity its first intent again, and the host
+      // drops a share from it only after hearing this. Reported on reading,
+      // a PDF still waiting for its password when the process was reclaimed
+      // was neither imported nor offered again.
       start(launch: [_shared('/inbox/0/launch.pdf')]);
-      expect(host.taken, 0);
 
       await pending();
+      expect(host.taken, 0);
 
+      await source.release('/inbox/0/launch.pdf');
       expect(host.taken, 1);
+    });
+
+    test('is reported once, after the last of several files', () async {
+      start(launch: [_shared('/inbox/0/a.pdf'), _shared('/inbox/1/b.pdf')]);
+      await pending();
+
+      await source.release('/inbox/0/a.pdf');
+      expect(host.taken, 0);
+
+      await source.release('/inbox/1/b.pdf');
+      await source.release('/inbox/1/b.pdf');
+      expect(host.taken, 1);
+    });
+
+    test('is not reported by a later pending() while unfinished', () async {
+      // Home asks again after every unlock, and by then the payload has been
+      // read, so there is nothing new in it.
+      start(launch: [_shared('/inbox/0/launch.pdf')]);
+      await pending();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(await pending(), isEmpty);
+
+      expect(host.taken, 0);
+    });
+
+    test('is not reported when another share is given back', () async {
+      start(launch: [_shared('/inbox/0/launch.pdf')]);
+      await share([_shared('/inbox/1/later.pdf')]);
+      await pending();
+
+      await source.release('/inbox/1/later.pdf');
+
+      expect(host.taken, 0);
     });
 
     test('is reported as taken on a launch with nothing shared', () async {

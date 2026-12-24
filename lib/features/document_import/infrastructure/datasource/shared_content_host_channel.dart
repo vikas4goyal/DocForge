@@ -3,12 +3,12 @@ library;
 
 import 'package:flutter/services.dart';
 
-/// Tells the Android host that the share which started the app has been read.
+/// Tells the Android host that the share which started the app is finished with.
 ///
 /// Android gives a recreated activity the intent it was first started with.
-/// The host has to know whether that share was already handed to Dart: read
-/// again, it is imported twice; thrown away unread, it is lost. Only this side
-/// knows when it was read, so it says so.
+/// The host has to know whether that share was already dealt with: read again,
+/// it is imported twice; thrown away too early, it is lost. Only this side
+/// knows when its import has ended, so it says so.
 ///
 /// iOS hands a share over once and has nothing to be told.
 class SharedContentHostChannel {
@@ -26,7 +26,8 @@ class SharedContentHostChannel {
   /// The platform channel the report is sent on.
   final MethodChannel channel;
 
-  /// Reports that whatever the app was started with has been read.
+  /// Reports that whatever the app was started with has been dealt with:
+  /// imported, refused, or found to hold nothing.
   ///
   /// Never throws. With nothing listening — iOS, or a test — there is nobody
   /// who needed to know.

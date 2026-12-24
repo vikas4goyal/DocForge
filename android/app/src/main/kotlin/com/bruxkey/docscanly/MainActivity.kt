@@ -1,5 +1,6 @@
 package com.bruxkey.docscanly
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -7,6 +8,7 @@ import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.UUID
 
 /**
  * The application's only activity.
@@ -24,16 +26,26 @@ class MainActivity : FlutterFragmentActivity() {
     private var sharedContent: MethodChannel? = null
 
     /**
-     * Whether Dart has read what this activity was started with.
+     * Whether Dart has finished with what this activity was started with.
      *
      * Dart says so itself, and it is kept across a rebuild of the activity.
      * It cannot be worked out here: with the app lock on, a share that starts
-     * the app waits behind the lock screen until the user has unlocked.
+     * the app waits behind the lock screen until the user has unlocked, and a
+     * protected PDF then waits for its password.
      */
     private var launchShareTaken = false
 
     /**
-     * Forgets the launch intent once the share in it has been handed to Dart.
+     * Names this launch, across every rebuild of the activity.
+     *
+     * An import can finish while the app is in the background, after Android
+     * has already saved this activity's state. What that state says is then
+     * out of date, so the answer is also written to disk under this name.
+     */
+    private var launchId: String = UUID.randomUUID().toString()
+
+    /**
+     * Forgets the launch intent once Dart has finished with the share in it.
      *
      * Android hands a recreated activity the intent it was first started with.
      * When that was a share, the sharing plugin would read it again and import
@@ -42,20 +54,28 @@ class MainActivity : FlutterFragmentActivity() {
      * Recents. Both cases are told apart from a real share here, before the
      * plugins are attached, and given a plain launcher intent instead.
      *
-     * A share that Dart never read is kept. The process can be killed while it
-     * waits behind the lock screen, and the user who then unlocks still
-     * expects the file they shared.
+     * A share that Dart had not finished with is kept, also when the user
+     * comes back through Recents. The process can be killed while the share
+     * waits behind the lock screen or for a password, and the user still
+     * expects the file they shared. Coming from Recents only decides when
+     * there is no saved state to ask: the activity was closed, not killed.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         val current: Intent? = intent
         val launchedFromHistory = current != null &&
             (current.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
 
-        // State saved without the answer is read as "taken": importing a file
-        // twice is worse than asking for it to be shared again.
-        val takenBefore = savedInstanceState?.getBoolean(STATE_LAUNCH_SHARE_TAKEN, true) ?: false
+        val taken = if (savedInstanceState == null) {
+            launchedFromHistory
+        } else {
+            savedInstanceState.getString(STATE_LAUNCH_ID)?.let { launchId = it }
+            // State saved without the answer, by an older version, is read as
+            // "taken": that version may well have imported the file already.
+            savedInstanceState.getBoolean(STATE_LAUNCH_SHARE_TAKEN, true) ||
+                launchPreferences().getString(PREFERENCE_TAKEN_LAUNCH_ID, null) == launchId
+        }
 
-        if (takenBefore || launchedFromHistory) {
+        if (taken) {
             launchShareTaken = true
             intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
@@ -68,7 +88,24 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_LAUNCH_SHARE_TAKEN, launchShareTaken)
+        outState.putString(STATE_LAUNCH_ID, launchId)
     }
+
+    /**
+     * Records that Dart has finished with the launch share.
+     *
+     * Written before returning, with `commit`: in the background the process
+     * can be killed at any moment, and it happens once per launch. Only the
+     * latest launch is kept, because the task holds one of this activity.
+     */
+    private fun markLaunchShareTaken() {
+        if (launchShareTaken) return
+        launchShareTaken = true
+        launchPreferences().edit().putString(PREFERENCE_TAKEN_LAUNCH_ID, launchId).commit()
+    }
+
+    private fun launchPreferences() =
+        applicationContext.getSharedPreferences(LAUNCH_PREFERENCES, Context.MODE_PRIVATE)
 
     /**
      * Registers the MediaStore bridge alongside the generated plugins.
@@ -116,7 +153,7 @@ class MainActivity : FlutterFragmentActivity() {
         ).also { channel ->
             channel.setMethodCallHandler { call, result ->
                 if (call.method == "launchShareTaken") {
-                    launchShareTaken = true
+                    markLaunchShareTaken()
                     result.success(null)
                 } else {
                     result.notImplemented()
@@ -162,5 +199,8 @@ class MainActivity : FlutterFragmentActivity() {
         const val APP_LOCK_CHANNEL = "com.bruxkey.docscanly/app_lock"
         const val SHARED_CONTENT_CHANNEL = "com.bruxkey.docscanly/shared_content"
         const val STATE_LAUNCH_SHARE_TAKEN = "com.bruxkey.docscanly.launchShareTaken"
+        const val STATE_LAUNCH_ID = "com.bruxkey.docscanly.launchId"
+        const val LAUNCH_PREFERENCES = "com.bruxkey.docscanly.launch"
+        const val PREFERENCE_TAKEN_LAUNCH_ID = "takenLaunchId"
     }
 }
