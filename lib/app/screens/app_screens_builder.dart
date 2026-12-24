@@ -114,6 +114,7 @@ AppScreens buildAppScreens({
     appVersion: appVersion,
     lockConfiguration: lockConfiguration,
     authenticator: authenticator,
+    routeObserver: routeObserver,
     loadCameraResolutions: loadCameraResolutions,
     supportsCloudStorage: storageLocation != null,
     storageLocationSummary: storageLocationSummary,

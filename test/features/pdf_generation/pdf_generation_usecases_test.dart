@@ -187,6 +187,15 @@ void main() {
       expect(writer.saved, isEmpty);
     });
 
+    test('a second document of the same name is told apart', () async {
+      await save(bundle(), title: 'Invoice');
+      final result = await save(bundle(), title: 'Invoice');
+
+      final document = (result as Success<Document>).value;
+      expect(document.libraryPath.fileName, 'Invoice (2).pdf');
+      expect(document.title, 'Invoice (2)');
+    });
+
     test('a composition failure creates no record', () async {
       composer.failure = const Failure.pdf();
 

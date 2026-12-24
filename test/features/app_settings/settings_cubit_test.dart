@@ -373,6 +373,22 @@ void main() {
       },
     );
 
+    blocTest<SettingsCubit, SettingsState>(
+      'keeps the message of a setting that could not be saved',
+      build: () => build(store: _FailingStore()),
+      act: (cubit) async {
+        await cubit.load();
+        await cubit.setCameraResolution(
+          DesiredCameraResolution.tier(CameraResolutionTier.ultraHd4k),
+        );
+        await cubit.refreshStorage();
+      },
+      verify: (cubit) {
+        expect(cubit.state.storage, isNotNull);
+        expect(cubit.state.message, contains('previous value'));
+      },
+    );
+
     test('refresh after close is safely ignored', () async {
       final cubit = build();
       await cubit.close();

@@ -116,6 +116,10 @@ item becomes a file. For each item it:
   the launch intent is read. Android gives a rebuilt activity its first intent
   again, whole, so without this a share cut short by the process being killed
   would bring back the files that had already been imported.
+- A share that arrives while Dart is not listening yet is handed over through
+  `getInitialMedia`. Upstream dropped it. It happens whenever the process was
+  killed in the background and the user then shares a file: Android rebuilds the
+  activity from its first intent and delivers the new one right behind it.
 - Video thumbnails are no longer generated. DocScanly does not accept video,
   and the code ran `MediaMetadataRetriever` over a file chosen by the sender
   while the activity was starting.
@@ -125,6 +129,14 @@ item becomes a file. For each item it:
 - `onAttachedToActivity` no longer assumes the activity has an intent.
 - The now-unused imports were removed. `android.util.Log`, the main-thread
   `Handler` and the executor were added.
+
+### `KeptShares.kt` — new
+
+Android gives a rebuilt activity its first intent again, but not a share that
+arrived later. The copies of such a share are written down, under the name
+`MainActivity` gives the launch (`launchName`), and offered again when the
+activity is rebuilt. Only copies that still exist are offered: Dart deletes each
+one when it has finished with it, so nothing needs to be reported back.
 
 The JSON sent to Dart keeps upstream's keys: `path`, `type` and `mimeType`.
 `thumbnail` and `duration` are simply absent, which the Dart model already
@@ -139,7 +151,7 @@ removes an item's directory once its import has finished, whether it succeeded
 or not.
 
 `MainActivity` sets `finishedLaunchPositions` before every `super.onCreate`,
-from what Dart reported for the same launch.
+from what Dart reported for the same launch, and `launchName` with it.
 
 A process killed in the middle of an import leaves its directory behind, so
 the app also needs a clean-up at startup. That clean-up has to leave alone
@@ -150,6 +162,8 @@ are the ones about to be imported.
 ## Known limits
 
 - There is no size limit on a shared item.
+- A share that is still being copied when the process is killed is lost, unless
+  it is the one that started the app.
 - A share that arrives while the app is being closed can be copied and then
   never imported. The copy is removed by the startup clean-up a day later.
 

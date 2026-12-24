@@ -106,3 +106,62 @@ class _HomeRefreshListenerState extends State<HomeRefreshListener> {
   @override
   Widget build(BuildContext context) => widget.child;
 }
+
+/// Calls [onRefresh] when [child] comes into view, and again whenever
+/// [observer] reports a route going away while it is in view.
+///
+/// For the tab that is not selected at launch. The tab shell builds both and
+/// keeps them, so what this one read at launch is out of date by the time the
+/// user first looks at it. Nothing is read while it is hidden.
+///
+/// Does not fire for a screen that is in view from its first build: that
+/// screen has only just loaded itself.
+class RefreshWhenShown extends StatefulWidget {
+  /// Creates a wrapper around [child].
+  const RefreshWhenShown({
+    required this.observer,
+    required this.onRefresh,
+    required this.child,
+    super.key,
+  });
+
+  /// The observer the router publishes route changes through.
+  final HomeRefreshObserver observer;
+
+  /// Called when what [child] shows may be out of date.
+  final VoidCallback onRefresh;
+
+  /// The screen being kept current.
+  final Widget child;
+
+  @override
+  State<RefreshWhenShown> createState() => _RefreshWhenShownState();
+}
+
+class _RefreshWhenShownState extends State<RefreshWhenShown> {
+  /// Whether the screen was in view last time, or null before the first build.
+  bool? _shown;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = Visibility.of(context);
+    final cameIntoView = shown && _shown == false;
+    _shown = shown;
+    if (!cameIntoView) return;
+
+    // After the frame: refreshing changes state, and the tree is being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onRefresh();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => HomeRefreshListener(
+    observer: widget.observer,
+    onRefresh: () {
+      if (_shown ?? false) widget.onRefresh();
+    },
+    child: widget.child,
+  );
+}
