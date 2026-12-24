@@ -161,10 +161,10 @@ class SystemSharedContentSource implements SharedContentInbox {
       // the payload has been read: resetting is allowed to empty it.
       unawaited(ReceiveSharingIntent.instance.reset());
 
-      // The host is told only once every file has been given back, in
-      // [release]. Until then the share exists nowhere but in memory: a
-      // protected PDF can still be waiting for its password when Android
-      // reclaims the process, and the host then has to offer it again.
+      // The host is told as each file is given back, in [release]. Until then
+      // the file exists nowhere but in memory: a protected PDF can still be
+      // waiting for its password when Android reclaims the process, and the
+      // host then has to offer it again.
       //
       // With nothing to give back there is nothing to wait for. Checked
       // against the whole set, because Home asks again after every unlock,
@@ -196,8 +196,12 @@ class SystemSharedContentSource implements SharedContentInbox {
   @override
   Future<void> release(String path) async {
     _mimeTypes.remove(path);
-    if (_unfinishedLaunch.remove(path) && _unfinishedLaunch.isEmpty) {
-      await host.launchShareTaken();
+    if (_unfinishedLaunch.remove(path)) {
+      // One file at a time, so a share cut short by the process being killed
+      // is offered again without the files that were already imported.
+      await (_unfinishedLaunch.isEmpty
+          ? host.launchShareTaken()
+          : host.launchFileFinished(path));
     }
 
     // An inbox copy is `<cache>/shared_inbox/<random id>/<name>`, and the

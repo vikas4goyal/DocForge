@@ -110,6 +110,12 @@ item becomes a file. For each item it:
   that is no longer reported at all.
 - A share in which nothing could be copied sends no event. Upstream sent an
   item with no `path`, which `SharedMediaFile.fromMap` cannot decode.
+- Each item of the share that started the app remembers its place in the
+  intent. `launchPositionOf(path)` tells `MainActivity` which item a copy came
+  from, and items at the places in `finishedLaunchPositions` are left out when
+  the launch intent is read. Android gives a rebuilt activity its first intent
+  again, whole, so without this a share cut short by the process being killed
+  would bring back the files that had already been imported.
 - Video thumbnails are no longer generated. DocScanly does not accept video,
   and the code ran `MediaMetadataRetriever` over a file chosen by the sender
   while the activity was starting.
@@ -131,6 +137,9 @@ Each copy lives in `cacheDir/shared_inbox/<uuid>/` until something deletes it.
 `lib/features/document_import/infrastructure/repositories/platform_import_sources.dart`)
 removes an item's directory once its import has finished, whether it succeeded
 or not.
+
+`MainActivity` sets `finishedLaunchPositions` before every `super.onCreate`,
+from what Dart reported for the same launch.
 
 A process killed in the middle of an import leaves its directory behind, so
 the app also needs a clean-up at startup. That clean-up has to leave alone

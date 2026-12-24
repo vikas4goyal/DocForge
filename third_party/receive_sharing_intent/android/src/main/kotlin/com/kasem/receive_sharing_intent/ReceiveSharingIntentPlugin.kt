@@ -57,6 +57,15 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
 
     private val mainThread = Handler(Looper.getMainLooper())
 
+    /** Where in the launch share each copy came from, keyed by its path. */
+    private val launchPositions = mutableMapOf<String, Int>()
+
+    /**
+     * Where in the share that started the application the copy at [path] came
+     * from, or null when it is not a copy from that share.
+     */
+    fun launchPositionOf(path: String): Int? = launchPositions[path]
+
     private var eventSinkMedia: EventChannel.EventSink? = null
 
     private var binding: ActivityPluginBinding? = null
@@ -128,7 +137,8 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
                 && action != Intent.ACTION_SEND_MULTIPLE) return
 
         val shared = try {
-            sharedItems(intent)
+            val items = sharedItems(intent)
+            if (initial) items.filter { it.position !in finishedLaunchPositions } else items
         } catch (error: RuntimeException) {
             // The intent comes from another application and this runs while
             // the activity is starting. Extras that cannot be unpacked, or a
@@ -161,14 +171,23 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
                 // Caught all the same, so a waiting getInitialMedia is always
                 // answered.
                 Log.w(TAG, "Could not copy a shared item", error)
-                JSONArray()
+                emptyList()
             }
             mainThread.post { deliver(copied, initial, reportAsEvent) }
         }
     }
 
-    /** One shared item: where it is, and what the intent said it is. */
-    private class SharedItem(val uri: Uri, val declaredType: String?)
+    /**
+     * One shared item: where it is, what the intent said it is, and its place
+     * in the intent.
+     *
+     * The place is what tells one item from another when the same intent is
+     * read again. The path of the copy cannot: it is new every time.
+     */
+    private class SharedItem(val uri: Uri, val declaredType: String?, val position: Int)
+
+    /** The copy made of the item at [position]. */
+    private class CopiedItem(val position: Int, val copy: SharedInbox.Copy)
 
     /**
      * Lists what [intent] carries, without reading any of it.
@@ -183,10 +202,10 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
         val type = intent.type
 
         when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data?.let { items.add(SharedItem(it, type)) }
+            Intent.ACTION_VIEW -> intent.data?.let { items.add(SharedItem(it, type, 0)) }
 
             Intent.ACTION_SEND ->
-                intent.parcelable<Uri>(Intent.EXTRA_STREAM)?.let { items.add(SharedItem(it, type)) }
+                intent.parcelable<Uri>(Intent.EXTRA_STREAM)?.let { items.add(SharedItem(it, type, 0)) }
 
             Intent.ACTION_SEND_MULTIPLE -> {
                 // Read as a list of anything: before Android 13 the platform
@@ -198,8 +217,8 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
                 // particular order, so it cannot be matched to the streams by
                 // position: that gave a PDF the extension of the image shared
                 // with it.
-                streams?.forEach { stream ->
-                    (stream as? Uri)?.let { items.add(SharedItem(it, type)) }
+                streams?.forEachIndexed { position, stream ->
+                    (stream as? Uri)?.let { items.add(SharedItem(it, type, position)) }
                 }
             }
         }
@@ -208,33 +227,41 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
     }
 
     /**
-     * Copies each of [shared] into the inbox and describes the copies.
+     * Copies each of [shared] into the inbox.
      *
      * Runs on the copying thread. An item that is not a content URI or cannot
      * be read is left out; the others in the same share still arrive. The path
      * reported is always the copy, never a path worked out from the URI.
      */
-    private fun copyItems(shared: List<SharedItem>): JSONArray {
-        val items = JSONArray()
-        for (item in shared) {
-            val copy = SharedInbox.copy(applicationContext, item.uri, item.declaredType)
-                    ?: continue
+    private fun copyItems(shared: List<SharedItem>): List<CopiedItem> =
+            shared.mapNotNull { item ->
+                SharedInbox.copy(applicationContext, item.uri, item.declaredType)
+                        ?.let { CopiedItem(item.position, it) }
+            }
 
+    /** Describes [copied] the way the Dart side reads it. */
+    private fun describe(copied: List<CopiedItem>): JSONArray {
+        val items = JSONArray()
+        for (item in copied) {
             items.put(JSONObject()
-                    .put("path", copy.file.path)
-                    .put("type", MediaType.fromMimeType(copy.mimeType).value)
-                    .put("mimeType", copy.mimeType))
+                    .put("path", item.copy.file.path)
+                    .put("type", MediaType.fromMimeType(item.copy.mimeType).value)
+                    .put("mimeType", item.copy.mimeType))
         }
         return items
     }
 
     /** Hands a finished share to the Dart side. Runs on the main thread. */
-    private fun deliver(value: JSONArray, initial: Boolean, reportAsEvent: Boolean) {
+    private fun deliver(copied: List<CopiedItem>, initial: Boolean, reportAsEvent: Boolean) {
+        val value = describe(copied)
+
         // Nothing usable is not an event. Upstream reported a share with no
         // path, which the Dart side could not decode.
         val usable = value.length() > 0
 
         if (initial) {
+            for (item in copied) launchPositions[item.copy.file.path] = item.position
+
             initialCopyRunning = false
             if (usable && !initialDiscarded) initialMedia = value
             initialDiscarded = false
@@ -247,6 +274,23 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
         if (!usable) return
         latestMedia = value
         if (reportAsEvent) eventSinkMedia?.success(value.toString())
+    }
+
+    companion object {
+        /**
+         * The places in the launch share whose items are finished with.
+         *
+         * Android hands an activity it rebuilds the intent it was first
+         * started with, whole. Items at these places are left out when that
+         * intent is read, so they do not arrive a second time.
+         *
+         * Set by the activity before the plugin is attached to it, every time
+         * it is created. Held here, and not put in the intent, because adding
+         * to an intent unpacks extras another application wrote, which can
+         * throw.
+         */
+        @JvmStatic
+        var finishedLaunchPositions: Set<Int> = emptySet()
     }
 
     enum class MediaType(val value: String) {

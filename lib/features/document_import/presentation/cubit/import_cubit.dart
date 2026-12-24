@@ -21,8 +21,8 @@ typedef ReleaseImportSource = Future<void> Function(String path);
 class ImportCubit extends Cubit<ImportState> {
   /// Creates the Cubit over its pickers and use cases.
   ///
-  /// `releaseSource` is called once for every path an import was given, when
-  /// that import has finished with it — whether it became a document, failed
+  /// `releaseSource` is called once for every path an import was given, as
+  /// soon as that file is finished with — whether it became a document, failed
   /// or was abandoned. It is how the private copy of a file shared from
   /// another application gets deleted; an import of the user's own files
   /// leaves it out.
@@ -58,7 +58,7 @@ class ImportCubit extends Cubit<ImportState> {
   List<String> _remaining = const [];
 
   /// Every path the current import was handed, until it is given back.
-  Set<String> _held = const {};
+  final _held = <String>{};
 
   /// What is known about a path beyond its name, keyed by path.
   Map<String, String> _mimeTypes = const {};
@@ -129,6 +129,12 @@ class ImportCubit extends Cubit<ImportState> {
       return;
     }
 
+    // Said before the wait below, so a second tap finds no question left to
+    // answer and does not start the rest of the import twice.
+    emit(state.copyWith(status: ImportStatus.importing));
+    await _release([path]);
+    if (isClosed) return;
+
     await _run(state.source ?? ImportSource.files);
   }
 
@@ -183,7 +189,7 @@ class ImportCubit extends Cubit<ImportState> {
     if (isClosed) return;
 
     _remaining = [...paths];
-    _held = {...paths};
+    _held.addAll(paths);
     _mimeTypes = mimeTypes;
     _firstFailure = null;
 
@@ -226,8 +232,8 @@ class ImportCubit extends Cubit<ImportState> {
         case ImportProgressed(:final progress):
           emit(state.copyWith(progress: progress));
         case ImportedDocument(:final document, :final sourcePath):
-          if (sourcePath != null) _finished([sourcePath]);
           emit(state.copyWith(imported: [...state.imported, document]));
+          if (sourcePath != null) await _finished([sourcePath]);
         case ImportReadyForReview(:final bundle):
           // Images are the last thing an import does, so nothing is left.
           _remaining = const [];
@@ -246,11 +252,11 @@ class ImportCubit extends Cubit<ImportState> {
             ),
           );
           // Not finished: the file that asked, and everything after it, is
-          // still waiting, so nothing is given back yet.
+          // still waiting, so those are not given back yet.
           return;
         case ImportFailed(:final failure, :final sourcePaths)
             when failure.isCancellation:
-          _finished(sourcePaths);
+          await _finished(sourcePaths);
           _remaining = const [];
         case ImportFailed(:final failure, :final sourcePaths):
           _firstFailure ??= failure;
@@ -258,12 +264,12 @@ class ImportCubit extends Cubit<ImportState> {
             // The import as a whole could not go ahead.
             _remaining = const [];
           } else {
-            _finished(sourcePaths);
             emit(
               state.copyWith(
                 failedCount: state.failedCount + sourcePaths.length,
               ),
             );
+            await _finished(sourcePaths);
           }
       }
     }
@@ -274,13 +280,19 @@ class ImportCubit extends Cubit<ImportState> {
     await _settle();
   }
 
-  /// Takes [paths] off the list of files still to be dealt with.
-  void _finished(List<String> paths) {
+  /// Takes [paths] off the list of files still to be dealt with, and gives
+  /// them back.
+  ///
+  /// At once, not when the whole import ends. The next file may stop at a
+  /// password prompt, and a process killed there is handed the share again:
+  /// whatever has not been given back by then is imported a second time.
+  Future<void> _finished(List<String> paths) async {
     if (paths.isEmpty) return;
     _remaining = [
       for (final remaining in _remaining)
         if (!paths.contains(remaining)) remaining,
     ];
+    await _release(paths);
   }
 
   /// Ends the import: gives its files back and emits how it turned out.
@@ -311,11 +323,18 @@ class ImportCubit extends Cubit<ImportState> {
     emit(const ImportState.initial());
   }
 
-  /// Gives back every file the import was handed.
-  Future<void> _releaseHeld() async {
+  /// Gives back every file the import was handed and still holds.
+  Future<void> _releaseHeld() => _release([..._held]);
+
+  /// Gives back [paths], leaving out any that already were.
+  Future<void> _release(List<String> paths) async {
+    // Taken off the list before the first wait, so closing in the middle of
+    // this does not give the same file back twice.
+    final held = [
+      for (final path in paths)
+        if (_held.remove(path)) path,
+    ];
     final release = _releaseSource;
-    final held = _held;
-    _held = const {};
     if (release == null) return;
 
     for (final path in held) {

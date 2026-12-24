@@ -555,6 +555,71 @@ void main() {
       },
     );
 
+    test('a finished file is given back before the next one asks', () async {
+      // The process can be killed while the prompt is up, and the share is
+      // then read again. Whatever was not given back by then is imported a
+      // second time.
+      final released = <String>[];
+      final open = writeSource('open.pdf');
+      final bad = writeSource('bad.pdf', contents: 'damaged');
+      final locked = writeSource('locked.pdf', contents: 'locked');
+      final last = writeSource('last.pdf');
+      final cubit = build(
+        inspector: FakePdfInspector(
+          isProtectedFile: isLocked,
+          failureFor: damage,
+        ),
+        releaseSource: (path) async => released.add(path),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromShareSheet([
+        for (final path in [open, bad, locked, last]) SharedFile(path),
+      ]);
+
+      expect(cubit.state.status, ImportStatus.awaitingPassword);
+      expect(released, [open, bad]);
+
+      await cubit.submitPassword('hunter2');
+
+      expect(cubit.state.status, ImportStatus.done);
+      expect(released, [open, bad, locked, last]);
+    });
+
+    test('a declined file is given back before the next one asks', () async {
+      final released = <String>[];
+      final first = writeSource('first.pdf', contents: 'locked');
+      final second = writeSource('second.pdf', contents: 'locked');
+      final cubit = build(
+        inspector: FakePdfInspector(isProtectedFile: isLocked),
+        releaseSource: (path) async => released.add(path),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromShareSheet([SharedFile(first), SharedFile(second)]);
+      await cubit.cancelPassword();
+
+      expect(cubit.state.status, ImportStatus.awaitingPassword);
+      expect(cubit.state.protectedFilePath, second);
+      expect(released, [first]);
+    });
+
+    test('declining twice at once imports the rest once', () async {
+      final locked = writeSource('locked.pdf', contents: 'locked');
+      final open = writeSource('open.pdf');
+      final cubit = build(
+        inspector: FakePdfInspector(isProtectedFile: isLocked),
+        releaseSource: (_) => Future<void>.delayed(Duration.zero),
+      );
+      addTearDown(cubit.close);
+
+      await cubit.fromShareSheet([SharedFile(locked), SharedFile(open)]);
+      await Future.wait([cubit.cancelPassword(), cubit.cancelPassword()]);
+
+      expect(cubit.state.status, ImportStatus.done);
+      expect(cubit.state.imported, hasLength(1));
+    });
+
     test('a declined file is given back', () async {
       final released = <String>[];
       final locked = writeSource('locked.pdf');

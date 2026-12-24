@@ -22,9 +22,13 @@ SharedMediaFile _shared(String path, {String? mimeType}) =>
 /// Counts the reports made to the host, with no platform channel behind it.
 class _RecordingHost extends SharedContentHostChannel {
   int taken = 0;
+  final finished = <String>[];
 
   @override
   Future<void> launchShareTaken() async => taken++;
+
+  @override
+  Future<void> launchFileFinished(String path) async => finished.add(path);
 }
 
 /// A plugin whose launch payload cannot be read.
@@ -189,6 +193,22 @@ void main() {
       expect(host.taken, 1);
     });
 
+    test('is reported file by file until the last one', () async {
+      // The host offers an unfinished share again after the process was
+      // killed. Not told about the first file, it brings back that one too,
+      // and it is imported a second time under a new name.
+      start(launch: [_shared('/inbox/0/a.pdf'), _shared('/inbox/1/b.pdf')]);
+      await pending();
+
+      await source.release('/inbox/0/a.pdf');
+      expect(host.finished, ['/inbox/0/a.pdf']);
+
+      // The last one ends the share, which says all there is to say.
+      await source.release('/inbox/1/b.pdf');
+      expect(host.finished, ['/inbox/0/a.pdf']);
+      expect(host.taken, 1);
+    });
+
     test('is not reported by a later pending() while unfinished', () async {
       // Home asks again after every unlock, and by then the payload has been
       // read, so there is nothing new in it.
@@ -209,6 +229,7 @@ void main() {
       await source.release('/inbox/1/later.pdf');
 
       expect(host.taken, 0);
+      expect(host.finished, isEmpty);
     });
 
     test('is reported as taken on a launch with nothing shared', () async {
@@ -253,6 +274,10 @@ void main() {
         SharedContentHostChannel.launchShareTakenMethod,
         'launchShareTaken',
       );
+      expect(
+        SharedContentHostChannel.launchFileFinishedMethod,
+        'launchFileFinished',
+      );
     });
 
     test('tells the host', () async {
@@ -265,6 +290,19 @@ void main() {
       await const SharedContentHostChannel().launchShareTaken();
 
       expect(calls, ['launchShareTaken']);
+    });
+
+    test('names the file that is finished', () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+
+      await const SharedContentHostChannel().launchFileFinished('/inbox/0/a');
+
+      expect(calls.single.method, 'launchFileFinished');
+      expect(calls.single.arguments, '/inbox/0/a');
     });
 
     test('does not fail on a host with nothing listening', () async {
