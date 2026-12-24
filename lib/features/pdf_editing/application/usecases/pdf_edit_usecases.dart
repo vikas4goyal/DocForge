@@ -118,6 +118,7 @@ class PdfEditContext {
     required this.workingDirectory,
     required this.clock,
     required this.ids,
+    this.removeRecord,
   });
 
   /// Reads the documents being edited.
@@ -153,6 +154,69 @@ class PdfEditContext {
 
   /// Generates identifiers for derived documents.
   final IdGenerator ids;
+
+  /// Removes the record of a document this feature created moments ago.
+  ///
+  /// Optional because the shared [DocumentWriter] contract can save and update
+  /// a record but not remove one. Split uses it to take back its first half
+  /// when the second cannot be published or recorded; without it the first
+  /// half is kept as a whole document rather than left as a record with no
+  /// file behind it.
+  final Future<Result<void>> Function(DocumentId id)? removeRecord;
+}
+
+/// A derived PDF that has been produced and verified but not yet published.
+///
+/// It sits in the private working directory, where neither the user nor a
+/// library scan can see it. Splitting needs this step apart from publishing:
+/// both halves are made before either enters the library, so the common
+/// failure — the second half cannot be produced — leaves nothing to clean up.
+class ProducedPdfFile {
+  /// Creates a description of a produced, unpublished file.
+  const ProducedPdfFile({
+    required this.id,
+    required this.workingPath,
+    required this.pageCount,
+    required this.sizeInBytes,
+  });
+
+  /// The identity its record will have.
+  final DocumentId id;
+
+  /// Where it was written in the working directory.
+  final String workingPath;
+
+  /// How many pages it has.
+  final int pageCount;
+
+  /// Its size in bytes.
+  final int sizeInBytes;
+}
+
+/// A derived PDF that is already in the library but has no record yet.
+///
+/// A library scan adopts any PDF it finds without a record, so a file should
+/// be in this state for no longer than it takes to record it.
+class DerivedPdfFile {
+  /// Creates a description of a published, unrecorded file.
+  const DerivedPdfFile({
+    required this.id,
+    required this.libraryPath,
+    required this.pageCount,
+    required this.sizeInBytes,
+  });
+
+  /// The identity its record will have.
+  final DocumentId id;
+
+  /// Where it was published.
+  final LibraryPath libraryPath;
+
+  /// How many pages it has.
+  final int pageCount;
+
+  /// Its size in bytes.
+  final int sizeInBytes;
 }
 
 /// Shared machinery for the editing use cases.
@@ -286,6 +350,11 @@ abstract class PdfEditUseCase {
   /// Mirrors the import path: the file is produced and verified first, and the
   /// record written second — and if the record cannot be written the file is
   /// removed, because without a record it is unreachable.
+  ///
+  /// [isProtected] and [storedPassword] describe the *produced* file. A file
+  /// derived from a protected source keeps that source's encryption, so both
+  /// have to be passed on: a record saying "not protected" for an encrypted
+  /// file leaves a document no later edit can open.
   Future<Result<Document>> deriveDocument({
     required String title,
     required Future<Result<void>> Function(String destinationPath) produce,
@@ -295,6 +364,63 @@ abstract class PdfEditUseCase {
     String? verifyPassword,
     bool isProtected = false,
     String? storedPassword,
+  }) async {
+    final written = await writeDerivedFile(
+      title: title,
+      produce: produce,
+      expectedPageCount: expectedPageCount,
+      folders: folders,
+      verifyPassword: verifyPassword,
+    );
+    if (written case Failed(:final failure)) {
+      return Result<Document>.failure(failure);
+    }
+
+    return recordDerivedFile(
+      written.valueOrNull!,
+      title: title,
+      folderId: folderId,
+      isProtected: isProtected,
+      storedPassword: storedPassword,
+    );
+  }
+
+  /// Produces, verifies and publishes a derived file, without recording it.
+  ///
+  /// The first half of [deriveDocument]. On failure nothing is left behind,
+  /// in the working directory or in the library.
+  Future<Result<DerivedPdfFile>> writeDerivedFile({
+    required String title,
+    required Future<Result<void>> Function(String destinationPath) produce,
+    int? expectedPageCount,
+    List<String> folders = const [],
+    String? verifyPassword,
+  }) async {
+    final produced = await produceDerivedFile(
+      produce: produce,
+      expectedPageCount: expectedPageCount,
+      verifyPassword: verifyPassword,
+    );
+    if (produced case Failed(:final failure)) {
+      return Result<DerivedPdfFile>.failure(failure);
+    }
+
+    return publishDerivedFile(
+      produced.valueOrNull!,
+      title: title,
+      folders: folders,
+    );
+  }
+
+  /// Produces and verifies a derived file in the working directory.
+  ///
+  /// Nothing reaches the library. On failure no working file is left; on
+  /// success the caller owns it, and gives it to [publishDerivedFile] or to
+  /// [discardWorkingFile].
+  Future<Result<ProducedPdfFile>> produceDerivedFile({
+    required Future<Result<void>> Function(String destinationPath) produce,
+    int? expectedPageCount,
+    String? verifyPassword,
   }) async {
     final id = DocumentId(context.ids.generate());
     final working = workingPathFor(id);
@@ -308,41 +434,94 @@ abstract class PdfEditUseCase {
 
     if (written case Failed(:final failure)) {
       discardWorkingFile(working);
-      return Result<Document>.failure(failure);
+      return Result<ProducedPdfFile>.failure(failure);
     }
 
     final result = written.valueOrNull!;
-    final now = context.clock.now();
 
+    return Result<ProducedPdfFile>.success(
+      ProducedPdfFile(
+        id: id,
+        workingPath: result.filePath,
+        pageCount: result.pageCount,
+        sizeInBytes: result.sizeInBytes,
+      ),
+    );
+  }
+
+  /// Publishes a file made by [produceDerivedFile], without recording it.
+  ///
+  /// The working file is gone afterwards, whether or not this succeeded.
+  Future<Result<DerivedPdfFile>> publishDerivedFile(
+    ProducedPdfFile produced, {
+    required String title,
+    List<String> folders = const [],
+  }) async {
     // The derived document lands beside its source in the library, under a
     // name taken from its title, de-duplicated against what is already there
     // so a second extract does not overwrite the first.
     final libraryPath = await _availablePathFor(title, folders);
     if (libraryPath case Failed(:final failure)) {
-      discardWorkingFile(working);
-      return Result<Document>.failure(failure);
+      discardWorkingFile(produced.workingPath);
+      return Result<DerivedPdfFile>.failure(failure);
     }
 
     final published = await context.store.writeFile(
       libraryPath.valueOrNull!,
-      result.filePath,
+      produced.workingPath,
     );
-    discardWorkingFile(working);
+    discardWorkingFile(produced.workingPath);
 
     if (published case Failed(:final failure)) {
-      return Result<Document>.failure(failure);
+      return Result<DerivedPdfFile>.failure(failure);
+    }
+
+    return Result<DerivedPdfFile>.success(
+      DerivedPdfFile(
+        id: produced.id,
+        libraryPath: libraryPath.valueOrNull!,
+        pageCount: produced.pageCount,
+        sizeInBytes: produced.sizeInBytes,
+      ),
+    );
+  }
+
+  /// Records a file published by [writeDerivedFile] as a document.
+  ///
+  /// The second half of [deriveDocument]. If the record cannot be written, or
+  /// the password it needs cannot be stored, the file is removed from the
+  /// library and nothing is left of the document.
+  Future<Result<Document>> recordDerivedFile(
+    DerivedPdfFile file, {
+    required String title,
+    FolderId? folderId,
+    bool isProtected = false,
+    String? storedPassword,
+  }) async {
+    final now = context.clock.now();
+    final passwordKey = SecureStorageKeys.pdfPassword(file.id.value);
+
+    // The password goes in before the record. A record saying "protected"
+    // with no password stored is a document no later edit can open, and a
+    // record cannot be taken back from here, while a stored password can.
+    if (storedPassword != null) {
+      final secured = await context.secrets.write(passwordKey, storedPassword);
+      if (secured case Failed(:final failure)) {
+        await context.store.delete(file.libraryPath);
+        return Result<Document>.failure(failure);
+      }
     }
 
     final saved = await context.writer.save(
       Document(
-        id: id,
+        id: file.id,
         title: title,
         createdAt: now,
         updatedAt: now,
         contentModifiedAt: Document.contentStamp(now),
-        pageCount: result.pageCount,
-        sizeInBytes: result.sizeInBytes,
-        libraryPath: libraryPath.valueOrNull!,
+        pageCount: file.pageCount,
+        sizeInBytes: file.sizeInBytes,
+        libraryPath: file.libraryPath,
         folderId: folderId,
         isProtected: isProtected,
       ),
@@ -352,15 +531,9 @@ abstract class PdfEditUseCase {
     if (saved case Failed(:final failure)) {
       // Without a record the file is unreachable from the app but *visible* in
       // the user's file browser, which is worse than not writing it at all.
-      await context.store.delete(libraryPath.valueOrNull!);
+      await context.store.delete(file.libraryPath);
+      if (storedPassword != null) await context.secrets.delete(passwordKey);
       return Result<Document>.failure(failure);
-    }
-
-    if (storedPassword != null) {
-      await context.secrets.write(
-        SecureStorageKeys.pdfPassword(id.value),
-        storedPassword,
-      );
     }
 
     return saved;
@@ -582,8 +755,11 @@ class ExtractPages extends PdfEditUseCase {
       folders: document.libraryPath.folders,
       expectedPageCount: ordered.length,
       // An extracted document inherits its source's encryption, so verifying
-      // it needs the same password.
+      // it needs the same password — and so do its record and its stored
+      // password, or it is an encrypted file the app believes is open.
       verifyPassword: password,
+      isProtected: document.isProtected,
+      storedPassword: password,
       produce: (destination) => context.editor.writePages(
         source.valueOrNull!,
         destination,
@@ -713,10 +889,14 @@ class SplitDocument extends PdfEditUseCase {
     }
     final sourcePath = source.valueOrNull!;
 
-    final first = await deriveDocument(
-      title: titles.first,
-      folderId: document.folderId,
-      folders: document.libraryPath.folders,
+    // Both halves are produced in the private working directory before
+    // either is put in the library. Producing is the step that fails in
+    // practice — the engine, or a full disk — and the slow one, and until it
+    // is over there is nothing in the library to take back and nothing there
+    // for a library scan to find. A half published first sat unrecorded while
+    // the other was made, and a scan in that time adopted it as a document of
+    // its own, so the library ended up listing the one file twice.
+    final firstProduced = await produceDerivedFile(
       expectedPageCount: ranges.first.length,
       verifyPassword: password,
       produce: (destination) => context.editor.writePages(
@@ -726,15 +906,13 @@ class SplitDocument extends PdfEditUseCase {
         password: password,
       ),
     );
-    if (first case Failed(:final failure)) {
+    if (firstProduced case Failed(:final failure)) {
       await releaseSource(document);
       return Result<(Document, Document)>.failure(failure);
     }
+    final firstMade = firstProduced.valueOrNull!;
 
-    final second = await deriveDocument(
-      title: titles.second,
-      folderId: document.folderId,
-      folders: document.libraryPath.folders,
+    final secondProduced = await produceDerivedFile(
       expectedPageCount: ranges.second.length,
       verifyPassword: password,
       produce: (destination) => context.editor.writePages(
@@ -747,28 +925,84 @@ class SplitDocument extends PdfEditUseCase {
 
     await releaseSource(document);
 
-    if (second case Failed(:final failure)) {
-      // The first half is removed rather than left as a document the user did
-      // not ask for and cannot easily connect to what they did.
-      await _discard(first.valueOrNull!);
+    if (secondProduced case Failed(:final failure)) {
+      discardWorkingFile(firstMade.workingPath);
+      return Result<(Document, Document)>.failure(failure);
+    }
+    final secondMade = secondProduced.valueOrNull!;
+
+    // Each half is published and recorded in one go, so it is in the library
+    // without a record only for as long as writing that record takes. Each
+    // keeps the source's encryption, so each is recorded as protected and
+    // given the password every later edit will need.
+    final firstFile = await publishDerivedFile(
+      firstMade,
+      title: titles.first,
+      folders: document.libraryPath.folders,
+    );
+    if (firstFile case Failed(:final failure)) {
+      discardWorkingFile(secondMade.workingPath);
+      return Result<(Document, Document)>.failure(failure);
+    }
+    final firstRecord = await recordDerivedFile(
+      firstFile.valueOrNull!,
+      title: titles.first,
+      folderId: document.folderId,
+      isProtected: document.isProtected,
+      storedPassword: password,
+    );
+    if (firstRecord case Failed(:final failure)) {
+      discardWorkingFile(secondMade.workingPath);
+      return Result<(Document, Document)>.failure(failure);
+    }
+
+    final secondFile = await publishDerivedFile(
+      secondMade,
+      title: titles.second,
+      folders: document.libraryPath.folders,
+    );
+    if (secondFile case Failed(:final failure)) {
+      await _takeBack(firstRecord.valueOrNull!);
+      return Result<(Document, Document)>.failure(failure);
+    }
+    final secondRecord = await recordDerivedFile(
+      secondFile.valueOrNull!,
+      title: titles.second,
+      folderId: document.folderId,
+      isProtected: document.isProtected,
+      storedPassword: password,
+    );
+    if (secondRecord case Failed(:final failure)) {
+      await _takeBack(firstRecord.valueOrNull!);
       return Result<(Document, Document)>.failure(failure);
     }
 
     return Result<(Document, Document)>.success((
-      first.valueOrNull!,
-      second.valueOrNull!,
+      firstRecord.valueOrNull!,
+      secondRecord.valueOrNull!,
     ));
   }
 
-  /// Removes a half that was created before the other one failed.
+  /// Removes a recorded half after the other one could not be published or
+  /// recorded.
   ///
-  /// Deleted from the library, not merely unrecorded: the folder is visible in
-  /// the user's file browser now, so an orphaned file is something they would
-  /// actually see.
-  Future<void> _discard(Document document) async {
-    // Best-effort; reporting a cleanup failure would replace the real reason
-    // for the failure the user is being shown.
+  /// The record goes first and the file only after it: deleting the file alone
+  /// left a document in the library that pointed at nothing. When the record
+  /// cannot be removed the half is left whole — an extra document the user can
+  /// open and delete is better than one that fails when tapped.
+  Future<void> _takeBack(Document document) async {
+    final removeRecord = context.removeRecord;
+    if (removeRecord == null) return;
+
+    final removed = await removeRecord(document.id);
+    if (removed case Failed()) return;
+
+    // Best-effort from here; reporting a cleanup failure would replace the
+    // real reason for the failure the user is being shown.
     await context.store.delete(document.libraryPath);
+    await context.secrets.delete(
+      SecureStorageKeys.pdfPassword(document.id.value),
+    );
   }
 }
 

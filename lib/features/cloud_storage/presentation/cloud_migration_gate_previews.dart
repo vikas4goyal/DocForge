@@ -152,9 +152,9 @@ Widget migrationGateCompletedTabletDark() => _gate(
   ),
 );
 
-/// Migration gate, failed, iCloud full, on a phone in light mode.
+/// Migration gate, failed, device full, on a phone in light mode.
 @Preview(
-  name: 'Migration gate — failed, iCloud full, phone light',
+  name: 'Migration gate — failed, device full, phone light',
   group: 'Cloud storage',
   size: PreviewSize.phone,
   theme: appPreviewTheme,
@@ -168,9 +168,9 @@ Widget migrationGateFailed() => _gate(
   ),
 );
 
-/// Migration gate, failed, iCloud full, on a tablet in dark mode.
+/// Migration gate, failed, device full, on a tablet in dark mode.
 @Preview(
-  name: 'Migration gate — failed, iCloud full, tablet dark',
+  name: 'Migration gate — failed, device full, tablet dark',
   group: 'Cloud storage',
   size: PreviewSize.tablet,
   brightness: Brightness.dark,

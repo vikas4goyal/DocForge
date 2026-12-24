@@ -148,6 +148,216 @@ void main() {
     });
   });
 
+  group('a mirrored page', () {
+    /// Where the picture itself puts a page point: the matrix the canvas draws
+    /// the image with, applied about the page's centre. Written out here
+    /// rather than read from [PageTransform], so the two are compared and not
+    /// one checked against itself.
+    Offset drawnAt(
+      NormalisedPoint point,
+      PageTransform transform, {
+      required bool flippedHorizontally,
+      required bool flippedVertically,
+    }) {
+      final size = transform.displaySize;
+      final matrix = Matrix4.identity()
+        ..rotateZ(transform.radians)
+        ..scaleByDouble(
+          flippedHorizontally ? -1 : 1,
+          flippedVertically ? -1 : 1,
+          1,
+          1,
+        );
+      final local = Offset(
+        (point.x - 0.5) * size.width,
+        (point.y - 0.5) * size.height,
+      );
+
+      return transform.centre + MatrixUtils.transformPoint(matrix, local);
+    }
+
+    const points = [
+      NormalisedPoint(x: 0, y: 0),
+      NormalisedPoint(x: 1, y: 0),
+      NormalisedPoint(x: 0.25, y: 0.4),
+      NormalisedPoint(x: 0.9, y: 0.15),
+    ];
+
+    test('is placed where the mirrored picture is drawn', () {
+      for (final (horizontal, vertical) in const [
+        (false, false),
+        (true, false),
+        (false, true),
+        (true, true),
+      ]) {
+        for (final degrees in [0.0, 20.0, -35.0, 90.0]) {
+          final transform = PageTransform.fit(
+            imageSize: portrait,
+            available: available,
+            degrees: degrees,
+            flippedHorizontally: horizontal,
+            flippedVertically: vertical,
+          );
+
+          for (final point in points) {
+            final placed = transform.toScreen(point);
+            final drawn = drawnAt(
+              point,
+              transform,
+              flippedHorizontally: horizontal,
+              flippedVertically: vertical,
+            );
+
+            // A selection placed anywhere else is drawn over one part of the
+            // page while describing another.
+            expect(
+              (placed - drawn).distance,
+              lessThan(1e-6),
+              reason: 'h=$horizontal v=$vertical at $degrees degrees',
+            );
+          }
+        }
+      }
+    });
+
+    test('round-trips between screen and page', () {
+      final transform = PageTransform.fit(
+        imageSize: portrait,
+        available: available,
+        degrees: 25,
+        flippedHorizontally: true,
+      );
+
+      for (final point in points) {
+        final back = transform.toPage(transform.toScreen(point));
+        expect(back.x, closeTo(point.x, 1e-9));
+        expect(back.y, closeTo(point.y, 1e-9));
+      }
+    });
+
+    test('puts the page left edge on the right of the screen', () {
+      final transform = PageTransform.fit(
+        imageSize: portrait,
+        available: available,
+        degrees: 0,
+        flippedHorizontally: true,
+      );
+
+      final left = transform.toScreen(const NormalisedPoint(x: 0, y: 0.5));
+      final right = transform.toScreen(const NormalisedPoint(x: 1, y: 0.5));
+
+      expect(left.dx, greaterThan(right.dx));
+    });
+
+    test('trimming the edge on the left of the screen trims the page right '
+        'side, which is what is shown there', () {
+      final transform = PageTransform.fit(
+        imageSize: portrait,
+        available: available,
+        degrees: 0,
+        flippedHorizontally: true,
+      );
+      // What the flip leaves pending over a whole page.
+      final flipped = flipQuadHorizontally(PageQuad.full);
+
+      // The corners called "left" are on the left of the screen again.
+      final topLeft = transform.toScreen(flipped.topLeft);
+      final topRight = transform.toScreen(flipped.topRight);
+      expect(topLeft.dx, lessThan(topRight.dx));
+
+      // Pull the left edge a fifth of the way in.
+      final inset = Offset(transform.displaySize.width * 0.2, 0);
+      final trimmed = replaceCorner(
+        replaceCorner(flipped, 0, transform.toPage(topLeft + inset)),
+        3,
+        transform.toPage(transform.toScreen(flipped.bottomLeft) + inset),
+      );
+
+      // The left fifth of the screen is showing the page's right fifth, so
+      // that is what goes: the selection now ends at 0.8 across the page. The
+      // "left" corners being the page's right-hand ones is what mirrors the
+      // output.
+      expect(trimmed.topLeft.x, closeTo(0.8, 1e-9));
+      expect(trimmed.bottomLeft.x, closeTo(0.8, 1e-9));
+      expect(trimmed.topRight.x, closeTo(0, 1e-9));
+      expect(trimmed.bottomRight.x, closeTo(0, 1e-9));
+    });
+
+    test('turned under a held selection, gives up the part of the page the '
+        'picture shows beneath each corner', () {
+      // Flip, then straighten: the order that used to crop a page turned the
+      // opposite way from the one on screen.
+      final quad = flipQuadHorizontally(
+        const PageQuad(
+          topLeft: NormalisedPoint(x: 0.2, y: 0.2),
+          topRight: NormalisedPoint(x: 0.8, y: 0.2),
+          bottomRight: NormalisedPoint(x: 0.8, y: 0.8),
+          bottomLeft: NormalisedPoint(x: 0.2, y: 0.8),
+        ),
+      );
+
+      final before = PageTransform.fit(
+        imageSize: portrait,
+        available: available,
+        degrees: 0,
+        flippedHorizontally: true,
+      );
+      final after = PageTransform.fit(
+        imageSize: portrait,
+        available: available,
+        degrees: 20,
+        flippedHorizontally: true,
+      );
+
+      final held = [for (final c in quad.corners) before.toScreen(c)];
+      final rewritten = [
+        for (final point in held) after.toPage(point, clamp: false),
+      ];
+
+      for (var i = 0; i < 4; i++) {
+        // The page point now stored for each corner is the one the mirrored,
+        // turned picture really shows under that corner of the frame.
+        final shown = drawnAt(
+          rewritten[i],
+          after,
+          flippedHorizontally: true,
+          flippedVertically: false,
+        );
+        expect((shown - held[i]).distance, lessThan(1e-6));
+      }
+
+      // And it is a different answer from the one an unmirrored placement
+      // gives: that one describes the page turned the other way.
+      final unaware = PageTransform.fit(
+        imageSize: portrait,
+        available: available,
+        degrees: 20,
+      );
+      final wrong = unaware.toPage(held[0], clamp: false);
+      expect(
+        (wrong.x - rewritten[0].x).abs() + (wrong.y - rewritten[0].y).abs(),
+        greaterThan(0.05),
+      );
+    });
+
+    test('is mirrored by one flip and not by two', () {
+      PageTransform placed({bool h = false, bool v = false}) =>
+          PageTransform.fit(
+            imageSize: portrait,
+            available: available,
+            degrees: 0,
+            flippedHorizontally: h,
+            flippedVertically: v,
+          );
+
+      expect(placed().isMirrored, isFalse);
+      expect(placed(h: true).isMirrored, isTrue);
+      expect(placed(v: true).isMirrored, isTrue);
+      // Both together are a half turn, which reads the right way round.
+      expect(placed(h: true, v: true).isMirrored, isFalse);
+    });
+  });
+
   group('flips', () {
     const quad = PageQuad(
       topLeft: NormalisedPoint(x: 0.1, y: 0.2),

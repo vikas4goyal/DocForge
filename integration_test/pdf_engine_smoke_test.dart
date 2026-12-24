@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:doc_scanly/core/contracts/models/pdf_quality.dart';
+import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/isolates/cancellation.dart';
 import 'package:doc_scanly/core/jobs/pdf_jobs.dart';
 import 'package:doc_scanly/core/time/clock.dart';
@@ -268,4 +269,196 @@ void main() {
       );
     },
   );
+
+  // Edits made to a protected document have to keep what was on its pages.
+  // A watermarked copy once came out with the password and the watermark but
+  // none of the original page, and nothing on a host machine could notice:
+  // the engine only runs on a device.
+  group('edits to a protected PDF keep its pages', () {
+    late Directory directory;
+    late File protected;
+    late PdfManipulatorEditor editor;
+    late Pdf engine;
+
+    setUp(() async {
+      directory = Directory.systemTemp.createTempSync('protected_edits');
+      final source = File('${directory.path}/source.pdf');
+      protected = File('${directory.path}/protected.pdf');
+      final generated = pw.Document()
+        ..addPage(
+          pw.Page(
+            pageFormat: pdf.PdfPageFormat.a4,
+            build: (_) => pw.Center(
+              child: pw.Container(
+                width: 240,
+                height: 240,
+                color: pdf.PdfColors.black,
+              ),
+            ),
+          ),
+        );
+      source.writeAsBytesSync(await generated.save());
+      editor = PdfManipulatorEditor();
+      engine = Pdf();
+      expect(
+        (await editor.protect(
+          source.path,
+          protected.path,
+          password: 'hunter2',
+        )).isSuccess,
+        isTrue,
+      );
+    });
+
+    tearDown(() async {
+      await editor.dispose();
+      await engine.dispose();
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+
+    /// Whether the first page of [file] still shows the black square.
+    Future<bool> showsTheSquare(File file, {String? password}) async {
+      final document = await engine.open(FileSource(file), password: password);
+      try {
+        final rendered = await document
+            .render(
+              pages: const PdfPages.single(0),
+              size: const PdfRenderSize.thumbnail(512),
+            )
+            .first;
+        final image = img.decodeImage(rendered.data)!;
+        final pixels = image.getRange(0, 0, image.width, image.height);
+        while (pixels.moveNext()) {
+          final pixel = pixels.current;
+          if (pixel.r < 32 && pixel.g < 32 && pixel.b < 32) return true;
+        }
+        return false;
+      } finally {
+        await document.dispose();
+      }
+    }
+
+    test('the protected source shows its page', () async {
+      expect(await showsTheSquare(protected, password: 'hunter2'), isTrue);
+    });
+
+    test('a watermark keeps the page and the password', () async {
+      final watermarked = File('${directory.path}/watermarked.pdf');
+
+      final result = await editor.watermark(
+        protected.path,
+        watermarked.path,
+        text: 'DRAFT',
+        password: 'hunter2',
+      );
+
+      expect(result.isSuccess, isTrue, reason: '${result.failureOrNull}');
+      expect(
+        (await editor.pageCountOf(watermarked.path)).isSuccess,
+        isFalse,
+        reason: 'the copy must still need the password',
+      );
+      expect(await showsTheSquare(watermarked, password: 'hunter2'), isTrue);
+      // Nothing readable is left beside the copy.
+      expect(
+        directory.listSync().map((entry) => entry.uri.pathSegments.last),
+        unorderedEquals(['source.pdf', 'protected.pdf', 'watermarked.pdf']),
+      );
+    });
+
+    test('a rotation keeps the page and the password', () async {
+      final rotated = File('${directory.path}/rotated.pdf');
+
+      final result = await editor.rotatePage(
+        protected.path,
+        rotated.path,
+        page: 0,
+        degrees: 90,
+        password: 'hunter2',
+      );
+
+      expect(result.isSuccess, isTrue, reason: '${result.failureOrNull}');
+      expect(await showsTheSquare(rotated, password: 'hunter2'), isTrue);
+    });
+
+    test('compressing keeps the page and the password', () async {
+      final compressed = File('${directory.path}/compressed.pdf');
+
+      final result = await editor.compress(
+        protected.path,
+        compressed.path,
+        password: 'hunter2',
+      );
+
+      expect(result.isSuccess, isTrue, reason: '${result.failureOrNull}');
+      expect(
+        (await editor.pageCountOf(compressed.path)).isSuccess,
+        isFalse,
+        reason: 'the compressed file must still need the password',
+      );
+      expect(await showsTheSquare(compressed, password: 'hunter2'), isTrue);
+    });
+
+    test('removing the password keeps the page as it was', () async {
+      final unlocked = File('${directory.path}/unlocked.pdf');
+
+      final result = await editor.removePassword(
+        protected.path,
+        unlocked.path,
+        currentPassword: 'hunter2',
+      );
+
+      expect(result.isSuccess, isTrue, reason: '${result.failureOrNull}');
+      expect((await editor.pageCountOf(unlocked.path)).valueOrNull, 1);
+      expect(await showsTheSquare(unlocked), isTrue);
+    });
+
+    test(
+      'a wrong password is an authentication failure and writes nothing',
+      () async {
+        final unlocked = File('${directory.path}/unlocked.pdf');
+
+        final result = await editor.removePassword(
+          protected.path,
+          unlocked.path,
+          currentPassword: 'not-the-password',
+        );
+
+        expect(result.failureOrNull, isA<AuthFailure>());
+        expect(unlocked.existsSync(), isFalse);
+      },
+    );
+
+    test(
+      'an extracted page without protection opens without the password',
+      () async {
+        final extracted = File('${directory.path}/extracted.pdf');
+
+        final result = await editor.writePages(
+          protected.path,
+          extracted.path,
+          const <int>[0],
+          password: 'hunter2',
+          preserveProtection: false,
+        );
+
+        expect(result.isSuccess, isTrue, reason: '${result.failureOrNull}');
+        expect(await showsTheSquare(extracted), isTrue);
+      },
+    );
+
+    test('keeping some pages keeps what is on them', () async {
+      final kept = File('${directory.path}/kept.pdf');
+
+      final result = await editor.writePages(
+        protected.path,
+        kept.path,
+        const <int>[0],
+        password: 'hunter2',
+      );
+
+      expect(result.isSuccess, isTrue, reason: '${result.failureOrNull}');
+      expect(await showsTheSquare(kept, password: 'hunter2'), isTrue);
+    });
+  });
 }

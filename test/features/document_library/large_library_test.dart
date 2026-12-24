@@ -153,6 +153,34 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a screen taller than one page still loads the next', (
+      tester,
+    ) async {
+      // A large tablet in portrait: three columns, so a page of thirty is ten
+      // short rows that do not fill the screen, and the list cannot scroll.
+      tester.view.physicalSize = const Size(1100, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final cubit = buildCubit();
+      addTearDown(cubit.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: BlocProvider.value(
+            value: cubit,
+            child: DocumentListScreen(
+              title: 'Documents',
+              onOpenDocument: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(cubit.state.documents.length, greaterThan(LoadDocuments.pageSize));
+    });
+
     testWidgets('scrolling to the end of a page requests the next one', (
       tester,
     ) async {

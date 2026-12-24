@@ -807,6 +807,49 @@ void main() {
     });
   });
 
+  group('focused forms on a tablet', () {
+    const controls = {
+      PdfEditOperation.watermark: [
+        PdfEditKeys.watermarkTextField,
+        PdfEditKeys.watermarkCopyButton,
+        PdfEditKeys.watermarkConfirmButton,
+      ],
+      PdfEditOperation.protect: [
+        PdfEditKeys.protectPasswordField,
+        PdfEditKeys.protectConfirmButton,
+      ],
+      PdfEditOperation.split: [
+        PdfEditKeys.splitBoundaryField,
+        PdfEditKeys.splitFirstNameField,
+      ],
+      PdfEditOperation.compress: [
+        PdfEditKeys.compressCopyButton,
+        PdfEditKeys.compressButton,
+      ],
+    };
+
+    for (final MapEntry(key: operation, value: keys) in controls.entries) {
+      for (final (width, expected) in [(1032.0, 672.0), (390.0, 358.0)]) {
+        testWidgets('${operation.name} fits a ${width.toInt()}pt screen', (
+          tester,
+        ) async {
+          await pump(
+            tester,
+            ready,
+            viewport: Size(width, 1376),
+            initialOperation: operation,
+          );
+
+          for (final key in keys) {
+            final control = tester.getRect(find.byKey(key));
+            expect(control.width, expected, reason: '$key');
+            expect(control.center.dx, width / 2, reason: '$key');
+          }
+        });
+      }
+    }
+  });
+
   testWidgets('a long watermark is scaled to fit, never cut off', (
     tester,
   ) async {

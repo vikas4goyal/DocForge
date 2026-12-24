@@ -33,7 +33,7 @@ class SharingModule {
   /// no other route to that.
   final DocumentReader documentReader;
 
-  /// Shares the stored PDF.
+  /// Shares the stored PDF, under the document's title.
   final ShareDocumentPdf sharePdf;
 
   /// Renders selected pages as images and shares them.
@@ -48,10 +48,11 @@ class SharingModule {
 
 /// Builds the sharing module.
 ///
-/// [cacheDirectory] is where page images are staged. The *cache* rather than
-/// documents storage: a staged image is a copy the receiving application may
-/// still hold a handle on after we are done, and the operating system is free
-/// to reclaim it later. Nothing staged is a document of record.
+/// [cacheDirectory] is where page images, and the copy of a PDF named after
+/// its document, are staged. The *cache* rather than documents storage: a
+/// staged file is a copy the receiving application may still hold a handle on
+/// after we are done, and the operating system is free to reclaim it later.
+/// Nothing staged is a document of record.
 SharingModule buildSharingModule({
   required DocumentReader documentReader,
   DocumentPageAccessRepository? pageAccess,
@@ -73,7 +74,7 @@ SharingModule buildSharingModule({
 
   return SharingModule(
     documentReader: documentReader,
-    sharePdf: ShareDocumentPdf(documentReader, share, documentFiles),
+    sharePdf: ShareDocumentPdf(documentReader, share, documentFiles, staging),
     shareImages: SharePageImages(
       documentReader,
       share,

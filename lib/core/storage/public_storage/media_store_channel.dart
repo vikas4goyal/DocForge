@@ -123,6 +123,15 @@ class MediaStoreChannel {
   /// The platform channel calls are sent on.
   final MethodChannel channel;
 
+  /// Whether the library cannot be reached until storage access is granted.
+  ///
+  /// Only ever true on Android 9 (API 28) and earlier, where the host reaches
+  /// the library folder through the filesystem and so needs the legacy storage
+  /// permission. Later versions go through MediaStore, which needs none, and
+  /// always answer false.
+  Future<bool> needsStoragePermission() async =>
+      await _invoke<bool>('needsStoragePermission', const {}) ?? false;
+
   /// Moves any retired public-library tree into the current DocScanly path.
   Future<void> migrateLegacyLibrary() =>
       _invoke<void>('migrateLegacyLibrary', const {});
@@ -169,6 +178,26 @@ class MediaStoreChannel {
       for (final entry in raw ?? const <Object?>[])
         MediaStoreItem.fromMap(entry! as Map<Object?, Object?>),
     ];
+  }
+
+  /// The size and modified time of the item at [relativePath]/[displayName],
+  /// or null when there is no such item.
+  ///
+  /// One row, where [list] reads the whole folder. Used before a cached copy
+  /// of a document is handed out again, to see whether another application
+  /// has changed the document since the copy was made.
+  Future<({int sizeBytes, DateTime? modifiedAt})?> stat({
+    required String relativePath,
+    required String displayName,
+  }) async {
+    final raw = await _invoke<Map<Object?, Object?>>('stat', {
+      'relativePath': relativePath,
+      'displayName': displayName,
+    });
+    if (raw == null) return null;
+
+    final item = MediaStoreItem.fromMap(raw);
+    return (sizeBytes: item.sizeBytes, modifiedAt: item.modifiedAt);
   }
 
   /// Lists the folders directly inside [relativePath].

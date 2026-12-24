@@ -9,11 +9,16 @@ class LegacyPublicLibraryMigrationReport {
   /// Creates a report.
   const LegacyPublicLibraryMigrationReport({
     this.copiedFiles = 0,
+    this.failedFiles = 0,
     this.removedSource = false,
   });
 
   /// Number of payloads copied and verified during this run.
   final int copiedFiles;
+
+  /// Number of payloads that could not be moved and are still in the retired
+  /// folder, to be tried again on the next start.
+  final int failedFiles;
 
   /// Whether all retired source trees were cleaned up.
   final bool removedSource;
@@ -31,68 +36,115 @@ class LegacyPublicLibraryMigration {
   /// The application Documents container.
   final Directory documentsContainer;
 
-  static const _legacyLibraryName = 'DocForge';
+  /// The folder the retired product kept its library in.
+  ///
+  /// Public so a test of the start-up that runs this migration can place a
+  /// document there without spelling the retired name a second time.
+  static const legacyLibraryName = 'DocForge';
   static const _currentLibraryName = 'DocScanly';
   static const _legacyTrashName = '.docforge-trash';
   static const _currentTrashName = '.docscanly-trash';
 
-  /// Runs the idempotent copy–verify–cleanup migration.
+  /// Copies, verifies, and removes each retired public tree.
+  ///
+  /// Never throws. This runs while the app is starting, before there is
+  /// anything on screen, and a move that cannot finish right now (a full
+  /// disk, a file that will not read) is no reason to refuse to open: the
+  /// documents it could not move stay where they were, untouched, and the
+  /// next start tries them again. The report says how many those were.
   Future<LegacyPublicLibraryMigrationReport> run() async {
-    final source = Directory('${documentsContainer.path}/$_legacyLibraryName');
+    final source = Directory('${documentsContainer.path}/$legacyLibraryName');
     if (!source.existsSync()) {
       return const LegacyPublicLibraryMigrationReport(removedSource: true);
     }
-    final destination = Directory(
-      '${documentsContainer.path}/$_currentLibraryName',
-    );
-    await destination.create(recursive: true);
 
     var copied = 0;
-    await for (final entity in source.list(recursive: true)) {
-      final rawRelative = entity.path.substring(source.path.length + 1);
-      final parts = rawRelative.split(Platform.pathSeparator);
-      if (parts.first == _legacyTrashName) parts[0] = _currentTrashName;
-      final target =
-          '${destination.path}/${parts.join(Platform.pathSeparator)}';
-      if (entity is Directory) {
-        await Directory(target).create(recursive: true);
-        continue;
-      }
-      if (entity is! File) continue;
+    var failed = 0;
+    try {
+      final destination = Directory(
+        '${documentsContainer.path}/$_currentLibraryName',
+      );
+      await destination.create(recursive: true);
 
-      final targetFile = File(target);
-      await targetFile.parent.create(recursive: true);
-      if (targetFile.existsSync()) {
-        if (await _sameBytes(entity, targetFile)) {
-          await entity.delete();
-          continue;
+      await for (final entity in source.list(recursive: true)) {
+        final rawRelative = entity.path.substring(source.path.length + 1);
+        final parts = rawRelative.split(Platform.pathSeparator);
+        if (parts.first == _legacyTrashName) parts[0] = _currentTrashName;
+        final target =
+            '${destination.path}/${parts.join(Platform.pathSeparator)}';
+        try {
+          if (entity is Directory) {
+            await Directory(target).create(recursive: true);
+          } else if (entity is File) {
+            if (await _move(entity, File(target))) copied++;
+          }
+        } on FileSystemException {
+          // One payload that will not move does not stop the others.
+          failed++;
         }
-        // An unexpected independently-created destination is preserved. The
-        // legacy payload receives a stable suffix and reconciliation surfaces
-        // both instead of one silently replacing the other.
-        final collision = await _collisionTarget(targetFile);
-        await entity.copy(collision.path);
-        if (!await _sameBytes(entity, collision)) {
-          throw const FileSystemException('legacy copy verification failed');
-        }
-        await entity.delete();
-        copied++;
-        continue;
       }
 
-      await entity.copy(targetFile.path);
-      if (!await _sameBytes(entity, targetFile)) {
-        throw const FileSystemException('legacy copy verification failed');
-      }
-      await entity.delete();
-      copied++;
+      await _deleteEmptyTree(source);
+    } on Object {
+      // The listing itself failed, or the folder could not be made. Whatever
+      // was not moved is still in the retired folder.
+      failed++;
     }
-
-    await _deleteEmptyTree(source);
     return LegacyPublicLibraryMigrationReport(
       copiedFiles: copied,
+      failedFiles: failed,
       removedSource: !source.existsSync(),
     );
+  }
+
+  /// Moves [entity] to [target], returning whether its bytes were copied.
+  ///
+  /// False when an identical file was already at [target], which is what a
+  /// run interrupted after its copy leaves behind: the source is then just
+  /// removed.
+  ///
+  /// The copy is written beside its destination under a dot-name and renamed
+  /// into place only once it has been compared with the source. Copying
+  /// straight onto the name meant a run killed part-way left a cut-short file
+  /// there; the next run, seeing a file that differed, kept that broken one
+  /// under the document's name and filed the real document as "(legacy 1)".
+  /// The working name is the one the library store uses, so a leftover is
+  /// removed by the store's own start-up tidy.
+  Future<bool> _move(File entity, File target) async {
+    await target.parent.create(recursive: true);
+    var destination = target;
+    if (target.existsSync()) {
+      if (await _sameBytes(entity, target)) {
+        await entity.delete();
+        return false;
+      }
+      // An unexpected independently-created destination is preserved. The
+      // legacy payload receives a stable suffix and reconciliation surfaces
+      // both instead of one silently replacing the other.
+      destination = await _collisionTarget(target);
+    }
+
+    final staged = File(
+      '${destination.parent.path}/'
+      '.docscanly-${DateTime.now().microsecondsSinceEpoch}.part',
+    );
+    try {
+      await entity.copy(staged.path);
+      if (!await _sameBytes(entity, staged)) {
+        throw const FileSystemException('legacy copy verification failed');
+      }
+      await staged.rename(destination.path);
+    } on Object {
+      // The source has not been touched, so nothing is lost by giving up.
+      try {
+        if (staged.existsSync()) staged.deleteSync();
+      } on FileSystemException {
+        // The failure that led here is the one worth reporting.
+      }
+      rethrow;
+    }
+    await entity.delete();
+    return true;
   }
 
   Future<File> _collisionTarget(File target) async {

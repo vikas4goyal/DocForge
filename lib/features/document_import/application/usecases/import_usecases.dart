@@ -86,13 +86,23 @@ class ImportReadyForReview extends ImportEvent {
 /// A PDF was imported and its document record created.
 class ImportedDocument extends ImportEvent {
   /// Creates an imported-document event.
-  const ImportedDocument(this.document);
+  const ImportedDocument(this.document, {this.sourcePath});
 
   /// The document now in the library.
   final Document document;
+
+  /// The selected file this document was made from.
+  ///
+  /// Reported so whoever is running a batch knows which of its files are
+  /// finished — which is what lets a password retry pick up where the import
+  /// stopped instead of starting again.
+  final String? sourcePath;
 }
 
 /// The imported PDF needs a password before it can be read.
+///
+/// The import stops here, with this file and everything after it untouched.
+/// It is resumed by importing those paths again, with a password for this one.
 class ImportNeedsPassword extends ImportEvent {
   /// Creates a password-needed event for the file at [sourcePath].
   const ImportNeedsPassword(this.sourcePath);
@@ -101,13 +111,20 @@ class ImportNeedsPassword extends ImportEvent {
   final String sourcePath;
 }
 
-/// The import could not be completed.
+/// Some or all of the import could not be completed.
 class ImportFailed extends ImportEvent {
   /// Creates a failure event.
-  const ImportFailed(this.failure);
+  const ImportFailed(this.failure, {this.sourcePaths = const []});
 
-  /// Why the import stopped.
+  /// Why it failed.
   final Failure failure;
+
+  /// The selected files this failure accounts for.
+  ///
+  /// When this names files, only they were lost and the rest of the batch
+  /// carries on. When it is empty the import as a whole stopped: there was
+  /// nothing in it that could be imported, or it was cancelled.
+  final List<String> sourcePaths;
 }
 
 /// Copies selected images into staging and prepares them for review.
@@ -128,13 +145,21 @@ class ImportImages {
   ///
   /// [source] records where the content came from, which the bundle carries so
   /// the finished document knows it was imported rather than scanned.
+  ///
+  /// [mimeTypes] says what a path is when its name does not, keyed by path.
+  ///
+  /// The images succeed or fail together. They are the pages of one document,
+  /// and a document quietly missing a page is worse than one the user is told
+  /// could not be made.
   Stream<ImportEvent> call(
     List<String> paths, {
     required ImportSource source,
     CancellationToken? token,
+    Map<String, String> mimeTypes = const {},
   }) async* {
     final candidates = ImportRules.classify(
       paths,
+      mimeTypes: mimeTypes,
     ).where((candidate) => candidate.kind == ImportedFileKind.image).toList();
 
     if (candidates.isEmpty) {
@@ -153,10 +178,11 @@ class ImportImages {
         CopyImportRequest(
           sourcePath: candidate.path,
           // The extension is preserved so a decoder downstream can still tell
-          // what it is looking at.
+          // what it is looking at. Taken from the declared type when the name
+          // has none of its own, so the staged file never ends in a bare dot.
           destinationPath:
               '${directory.path}/${id.value}.'
-              '${ImportRules.extensionOf(candidate.path)}',
+              '${ImportRules.importableExtensionOf(candidate.path, mimeType: candidate.mimeType)}',
         ),
       );
     }
@@ -170,7 +196,10 @@ class ImportImages {
           yield ImportProgressed(progress);
         case BatchItemFailed(:final failure):
           _discard(copied);
-          yield ImportFailed(failure);
+          yield ImportFailed(
+            failure,
+            sourcePaths: [for (final candidate in candidates) candidate.path],
+          );
           return;
         case BatchCancelled():
           // No orphaned file survives a cancellation, which the spec requires
@@ -240,7 +269,8 @@ class ImportPdf {
   /// Imports the PDF at [sourcePath] into [folders], relative to the root.
   ///
   /// [password] is supplied on a second attempt, after the first reported that
-  /// the file is protected.
+  /// the file is protected. [mimeType] says what the file is when its name
+  /// does not.
   ///
   /// The order is deliberate and is the guarantee this use case exists to make:
   /// the file is copied first, read second, and the record written last. A
@@ -250,8 +280,10 @@ class ImportPdf {
     String sourcePath, {
     String? password,
     List<String> folders = const [],
+    String? mimeType,
   }) async {
-    if (ImportRules.kindFor(sourcePath) != ImportedFileKind.pdf) {
+    if (ImportRules.kindFor(sourcePath, mimeType: mimeType) !=
+        ImportedFileKind.pdf) {
       return const Result<Document>.failure(
         Failure.import(unsupportedType: true),
       );
@@ -278,15 +310,16 @@ class ImportPdf {
 
     // Inspected while still under its temporary name, so a file that turns out
     // to be unreadable never occupies the name a real document would.
-    final inspected = await _inspector.pageCountOf(
+    final inspection = await _inspector.inspect(
       temporary.path,
       password: password,
     );
 
-    if (inspected case Failed(:final failure)) {
+    if (inspection case Failed(:final failure)) {
       if (temporary.existsSync()) temporary.deleteSync();
       return Result<Document>.failure(failure);
     }
+    final inspected = inspection.valueOrNull!;
 
     final title = ImportRules.suggestedTitle(sourcePath) ?? 'Document';
     final sizeInBytes = temporary.lengthSync();
@@ -312,13 +345,17 @@ class ImportPdf {
       createdAt: now,
       updatedAt: now,
       contentModifiedAt: Document.contentStamp(now),
-      pageCount: inspected.valueOrNull!,
+      pageCount: inspected.pageCount,
       // Measured from the staged copy rather than the source, so the figure on
       // the record is what was actually written.
       sizeInBytes: sizeInBytes,
       libraryPath: created.path,
       folderId: folderId,
-      isProtected: password != null,
+      // What the file itself reported. A password that happened to be to
+      // hand — the one typed for another file in the same batch, say — does
+      // not make an open file a protected one, and recording it as protected
+      // would have the viewer ask for a password it does not need.
+      isProtected: inspected.isProtected,
     );
 
     // An imported PDF has no page images, so no page records are written. The
@@ -366,70 +403,94 @@ class ImportFiles {
   /// describes, rather than forcing one rule onto both.
   ///
   /// PDFs are written into [folders], relative to the library root.
+  ///
+  /// One file that cannot be imported does not stop the others: it is reported
+  /// as an [ImportFailed] naming it, and the batch carries on. Stopping at the
+  /// first bad file would drop every file after it without a word.
+  ///
+  /// A protected PDF does stop the batch, with [ImportNeedsPassword], because
+  /// only the user can decide what happens next. [passwords] holds the answer
+  /// on the next call: a password per path, applied to that file alone.
+  ///
+  /// [mimeTypes] says what a path is when its name does not, keyed by path.
   Stream<ImportEvent> call(
     List<String> paths, {
     required ImportSource source,
     CancellationToken? token,
-    String? password,
+    Map<String, String> passwords = const {},
+    Map<String, String> mimeTypes = const {},
     List<String> folders = const [],
   }) async* {
-    final candidates = ImportRules.classify(paths);
+    final candidates = ImportRules.classify(paths, mimeTypes: mimeTypes);
 
     if (!ImportRules.hasAnythingToImport(candidates)) {
       yield const ImportFailed(Failure.import(unsupportedType: true));
       return;
     }
 
-    final pdfs = [
-      for (final candidate in candidates)
-        if (candidate.kind == ImportedFileKind.pdf) candidate.path,
-    ];
-    final images = [
-      for (final candidate in candidates)
-        if (candidate.kind == ImportedFileKind.image) candidate.path,
-    ];
+    final images = <String>[];
 
-    for (final path in pdfs) {
-      if (token?.isCancelled ?? false) {
-        yield const ImportFailed(Failure.cancelled());
-        return;
-      }
+    for (final candidate in candidates) {
+      switch (candidate.kind) {
+        case ImportedFileKind.image:
+          images.add(candidate.path);
 
-      final result = await _pdf(path, password: password, folders: folders);
+        case ImportedFileKind.unsupported:
+          // Said rather than skipped: the rest of the selection is imported,
+          // and the user is told one file in it was not.
+          yield ImportFailed(
+            const Failure.import(unsupportedType: true),
+            sourcePaths: [candidate.path],
+          );
 
-      switch (result) {
-        case Success(:final value):
-          yield ImportedDocument(value);
-        case Failed(:final failure):
-          // A protected PDF is not an error: the prompt is the normal path for
-          // one, and an error view would suggest something had gone wrong.
-          yield failure is AuthFailure
-              ? ImportNeedsPassword(path)
-              : ImportFailed(failure);
-          return;
+        case ImportedFileKind.pdf:
+          if (token?.isCancelled ?? false) {
+            yield const ImportFailed(Failure.cancelled());
+            return;
+          }
+
+          final result = await _pdf(
+            candidate.path,
+            password: passwords[candidate.path],
+            folders: folders,
+            mimeType: candidate.mimeType,
+          );
+
+          switch (result) {
+            case Success(:final value):
+              yield ImportedDocument(value, sourcePath: candidate.path);
+            case Failed(:final failure) when failure is AuthFailure:
+              // A protected PDF is not an error: the prompt is the normal path
+              // for one, and an error view would suggest something had gone
+              // wrong.
+              yield ImportNeedsPassword(candidate.path);
+              return;
+            case Failed(:final failure):
+              yield ImportFailed(failure, sourcePaths: [candidate.path]);
+          }
       }
     }
 
     if (images.isEmpty) return;
 
-    yield* _images(images, source: source, token: token);
+    yield* _images(images, source: source, token: token, mimeTypes: mimeTypes);
   }
 }
 
-/// Reads content shared to DocScanly while it was closed.
+/// Reads content shared to DocScanly while nothing was listening for it.
 class TakePendingSharedContent {
   /// Creates the use case.
   const TakePendingSharedContent(this._source);
 
   final SharedContentSource _source;
 
-  /// Returns the paths waiting from a cold-launch share.
+  /// Returns the files waiting to be imported.
   ///
   /// An empty list when the application was opened normally, which is the
   /// common case and is not a failure.
-  Future<List<String>> call() async {
+  Future<List<SharedFile>> call() async {
     final result = await _source.pending();
-    return result.valueOrNull ?? const [];
+    return _describe(_source, result.valueOrNull ?? const []);
   }
 }
 
@@ -440,6 +501,37 @@ class WatchSharedContent {
 
   final SharedContentSource _source;
 
-  /// Emits each set of paths as it arrives.
-  Stream<List<String>> call() => _source.incoming;
+  /// Emits each set of files as it arrives.
+  Stream<List<SharedFile>> call() =>
+      _source.incoming.map((paths) => _describe(_source, paths));
 }
+
+/// Gives back a shared file once its import has finished.
+///
+/// On Android a shared file is a private copy made for DocScanly alone, so
+/// nothing else will ever delete it. Finished means finished either way: a
+/// copy that failed to import is no more use than one that succeeded.
+class ReleaseSharedContent {
+  /// Creates the use case.
+  const ReleaseSharedContent(this._source);
+
+  final SharedContentSource _source;
+
+  /// Releases the shared file at [path].
+  ///
+  /// Safe to call for any path: only the source knows which files are its own
+  /// copies, and it leaves everything else alone.
+  Future<void> call(String path) async {
+    final source = _source;
+    if (source is SharedContentInbox) await source.release(path);
+  }
+}
+
+/// Pairs each of [paths] with what [source] knows about it.
+List<SharedFile> _describe(SharedContentSource source, List<String> paths) => [
+  for (final path in paths)
+    SharedFile(
+      path,
+      mimeType: source is SharedContentInbox ? source.mimeTypeOf(path) : null,
+    ),
+];

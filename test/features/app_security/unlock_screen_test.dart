@@ -1,10 +1,13 @@
 /// Cubit and widget tests for the unlock screen.
 library;
 
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:doc_scanly/core/theme/app_theme.dart';
 import 'package:doc_scanly/features/app_security/application/usecases/app_lock_usecases.dart';
 import 'package:doc_scanly/features/app_security/domain/app_lock.dart';
+import 'package:doc_scanly/features/app_security/domain/repositories/app_lock_repository.dart';
 import 'package:doc_scanly/features/app_security/infrastructure/repositories/local_auth_authenticator.dart';
 import 'package:doc_scanly/features/app_security/presentation/cubit/app_lock_cubit.dart';
 import 'package:doc_scanly/features/app_security/presentation/screens/unlock_screen.dart';
@@ -139,6 +142,36 @@ void main() {
       },
     );
 
+    test(
+      'a second request while the prompt is up raises no second prompt',
+      () async {
+        // The automatic prompt on returning to the foreground and the user's own
+        // tap can arrive together; the system refuses the second with an error
+        // that would be shown over a prompt that is working.
+        final authenticator = _HeldAuthenticator();
+        final cubit = AppLockCubit(
+          AuthenticateAppLock(authenticator),
+          IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+          onUnlocked: () => unlocked.add(1),
+        );
+        addTearDown(cubit.close);
+        await cubit.load();
+
+        final first = cubit.authenticate();
+        final second = cubit.authenticate();
+        await second;
+
+        expect(authenticator.prompts, 1);
+        expect(cubit.state.status, AppLockStatus.authenticating);
+
+        authenticator.answer(AuthOutcome.succeeded);
+        await first;
+
+        expect(cubit.state.status, AppLockStatus.unlocked);
+        expect(unlocked, hasLength(1));
+      },
+    );
+
     blocTest<AppLockCubit, AppLockState>(
       'a fresh attempt clears the previous message',
       build: build,
@@ -189,6 +222,139 @@ void main() {
     }
 
     const locked = AppLockState.initial();
+
+    group('the automatic prompt', () {
+      /// Pumps the screen as the application mounts it: prompting on open.
+      Future<FakeDeviceAuthenticator> pumpPrompting(
+        WidgetTester tester, {
+        AppLifecycleState? lifecycle,
+      }) async {
+        if (lifecycle != null) {
+          tester.binding.handleAppLifecycleStateChanged(lifecycle);
+        }
+
+        // Rejecting, so the screen stays up to be looked at.
+        final authenticator = FakeDeviceAuthenticator(
+          outcome: AuthOutcome.rejected,
+        );
+        final cubit = AppLockCubit(
+          AuthenticateAppLock(authenticator),
+          IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+          onUnlocked: () => unlocked.add(1),
+        );
+        addTearDown(cubit.close);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: BlocProvider<AppLockCubit>.value(
+              value: cubit,
+              child: const UnlockScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        return authenticator;
+      }
+
+      testWidgets('is raised as soon as the screen has been drawn', (
+        tester,
+      ) async {
+        final authenticator = await pumpPrompting(
+          tester,
+          lifecycle: AppLifecycleState.resumed,
+        );
+
+        expect(authenticator.prompts, hasLength(1));
+      });
+
+      testWidgets('is raised on a host that reports no lifecycle at all', (
+        tester,
+      ) async {
+        final authenticator = await pumpPrompting(tester);
+
+        expect(authenticator.prompts, hasLength(1));
+      });
+
+      testWidgets('waits until the application is back in front', (
+        tester,
+      ) async {
+        // The screen is first drawn while the application is still returning
+        // from the background. A prompt asked for then is refused by the
+        // system, and the user comes back to an error instead of a prompt.
+        final authenticator = await pumpPrompting(
+          tester,
+          lifecycle: AppLifecycleState.inactive,
+        );
+
+        expect(authenticator.prompts, isEmpty);
+        // The manual control is there in the meantime.
+        expect(find.byKey(SecurityKeys.unlockRetryButton), findsOneWidget);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(authenticator.prompts, hasLength(1));
+      });
+
+      testWidgets('is raised once, not on every return to the foreground', (
+        tester,
+      ) async {
+        // The prompt itself takes the application out of the foreground and
+        // brings it back. Prompting on each return would raise a second prompt
+        // the moment the first was dismissed, for ever.
+        final authenticator = await pumpPrompting(
+          tester,
+          lifecycle: AppLifecycleState.resumed,
+        );
+        expect(authenticator.prompts, hasLength(1));
+
+        for (var round = 0; round < 3; round++) {
+          tester.binding
+            ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+            ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          await tester.pump();
+          await tester.pump();
+        }
+
+        expect(authenticator.prompts, hasLength(1));
+      });
+
+      testWidgets('is not raised when the screen is asked not to', (
+        tester,
+      ) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        final authenticator = FakeDeviceAuthenticator();
+        final cubit = AppLockCubit(
+          AuthenticateAppLock(authenticator),
+          IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+          onUnlocked: () {},
+        );
+        addTearDown(cubit.close);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: BlocProvider<AppLockCubit>.value(
+              value: cubit,
+              child: const UnlockScreen(promptOnOpen: false),
+            ),
+          ),
+        );
+        await tester.pump();
+        tester.binding
+          ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pump();
+
+        expect(authenticator.prompts, isEmpty);
+      });
+    });
 
     testWidgets('shows the lock screen and its unlock control', (tester) async {
       await pump(tester, locked.copyWith(status: AppLockStatus.locked));
@@ -372,4 +538,25 @@ void main() {
       });
     });
   });
+}
+
+/// An authenticator whose prompt stays up until the test answers it.
+class _HeldAuthenticator implements DeviceAuthenticator {
+  final _answers = <Completer<AuthOutcome>>[];
+
+  /// How many prompts have been raised.
+  int get prompts => _answers.length;
+
+  /// Answers the prompt that is up.
+  void answer(AuthOutcome outcome) => _answers.last.complete(outcome);
+
+  @override
+  Future<AuthOutcome> authenticate({required String reason}) {
+    final answer = Completer<AuthOutcome>();
+    _answers.add(answer);
+    return answer.future;
+  }
+
+  @override
+  Future<bool> get isAvailable async => true;
 }

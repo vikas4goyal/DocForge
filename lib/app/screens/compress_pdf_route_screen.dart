@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:doc_scanly/app/router/app_routes.dart';
+import 'package:doc_scanly/app/screens/temporary_preview_passwords.dart';
 import 'package:doc_scanly/core/contracts/contracts.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
@@ -42,6 +43,7 @@ class CompressPdfRouteScreen extends StatefulWidget {
     required this.workingDirectory,
     required this.clock,
     required this.ids,
+    this.previewPasswords,
     super.key,
   });
 
@@ -81,6 +83,9 @@ class CompressPdfRouteScreen extends StatefulWidget {
   /// Supplies copy, page, and staging identifiers.
   final IdGenerator ids;
 
+  /// Where the candidate's password is left for the temporary preview.
+  final TemporaryPreviewPasswords? previewPasswords;
+
   @override
   State<CompressPdfRouteScreen> createState() => _CompressPdfRouteScreenState();
 }
@@ -92,6 +97,9 @@ class _CompressPdfRouteScreenState extends State<CompressPdfRouteScreen> {
   Document? _source;
   Failure? _failure;
   String? _sourcePath;
+
+  /// The source's stored password, which its candidates are protected with.
+  String? _candidatePassword;
 
   @override
   void initState() {
@@ -126,6 +134,7 @@ class _CompressPdfRouteScreenState extends State<CompressPdfRouteScreen> {
         return _fail(const Failure.auth(debugDetail: 'pdf_password_required'));
       }
     }
+    _candidatePassword = password;
     if (!mounted) {
       await widget.files.release(source);
       return;
@@ -237,7 +246,11 @@ class _CompressPdfRouteScreenState extends State<CompressPdfRouteScreen> {
       cubit: cubit,
       onOpenPreview: (handle) {
         final route = PdfTemporaryPreviewRoute(candidateHandle: handle);
-        context.push<void>(route.location, extra: route);
+        final passwords = widget.previewPasswords;
+        passwords?.remember(handle, _candidatePassword);
+        context
+            .push<void>(route.location, extra: route)
+            .whenComplete(() => passwords?.forget(handle));
       },
       onCompleted: (result) {
         context.pop(

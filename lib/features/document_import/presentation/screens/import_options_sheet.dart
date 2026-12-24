@@ -28,6 +28,7 @@ class ImportOptionsSheet extends StatelessWidget {
     super.key,
     this.onReadyForReview,
     this.onImported,
+    this.onNotice,
   });
 
   /// Invoked when the user chooses the camera, which starts the scanning flow.
@@ -43,8 +44,17 @@ class ImportOptionsSheet extends StatelessWidget {
   /// Invoked with copied images once they are ready for the review step.
   final ValueChanged<ScannedPageBundle>? onReadyForReview;
 
-  /// Invoked once every selected PDF has become a document.
+  /// Invoked once the import has finished and created at least one document.
+  ///
+  /// The state says how many, and how many files were left behind.
   final ValueChanged<ImportState>? onImported;
+
+  /// Invoked with a line the user should see before review opens.
+  ///
+  /// A selection of images and PDFs goes on to review for its images, and
+  /// review has nothing to say about the PDFs. This is where the user is told
+  /// what became of them — in particular that one could not be imported.
+  final ValueChanged<String>? onNotice;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +64,7 @@ class ImportOptionsSheet extends StatelessWidget {
         switch (state.status) {
           case ImportStatus.readyForReview:
             final bundle = state.bundle;
+            if (state.hasOutcomeToReport) onNotice?.call(state.outcomeMessage);
             if (bundle != null) onReadyForReview?.call(bundle);
           case ImportStatus.done:
             onImported?.call(state);
@@ -74,6 +85,44 @@ class ImportOptionsSheet extends StatelessWidget {
           ImportStatus.failure => _Failure(state: state),
           _ => _Sources(onScan: onScan),
         },
+      ),
+    );
+  }
+}
+
+/// The password prompt on its own, without the import sources around it.
+///
+/// For a protected PDF that arrived by a route with no import sheet: shared
+/// in from another application. That import runs with nothing on screen, so
+/// when a file asks for its password there is nowhere for the question to
+/// appear, and the share would end with nothing imported and nothing said.
+///
+/// Shows the prompt while a file is waiting and progress while the import
+/// runs on, and calls [onFinished] once neither is true. A second protected
+/// file in the same share simply brings the prompt back.
+///
+/// Keys: the same password keys as [ImportOptionsSheet], since it is the same
+/// prompt.
+class ImportPasswordSheet extends StatelessWidget {
+  /// Creates the sheet.
+  const ImportPasswordSheet({required this.onFinished, super.key});
+
+  /// Invoked when there is nothing left to ask and nothing still importing.
+  final VoidCallback onFinished;
+
+  static bool _isBusy(ImportState state) =>
+      state.status == ImportStatus.awaitingPassword ||
+      state.status == ImportStatus.importing;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocConsumer<ImportCubit, ImportState>(
+      listenWhen: (previous, current) => _isBusy(previous) && !_isBusy(current),
+      listener: (context, state) => onFinished(),
+      builder: (context, state) => SafeArea(
+        child: state.status == ImportStatus.awaitingPassword
+            ? _Password(state: state)
+            : _Importing(state: state),
       ),
     );
   }

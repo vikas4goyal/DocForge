@@ -59,9 +59,9 @@ class AppLockState extends Equatable {
 class AppLockCubit extends Cubit<AppLockState> {
   /// Creates the Cubit over its use cases and the gate it reports to.
   ///
-  /// [onUnlocked] tells the router's gate that this session has authenticated.
+  /// [onUnlocked] tells the lock gate that this session has authenticated.
   /// Injected rather than reached for, because the gate is constructed at the
-  /// composition root and the unlock screen is below the router.
+  /// composition root and the unlock screen only ever sees this Cubit.
   AppLockCubit(this._authenticate, this._isEnabled, {required this.onUnlocked})
     : super(const AppLockState.initial());
 
@@ -82,13 +82,21 @@ class AppLockCubit extends Cubit<AppLockState> {
       ),
     );
 
-    // A disabled lock is already unlocked, and telling the gate is what lets
-    // the router move on without the user tapping anything.
+    // A disabled lock is already unlocked, and telling the gate is what takes
+    // the lock screen away without the user tapping anything.
     if (!enabled) onUnlocked();
   }
 
   /// Prompts for authentication.
+  ///
+  /// Does nothing while a prompt is already up. Two things can ask at nearly
+  /// the same moment — the automatic prompt as the application returns to the
+  /// foreground, and the user's own tap on the unlock control — and the system
+  /// answers a second request with an error, which would then be shown over a
+  /// prompt that is working perfectly well.
   Future<void> authenticate() async {
+    if (state.isAuthenticating) return;
+
     emit(state.copyWith(status: AppLockStatus.authenticating));
 
     final outcome = await _authenticate();

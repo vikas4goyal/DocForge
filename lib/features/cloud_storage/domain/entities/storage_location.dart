@@ -77,13 +77,15 @@ class StorageMigrationCheckpoint extends Equatable {
   /// rollback deletion — see [writtenFiles].
   final List<String> verifiedRelativePaths;
 
-  /// Destination files this migration created, recorded *before* each write.
+  /// Destination files this migration created, recorded as each is written.
   ///
-  /// A write-ahead record: an entry is added only when its path was absent
-  /// and is about to be written, and it is persisted before the write begins.
-  /// After any interruption, every file the migration may have put into the
-  /// destination is listed, including keep-both conflict copies. Nothing that
-  /// belonged to another device ever is.
+  /// An entry is added once the migration has created the file at a path that
+  /// was absent, keep-both conflict copies included, and never before: a path
+  /// listed here is one a cancellation may delete, so it must not be listed
+  /// while another device could still be the one to put a file there. A file
+  /// created in the instant before an interruption can therefore be missing
+  /// from the list; it is then simply kept. Nothing that belonged to another
+  /// device is ever listed.
   ///
   /// Each entry also carries the digest of the bytes the migration wrote. A
   /// cancellation removes a listed file only while its contents still match:

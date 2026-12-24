@@ -154,7 +154,7 @@ Settings SHALL expose camera capture resolution separately from PDF quality, lis
 
 #### Scenario: Camera resolution setting presentation
 - **WHEN** the resolution screen is shown offline in light or dark mode on a phone or tablet at maximum supported text scale
-- **THEN** loading, supported, fallback, and error states remain scrollable and screen-reader accessible and `Key('settings_camera_resolution_retry')` retries a failed capability query without a network request
+- **THEN** loading, supported, fallback, and error states remain scrollable and screen-reader accessible and `Key('settings_camera_resolution_retry')` retries a failed capability query without a network request, and when camera access has been finally refused `Key('settings_camera_resolution_open_settings')` opens the application's page in the system settings
 
 ### Requirement: Default file naming and save location
 The application SHALL allow the user to configure a default file-naming pattern and choose either “Ask each time” or a default folder in which document exports start.

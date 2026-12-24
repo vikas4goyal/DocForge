@@ -56,16 +56,17 @@ void main() {
     if (temporary.existsSync()) temporary.deleteSync(recursive: true);
   });
 
-  Document source({bool protected = false}) => Document(
-    id: sourceId,
-    title: 'Invoice',
-    createdAt: DateTime.utc(2026),
-    updatedAt: DateTime.utc(2026, 2),
-    pageCount: 2,
-    sizeInBytes: 100,
-    libraryPath: LibraryPath.parse('Invoice.pdf'),
-    isProtected: protected,
-  );
+  Document source({bool protected = false, String title = 'Invoice'}) =>
+      Document(
+        id: sourceId,
+        title: title,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026, 2),
+        pageCount: 2,
+        sizeInBytes: 100,
+        libraryPath: LibraryPath.parse('Invoice.pdf'),
+        isProtected: protected,
+      );
 
   List<DocumentPage> pages() => const <DocumentPage>[
     DocumentPage(
@@ -86,8 +87,9 @@ void main() {
     CompressionDestination? destination = CompressionDestination.copy,
     List<int> qualities = const <int>[80, 80],
     bool protected = false,
+    String title = 'Invoice',
   }) {
-    final document = source(protected: protected);
+    final document = source(protected: protected, title: title);
     final plan = PageQualityPlan(
       documentQuality: PdfQualityPercent(value: qualities.first),
       pageOverrides: <String, PdfQualityPercent>{
@@ -328,6 +330,48 @@ void main() {
     });
   });
 
+  test('copy of a title a file cannot be named after is renamed', () async {
+    // The regression: a title is free text, and "Notes: draft" made the copy's
+    // path throw. The exception escaped the commit and the progress dialog
+    // stayed up for good.
+    await seedSource();
+
+    final result = await save()(
+      request(title: 'Notes: draft'),
+      token: CancellationToken(),
+      onProgress: (_) {},
+    );
+
+    expect(result.valueOrNull?.destination, CompressionDestination.copy);
+    expect(
+      File(
+        '${store.rootDirectory.path}/Notes_ draft (compressed).pdf',
+      ).existsSync(),
+      isTrue,
+    );
+  });
+
+  test('copy whose name cannot be made legal fails without throwing', () async {
+    // Long enough that the suffix and extension push it past what a file
+    // name may be, whatever is replaced.
+    await seedSource();
+
+    final result = await save()(
+      request(title: 'a' * LibraryPath.maxNameLength),
+      token: CancellationToken(),
+      onProgress: (_) {},
+    );
+
+    final failure = result.failureOrNull;
+    expect(failure, isA<ValidationFailure>());
+    expect((failure! as ValidationFailure).issue, ValidationIssue.illegalName);
+    expect(writer.saved, isEmpty);
+    expect(
+      File('${store.rootDirectory.path}/Invoice.pdf').readAsStringSync(),
+      'original',
+    );
+  });
+
   test('copy returns library listing failure', () async {
     await seedSource();
     store.listFailure = const Failure.storage();
@@ -435,6 +479,75 @@ void main() {
     expect(writer.updated.single.id, sourceId);
     expect(writer.updated.single.sizeInBytes, 60);
     expect(writer.updated.single.contentModifiedAt, isNotNull);
+  });
+
+  // The Compress screen holds the materialised source for as long as it is
+  // open, and an overwrite borrows it twice more: once to back it up, once to
+  // read the result back. Each borrow has to be given back, or the copy stays
+  // counted as held after the screen has gone and later readers are handed
+  // it instead of the document as it is now. Giving back more than was
+  // borrowed takes the screen's own copy away.
+  group('overwrite gives back exactly the holds it took', () {
+    final outcomes = <String, void Function(CancellationToken token)>{
+      'when it succeeds': (_) {},
+      'when the source cannot be read': (_) =>
+          store.failMaterialiseAt = store.materialiseCalls + 1,
+      'when the backup cannot be made': (_) =>
+          store.directoryMaterialiseAt = store.materialiseCalls + 1,
+      'when publishing fails': (_) => store.failWriteAt = store.writeCalls + 1,
+      'when it is cancelled after publishing': (token) =>
+          store.onWrite = token.cancel,
+      'when the result cannot be read back': (_) =>
+          store.failMaterialiseAt = store.materialiseCalls + 2,
+      'when the result does not verify': (_) =>
+          candidates.verifyFailure = const Failure.pdf(),
+      'when the record cannot be updated': (_) =>
+          writer.updateFailure = const Failure.storage(),
+    };
+
+    for (final MapEntry(key: outcome, value: arrange) in outcomes.entries) {
+      test(outcome, () async {
+        await seedSource();
+        // The screen's own hold, taken when it opened.
+        await store.materialise(LibraryPath.parse('Invoice.pdf'));
+        final token = CancellationToken();
+        arrange(token);
+
+        await save()(
+          request(destination: CompressionDestination.overwrite),
+          token: token,
+          onProgress: (_) {},
+        );
+
+        expect(store.held, 1);
+      });
+    }
+  });
+
+  test('a cancelled or failed overwrite leaves the source readable', () async {
+    await seedSource();
+    await store.materialise(LibraryPath.parse('Invoice.pdf'));
+    final token = CancellationToken();
+    store.onWrite = token.cancel;
+
+    final cancelled = await save()(
+      request(destination: CompressionDestination.overwrite),
+      token: token,
+      onProgress: (_) {},
+    );
+    store
+      ..onWrite = null
+      ..failWriteAt = store.writeCalls + 1;
+    final failed = await save()(
+      request(destination: CompressionDestination.overwrite),
+      token: CancellationToken(),
+      onProgress: (_) {},
+    );
+
+    expect(cancelled.failureOrNull, const Failure.cancelled());
+    expect(failed.failureOrNull, isA<StorageFullFailure>());
+    // The screen still holds its copy and can build the next candidate.
+    expect(store.held, 1);
   });
 
   test('overwrite returns initial materialisation failure', () async {
@@ -603,6 +716,17 @@ void main() {
     expect(blocked.failureOrNull, isA<ValidationFailure>());
     expect(continued.valueOrNull?.hasNoBenefit, isTrue);
     expect(candidates.builds, 1);
+  });
+
+  test('a refused no-benefit candidate stays available for review', () async {
+    // The review that follows has to state the size the user would get.
+    await seedSource();
+    candidates.resultBytes = 120;
+    final operation = save();
+
+    await operation(request(), token: CancellationToken(), onProgress: (_) {});
+
+    expect(operation.retainedCandidate?.exactBytes, 120);
   });
 
   test(
@@ -804,6 +928,15 @@ class _TestStore extends FilesystemPublicFileStore {
   int? directoryMaterialiseAt;
   void Function()? onWrite;
 
+  /// Holds taken and not yet given back, as the Android store counts them.
+  int held = 0;
+
+  @override
+  Future<Result<void>> releaseMaterialised(LibraryPath path) {
+    held--;
+    return super.releaseMaterialised(path);
+  }
+
   @override
   Future<Result<List<PublicEntry>>> list(List<String> folders) async {
     final failure = listFailure;
@@ -828,6 +961,7 @@ class _TestStore extends FilesystemPublicFileStore {
     if (materialiseCalls == failMaterialiseAt) {
       return const Result<String>.failure(Failure.notFound());
     }
+    held++;
     if (materialiseCalls == directoryMaterialiseAt) {
       return Result<String>.success(rootDirectory.path);
     }

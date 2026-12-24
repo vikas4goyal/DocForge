@@ -1,6 +1,8 @@
 /// Tests the viewer rules, use cases and Cubit.
 library;
 
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
@@ -535,6 +537,117 @@ void main() {
       expect(cubit.state.page, 2);
       expect(cubit.state.actionFailure, isA<StorageFailure>());
       await cubit.close();
+    });
+  });
+
+  group('releasing the file the viewer read', () {
+    late RecordingDocumentFileResolver files;
+
+    setUp(() => files = RecordingDocumentFileResolver());
+
+    test('closing the viewer gives the file back', () async {
+      // The regression: nothing ever released it, so on Android every
+      // document opened left a full copy of itself in the cache.
+      final cubit = ViewerHarness(files: files).cubit();
+      await cubit.load();
+      expect(files.released, isEmpty);
+
+      await cubit.close();
+
+      expect(files.released, ['doc-1.pdf']);
+    });
+
+    test('nothing is given back while the document is on screen', () async {
+      final cubit = ViewerHarness(files: files).cubit();
+      addTearDown(cubit.close);
+
+      await cubit.load();
+      cubit.goToPage(2);
+      await cubit.toggleFavourite();
+      await cubit.refreshMetadata();
+
+      expect(files.released, isEmpty);
+    });
+
+    test(
+      'a document renamed while open is released as it was opened',
+      () async {
+        // The file was resolved under the old address. The state now carries
+        // the new one, and releasing by that would miss the copy.
+        final harness = ViewerHarness(files: files);
+        final cubit = harness.cubit();
+        await cubit.load();
+        harness.documents.document = harness.documents.document!.copyWith(
+          libraryPath: LibraryPath.parse('Work/renamed.pdf'),
+        );
+        await cubit.refreshMetadata();
+
+        await cubit.close();
+
+        expect(files.released, ['doc-1.pdf']);
+      },
+    );
+
+    test('leaving while it is still opening gives the file back', () async {
+      // Close runs first and finds nothing to release; the file arrives
+      // afterwards, for a viewer that is no longer there to show it.
+      final opened = Completer<void>();
+      files.gate = opened.future;
+      final cubit = ViewerHarness(files: files).cubit();
+
+      final loading = cubit.load();
+      await cubit.close();
+      expect(files.released, isEmpty);
+
+      opened.complete();
+      await loading;
+
+      expect(files.resolved, ['doc-1.pdf']);
+      expect(files.released, ['doc-1.pdf']);
+    });
+
+    test('a viewer that never opened anything releases nothing', () async {
+      final cubit = ViewerHarness(files: files, documentFound: false).cubit();
+      await cubit.load();
+
+      await cubit.close();
+
+      expect(files.released, isEmpty);
+    });
+
+    test(
+      'a wrong password gives back the file each attempt resolved',
+      () async {
+        final cubit = ViewerHarness(
+          files: files,
+          renderer: FakePdfRenderer(requiredPassword: 'hunter2'),
+        ).cubit();
+
+        await cubit.load();
+        await cubit.unlock('wrong');
+
+        // Two attempts, two copies resolved, neither of them shown.
+        expect(cubit.state.status, ViewerStatus.locked);
+        expect(files.released, ['doc-1.pdf', 'doc-1.pdf']);
+
+        await cubit.unlock('hunter2');
+        expect(cubit.state.status, ViewerStatus.ready);
+        expect(files.released, hasLength(2));
+
+        await cubit.close();
+        expect(files.released, hasLength(3));
+      },
+    );
+
+    test('a file that will not open is given back', () async {
+      final harness = ViewerHarness(
+        files: files,
+        renderer: FakePdfRenderer(failure: const Failure.corruptFile()),
+      );
+
+      await harness.open(const DocumentId('doc-1'));
+
+      expect(files.released, ['doc-1.pdf']);
     });
   });
 

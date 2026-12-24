@@ -1,19 +1,25 @@
 package com.bruxkey.docscanly
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.OsConstants
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.UUID
 
 /**
  * Bridges the user-visible `Documents/DocScanly` folder to Dart.
@@ -31,13 +37,26 @@ import java.io.IOException
  * Every method reports failures through the error codes `MediaStoreChannel`
  * on the Dart side knows how to interpret: `storage_full`, `not_found` and
  * `nested_unsupported`.
+ *
+ * Calls are handled on a background task queue, never on the main thread:
+ * several of them copy a whole PDF or walk a folder tree, and doing that on
+ * the main thread froze the interface for as long as the copy took. The queue
+ * is serial, so calls still run one at a time in the order Dart sent them, and
+ * each one replies from the queue's thread, which the engine allows for a
+ * handler registered this way. Nothing here touches a view or any other
+ * main-thread-only object.
  */
 class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallHandler {
 
     private var channel: MethodChannel? = null
 
     fun attach(messenger: BinaryMessenger) {
-        channel = MethodChannel(messenger, CHANNEL_NAME).also { it.setMethodCallHandler(this) }
+        channel = MethodChannel(
+            messenger,
+            CHANNEL_NAME,
+            StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue(),
+        ).also { it.setMethodCallHandler(this) }
     }
 
     fun detach() {
@@ -48,6 +67,7 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "needsStoragePermission" -> result.success(needsStoragePermission())
                 "migrateLegacyLibrary" -> {
                     LegacyMediaStoreMigration(context).run()
                     result.success(null)
@@ -82,6 +102,12 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
                 )
                 "listFolders" -> result.success(
                     listFolders(call.argument<String>("relativePath")!!)
+                )
+                "stat" -> result.success(
+                    stat(
+                        call.argument<String>("relativePath")!!,
+                        call.argument<String>("displayName")!!,
+                    )
                 )
                 "writeFile" -> {
                     writeFile(
@@ -148,9 +174,7 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
         } catch (error: IOException) {
             // ENOSPC surfaces as an IOException whose message names the
             // condition; there is no typed exception for a full volume.
-            if (error.message?.contains("space", ignoreCase = true) == true ||
-                error.message?.contains("ENOSPC") == true
-            ) {
+            if (isStorageFull(error)) {
                 result.error(ERROR_STORAGE_FULL, error.message, null)
             } else {
                 result.error(ERROR_IO, error.message, null)
@@ -164,6 +188,23 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
             result.error(ERROR_IO, error.message, null)
         }
     }
+
+    // ── Permission ───────────────────────────────────────────────────
+
+    /**
+     * Whether the library cannot be reached until the user grants storage
+     * access.
+     *
+     * Only ever true before API 29. Those versions reach `Documents/DocScanly`
+     * through the filesystem, which needs the legacy write permission granted
+     * at runtime; without it every save, listing and move fails with a bare
+     * "permission denied". From API 29 on MediaStore needs no permission, so
+     * the answer is always false and nothing is ever asked of the user.
+     */
+    private fun needsStoragePermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
 
     // ── Folders ──────────────────────────────────────────────────────
 
@@ -300,6 +341,37 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
             )
         }
 
+    /**
+     * Copies [sourcePath] to [displayName], replacing an item of that name.
+     *
+     * The item being replaced is removed only after its replacement has been
+     * written out in full. It used to be deleted first, so a write that then
+     * failed part-way (a full disk, a refused insert, the process dying) left
+     * the user with neither the old document nor the new one.
+     */
+    /**
+     * Whether [error] reports a volume with no room left.
+     *
+     * The system's own wording is matched, not the bare word "space": these
+     * messages often carry a path, and a folder or document called
+     * "Workspace" turned every ordinary failure into "storage full".
+     */
+    private fun isStorageFull(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current is ErrnoException && current.errno == OsConstants.ENOSPC) return true
+            val message = current.message
+            if (message != null &&
+                (message.contains("ENOSPC") ||
+                    message.contains("No space left on device", ignoreCase = true))
+            ) {
+                return true
+            }
+            current = if (current.cause === current) null else current.cause
+        }
+        return false
+    }
+
     private fun writeFile(relativePath: String, displayName: String, sourcePath: String) {
         val source = File(sourcePath)
         if (!source.exists()) throw FileNotFoundException(sourcePath)
@@ -307,40 +379,152 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val destination = legacyFile(relativePath, displayName)
             destination.parentFile?.mkdirs()
-            source.copyTo(destination, overwrite = true)
+            // Written beside the destination and renamed over it: a rename
+            // within one folder replaces the old file in a single step, so a
+            // reader sees the old bytes or the new ones and never a mixture.
+            // Dot-prefixed so no listing shows the half-written copy.
+            val staged = File(destination.parentFile, ".${UUID.randomUUID()}.tmp")
+            try {
+                source.copyTo(staged, overwrite = true)
+                if (!staged.renameTo(destination)) {
+                    // No name in the message: the handler above looks for
+                    // the word "space" in it to recognise a full disk, and a
+                    // document called "Workspace" must not read as one.
+                    throw IOException("cannot replace the existing document")
+                }
+            } catch (error: Exception) {
+                staged.delete()
+                throw error
+            }
             return
         }
 
-        // Replace rather than accumulate: MediaStore will happily create a
-        // second row with the same display name, which would show the user two
-        // identical files where they asked for one.
-        findId(relativePath, displayName)?.let {
-            context.contentResolver.delete(itemUri(it), null, null)
+        val resolver = context.contentResolver
+        val existing = findId(relativePath, displayName)
+
+        // MediaStore will not hold two rows of one name in one folder: it
+        // would quietly rename the second. So while the old item still has
+        // the name, the replacement is written under a stand-in name and
+        // takes the real one only once the old item is gone.
+        val uri = insertPending(
+            relativePath,
+            if (existing == null) displayName else stagingNameFor(displayName),
+        )
+
+        try {
+            copyInto(uri, source)
+            // Replace rather than accumulate: two rows of the same name would
+            // show the user two identical files where they asked for one.
+            if (existing != null &&
+                resolver.delete(itemUri(existing), null, null) == 0 &&
+                findId(relativePath, displayName) != null
+            ) {
+                // The old item would not go, so its name is still taken and
+                // the replacement could only land under some other name.
+                throw IOException("cannot remove the document being replaced")
+            }
+        } catch (error: Exception) {
+            // Nothing has been lost yet: the old item is still in place, so
+            // only the unfinished replacement is removed.
+            deleteAfterFailure(uri, error)
+            throw error
         }
-
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-            put(MediaStore.MediaColumns.MIME_TYPE, PDF_MIME_TYPE)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, normalise(relativePath))
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-
-        val uri = context.contentResolver.insert(collection(), values)
-            ?: throw UnsupportedOperationException("insert refused for $relativePath")
-
-        context.contentResolver.openOutputStream(uri)?.use { output ->
-            source.inputStream().use { it.copyTo(output) }
-        } ?: throw IOException("cannot open $uri for writing")
 
         // Clearing IS_PENDING is what publishes the row; until then no other
         // application can see the file, so a failed write leaves nothing
         // half-visible in the user's folder.
-        context.contentResolver.update(
-            uri,
-            ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
-            null,
-            null,
-        )
+        val published = try {
+            resolver.update(
+                uri,
+                ContentValues().apply {
+                    if (existing != null) put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                },
+                null,
+                null,
+            )
+        } catch (error: Exception) {
+            abandonUnpublished(uri, replacedExisting = existing != null, cause = error)
+            throw error
+        }
+        if (published == 0) {
+            val failure = IOException("cannot publish $uri")
+            abandonUnpublished(uri, replacedExisting = existing != null, cause = failure)
+            throw failure
+        }
+    }
+
+    /**
+     * Deals with a fully written row that could not be published.
+     *
+     * When nothing was replaced the row is simply removed. When the old item
+     * has already been removed, this row holds the only copy of the
+     * document, so it is never deleted: it is published under its stand-in
+     * name instead, where the user can still find and open it, and the
+     * caller is told the write failed.
+     */
+    private fun abandonUnpublished(uri: Uri, replacedExisting: Boolean, cause: Exception) {
+        if (!replacedExisting) {
+            deleteAfterFailure(uri, cause)
+            return
+        }
+        try {
+            context.contentResolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                null,
+                null,
+            )
+        } catch (rescue: Exception) {
+            // The original failure is the one worth reporting.
+            cause.addSuppressed(rescue)
+        }
+    }
+
+    /** Inserts an unpublished row for [displayName] and returns its address. */
+    private fun insertPending(relativePath: String, displayName: String): Uri =
+        context.contentResolver.insert(
+            collection(),
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, PDF_MIME_TYPE)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, normalise(relativePath))
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            },
+        ) ?: throw UnsupportedOperationException("insert refused for $relativePath")
+
+    /** Copies the bytes of [source] into the row at [uri]. */
+    private fun copyInto(uri: Uri, source: File) {
+        context.contentResolver.openOutputStream(uri)?.use { output ->
+            source.inputStream().use { it.copyTo(output) }
+        } ?: throw IOException("cannot open $uri for writing")
+    }
+
+    /** Removes the row at [uri] after [cause], without hiding [cause]. */
+    private fun deleteAfterFailure(uri: Uri, cause: Exception) {
+        try {
+            context.contentResolver.delete(uri, null, null)
+        } catch (cleanup: Exception) {
+            // The original failure is the one worth reporting.
+            cause.addSuppressed(cleanup)
+        }
+    }
+
+    /**
+     * The stand-in name a replacement is written under.
+     *
+     * Built from the document's own name so that, in the one case where it is
+     * left behind (see [abandonUnpublished]), the user can tell which document
+     * it is. Kept to `.pdf`, because MediaStore appends the extension of the
+     * MIME type to any name that lacks it.
+     */
+    private fun stagingNameFor(displayName: String): String {
+        var stem = displayName.substringBeforeLast('.').take(STAGING_STEM_LENGTH)
+        // Cutting between the two halves of a character outside the basic
+        // plane would leave half of it, which is not a legal file name.
+        if (stem.isNotEmpty() && stem.last().isHighSurrogate()) stem = stem.dropLast(1)
+        val unique = UUID.randomUUID().toString().take(8)
+        return "$stem (saving $unique).pdf"
     }
 
     /**
@@ -377,20 +561,10 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
         }
 
         val resolver = context.contentResolver
-        val uri = resolver.insert(
-            collection(),
-            ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                put(MediaStore.MediaColumns.MIME_TYPE, PDF_MIME_TYPE)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, normalise(relativePath))
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            },
-        ) ?: throw UnsupportedOperationException("insert refused for $relativePath")
+        val uri = insertPending(relativePath, displayName)
 
         try {
-            resolver.openOutputStream(uri)?.use { output ->
-                source.inputStream().use { it.copyTo(output) }
-            } ?: throw IOException("cannot open $uri for writing")
+            copyInto(uri, source)
 
             val published = resolver.update(
                 uri,
@@ -409,12 +583,7 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
                 "token" to ContentUris.parseId(uri).toString(),
             )
         } catch (error: Exception) {
-            try {
-                resolver.delete(uri, null, null)
-            } catch (cleanup: Exception) {
-                // The original failure is the one worth reporting.
-                error.addSuppressed(cleanup)
-            }
+            deleteAfterFailure(uri, error)
             throw error
         }
     }
@@ -441,27 +610,48 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
     /** Tells the file now at a path from any other that could be put there. */
     private fun legacyToken(file: File): String = "${file.length()}:${file.lastModified()}"
 
+    /**
+     * Copies an item out to [destinationPath], replacing a copy already there.
+     *
+     * Written to a temporary file in the same folder and renamed over the
+     * destination. The destination used to be emptied and refilled in place,
+     * so a viewer that still had the previous copy open could read a mixture
+     * of the old bytes and the new ones. A rename swaps the whole file in one
+     * step: a reader that has the old copy open keeps reading the old copy.
+     */
     private fun copyToCache(
         relativePath: String,
         displayName: String,
         destinationPath: String,
     ) {
         val destination = File(destinationPath)
-        destination.parentFile?.mkdirs()
+        val folder = destination.absoluteFile.parentFile
+            ?: throw IOException("the cached copy has no folder to go in")
+        // Each cached copy sits in a folder of its own, which is not there
+        // the first time a document is opened.
+        folder.mkdirs()
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            val source = legacyFile(relativePath, displayName)
-            if (!source.exists()) throw FileNotFoundException(relativePath + displayName)
-            source.copyTo(destination, overwrite = true)
-            return
+        val temporary = File(folder, ".${UUID.randomUUID()}.tmp")
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                val source = legacyFile(relativePath, displayName)
+                if (!source.exists()) throw FileNotFoundException(relativePath + displayName)
+                source.copyTo(temporary, overwrite = true)
+            } else {
+                val id = findId(relativePath, displayName)
+                    ?: throw FileNotFoundException(relativePath + displayName)
+
+                context.contentResolver.openInputStream(itemUri(id))?.use { input ->
+                    temporary.outputStream().use { input.copyTo(it) }
+                } ?: throw FileNotFoundException(relativePath + displayName)
+            }
+            if (!temporary.renameTo(destination)) {
+                throw IOException("cannot replace the cached copy")
+            }
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
         }
-
-        val id = findId(relativePath, displayName)
-            ?: throw FileNotFoundException(relativePath + displayName)
-
-        context.contentResolver.openInputStream(itemUri(id))?.use { input ->
-            destination.outputStream().use { input.copyTo(it) }
-        } ?: throw FileNotFoundException(relativePath + displayName)
     }
 
     private fun moveFile(
@@ -580,6 +770,35 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
     }
 
     /**
+     * The size and modified time of one item, or null when there is none.
+     *
+     * Asked before a cached copy of a document is reused, which is every time
+     * one is opened. Listing the whole folder to read one row would make that
+     * cost grow with the size of the folder.
+     */
+    private fun stat(relativePath: String, displayName: String): Map<String, Any?>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val file = legacyFile(relativePath, displayName)
+            if (!file.isFile) return null
+            return mapOf("size" to file.length(), "modified" to (file.lastModified() / 1000))
+        }
+
+        context.contentResolver.query(
+            collection(),
+            arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+            arrayOf(normalise(relativePath), displayName),
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                return mapOf("size" to cursor.getLong(0), "modified" to cursor.getLong(1))
+            }
+        }
+        return null
+    }
+
+    /**
      * Walks the filesystem directly, for API levels before scoped storage.
      */
     private fun legacyQuery(relativePath: String, recursive: Boolean): List<Map<String, Any?>> {
@@ -638,6 +857,10 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
     private companion object {
         const val CHANNEL_NAME = "com.bruxkey.docscanly/media_store"
         const val PDF_MIME_TYPE = "application/pdf"
+
+        // Leaves room for the suffix a stand-in name adds, inside the length
+        // a file name may have, whatever script the title is written in.
+        const val STAGING_STEM_LENGTH = 50
         const val ERROR_NOT_FOUND = "not_found"
         const val ERROR_ALREADY_EXISTS = "already_exists"
         const val ERROR_STORAGE_FULL = "storage_full"

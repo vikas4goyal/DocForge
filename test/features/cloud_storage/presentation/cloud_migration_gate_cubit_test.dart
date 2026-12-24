@@ -243,6 +243,88 @@ void main() {
     await cubit.close();
   });
 
+  // A move that threw left the gate on its last progress figure for good: no
+  // reason shown, nothing to retry, and an unhandled error behind it.
+  blocTest<CloudMigrationGateCubit, CloudMigrationGateState>(
+    'a move that throws is shown as a failure the user can retry',
+    build: () => CloudMigrationGateCubit(
+      runMigration:
+          ({
+            required source,
+            required destination,
+            onProgress,
+            shouldCancel,
+          }) async {
+            onProgress!(_progress(StorageMigrationPhase.copying, 1));
+            throw StateError('document vanished');
+          },
+    ),
+    act: (cubit) => cubit.start(),
+    skip: 2,
+    expect: () => [
+      isA<CloudMigrationGateState>()
+          .having(
+            (state) => state.status,
+            'status',
+            CloudMigrationGateStatus.failed,
+          )
+          .having((state) => state.failure, 'failure', isA<UnexpectedFailure>())
+          .having((state) => state.completedFiles, 'completedFiles', 1),
+    ],
+    verify: (cubit) async {
+      expect(await cubit.continueOnDevice(), isTrue);
+    },
+  );
+
+  test('a retry after a move that threw runs the move again', () async {
+    var runs = 0;
+    final cubit = CloudMigrationGateCubit(
+      runMigration:
+          ({
+            required source,
+            required destination,
+            onProgress,
+            shouldCancel,
+          }) async {
+            if (runs++ == 0) throw StateError('first attempt');
+            return const Result<void>.success(null);
+          },
+    );
+
+    await cubit.start();
+    expect(cubit.state.status, CloudMigrationGateStatus.failed);
+    await cubit.retry();
+
+    expect(runs, 2);
+    expect(cubit.state.status, CloudMigrationGateStatus.completed);
+    await cubit.close();
+  });
+
+  blocTest<CloudMigrationGateCubit, CloudMigrationGateState>(
+    'a move that throws after the switch still continues to iCloud',
+    build: () => CloudMigrationGateCubit(
+      runMigration:
+          ({
+            required source,
+            required destination,
+            onProgress,
+            shouldCancel,
+          }) async {
+            onProgress!(_progress(StorageMigrationPhase.cleaning, 2));
+            throw StateError('cleanup');
+          },
+    ),
+    act: (cubit) => cubit.start(),
+    skip: 2,
+    expect: () => const [
+      CloudMigrationGateState(
+        status: CloudMigrationGateStatus.completed,
+        completedFiles: 2,
+        totalFiles: 2,
+      ),
+    ],
+  );
+
   test('progress is bounded and running reflects the phase', () {
     const copying = CloudMigrationGateState(
       status: CloudMigrationGateStatus.copying,

@@ -17,7 +17,9 @@ import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/features/app_shell/presentation/screens/app_tab_scaffold.dart';
+import 'package:doc_scanly/features/document_import/domain/repositories/import_repository.dart';
 import 'package:doc_scanly/features/document_import/presentation/cubit/import_cubit.dart';
+import 'package:doc_scanly/features/document_import/presentation/cubit/import_state.dart';
 import 'package:doc_scanly/features/document_import/presentation/import_keys.dart';
 import 'package:doc_scanly/features/document_import/presentation/screens/import_options_sheet.dart';
 import 'package:doc_scanly/features/document_import/presentation/widgets/shared_content_watcher.dart';
@@ -101,8 +103,8 @@ ScreenBuilder buildHomeScreen({
             key: ImportKeys.sharedContentWatcher,
             takePending: importing.takePending,
             watchShared: importing.watchShared,
-            onContent: (paths) =>
-                importShared(dashboardContext, paths, importing, creationFlow),
+            onContent: (files) =>
+                importShared(dashboardContext, files, importing, creationFlow),
             child: DashboardScreen(
               thumbnails: library.thumbnailSource,
               onLibraryRefresh: onLibraryRefresh,
@@ -188,14 +190,17 @@ class _TabShellState extends State<_TabShell> {
   }
 }
 
-/// Imports [paths] handed to DocScanly by another application.
+/// Imports [files] handed to DocScanly by another application.
 ///
 /// Goes straight to importing rather than showing the sources: the user already
 /// chose what to send and where to send it, and asking them again would be a
 /// question with one answer.
+///
+/// The one question that can still come up is a protected PDF's password,
+/// which is asked in a sheet of its own.
 Future<void> importShared(
   BuildContext context,
-  List<String> paths,
+  List<SharedFile> files,
   ImportModule importing,
   CreationModule creationFlow,
 ) async {
@@ -203,16 +208,27 @@ Future<void> importShared(
     importing.gallery,
     importing.files,
     importing.importFiles,
+    // A shared file is a private copy made for this import. Given back when
+    // the import has finished with it, or the cache would keep every file
+    // ever shared into the app.
+    releaseSource: importing.releaseShared.call,
   );
 
   try {
-    await cubit.fromShareSheet(paths);
+    await cubit.fromShareSheet(files);
+    if (!context.mounted) return;
+
+    await askForSharedPasswords(context, cubit);
     if (!context.mounted) return;
 
     final state = cubit.state;
     final bundle = state.bundle;
 
     if (bundle != null) {
+      // Review says nothing about the rest of the share, so a PDF that came
+      // with the images, or a file that could not be imported, is reported
+      // here or not at all.
+      if (state.hasOutcomeToReport) report(context, state.outcomeMessage);
       await reviewImportedPages(context, bundle, creationFlow);
     } else if (state.imported.isNotEmpty) {
       report(context, state.outcomeMessage);
@@ -229,6 +245,81 @@ Future<void> importShared(
     }
   } finally {
     await cubit.close();
+  }
+}
+
+/// Asks for the password of each protected PDF in a share, one at a time.
+///
+/// Returns once [cubit] has nothing left to ask and nothing still importing.
+/// Does nothing when no file asked.
+///
+/// Public only so it can be tested without the rest of the application: a
+/// protected PDF shared in from another application used to end here with no
+/// prompt and no message, and nothing but a device showed it.
+Future<void> askForSharedPasswords(
+  BuildContext context,
+  ImportCubit cubit,
+) async {
+  while (cubit.state.status == ImportStatus.awaitingPassword) {
+    if (!context.mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      // Sized to its content and lifted clear of the keyboard, which opens
+      // with the sheet because the password field takes focus.
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final sheet = ModalRoute.of(sheetContext);
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+          ),
+          child: BlocProvider.value(
+            value: cubit,
+            child: ImportPasswordSheet(onFinished: () => _closeOwnSheet(sheet)),
+          ),
+        );
+      },
+    );
+
+    // Reached with the question still open only when the sheet was swiped
+    // away or dismissed by a tap outside it. That is an answer too: no.
+    if (cubit.state.status == ImportStatus.awaitingPassword) {
+      await cubit.cancelPassword();
+    } else if (cubit.state.isImporting) {
+      // Dismissed while the rest of the share was still importing. Waited
+      // for, so what follows reports the outcome and not a half-way state.
+      await cubit.stream.firstWhere(
+        (state) => !state.isImporting,
+        orElse: () => cubit.state,
+      );
+    }
+  }
+}
+
+/// Closes the sheet shown on [sheet], and no other route.
+///
+/// [sheet] is the route the sheet was built in, read with `ModalRoute.of` from
+/// the sheet's own builder.
+///
+/// An import closes its sheet when it finishes, which can be long after the
+/// sheet opened — and a file shared into the app meanwhile opens a password
+/// prompt above it. `Navigator.pop` closes whatever is on top, so the finished
+/// import closed that prompt instead of its own sheet, and the prompt read
+/// being closed as its file being declined.
+///
+/// Does nothing when the sheet has already gone, so one swiped away while its
+/// import ran on does not take the screen underneath with it.
+void _closeOwnSheet(Route<Object?>? sheet) {
+  final navigator = sheet?.navigator;
+  if (sheet == null || navigator == null || !sheet.isActive) return;
+
+  if (sheet.isCurrent) {
+    // On top, as it almost always is: the ordinary close, animation and all.
+    navigator.pop();
+  } else {
+    navigator.removeRoute(sheet);
   }
 }
 
@@ -249,45 +340,51 @@ Future<void> openImportSheet(
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (sheetContext) => BlocProvider(
-      create: (_) => ImportCubit(
-        importing.gallery,
-        importing.files,
-        importing.importFiles,
-        folders: folders,
-      ),
-      child: ImportOptionsSheet(
-        onScan: () => Navigator.of(sheetContext).pop(),
-        onOpenSettings: permissions.openSettings,
-        onReadyForReview: (bundle) {
-          Navigator.of(sheetContext).pop();
-          unawaited(
-            reviewImportedPages(
-              context,
-              bundle,
-              creationFlow,
-              folders: folders,
-            ),
-          );
-        },
-        onImported: (state) {
-          Navigator.of(sheetContext).pop();
-          report(context, state.outcomeMessage);
-          if (state.imported.length == 1) {
+    builder: (sheetContext) {
+      // This sheet too closes itself when its import finishes, by which time a
+      // shared file's password prompt may be open above it.
+      final sheet = ModalRoute.of(sheetContext);
+      return BlocProvider(
+        create: (_) => ImportCubit(
+          importing.gallery,
+          importing.files,
+          importing.importFiles,
+          folders: folders,
+        ),
+        child: ImportOptionsSheet(
+          onScan: () => _closeOwnSheet(sheet),
+          onOpenSettings: permissions.openSettings,
+          onReadyForReview: (bundle) {
+            _closeOwnSheet(sheet);
             unawaited(
-              context.push(AppRoutes.documentView(state.imported.single.id)),
+              reviewImportedPages(
+                context,
+                bundle,
+                creationFlow,
+                folders: folders,
+              ),
             );
-            return;
-          }
-          // The dashboard is built once and kept alive by the tab shell's
-          // IndexedStack, so nothing rebuilds it when the sheet closes over
-          // it. Without this the user is told "1 document imported" while
-          // looking at a library that still appears empty, and it stays that
-          // way until the application is relaunched.
-          unawaited(reloadDashboard(context));
-        },
-      ),
-    ),
+          },
+          onNotice: (message) => report(context, message),
+          onImported: (state) {
+            _closeOwnSheet(sheet);
+            report(context, state.outcomeMessage);
+            if (state.imported.length == 1) {
+              unawaited(
+                context.push(AppRoutes.documentView(state.imported.single.id)),
+              );
+              return;
+            }
+            // The dashboard is built once and kept alive by the tab shell's
+            // IndexedStack, so nothing rebuilds it when the sheet closes over
+            // it. Without this the user is told "1 document imported" while
+            // looking at a library that still appears empty, and it stays
+            // that way until the application is relaunched.
+            unawaited(reloadDashboard(context));
+          },
+        ),
+      );
+    },
   );
 }
 

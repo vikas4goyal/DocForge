@@ -41,6 +41,26 @@ class AppSpacing {
   ///
   /// 16 on phones, 24 from 600dp, matching the compact breakpoint.
   double gutterFor(double width) => width >= 600 ? xl : l;
+
+  /// The widest a single column of rows or form controls grows, gutters
+  /// included.
+  ///
+  /// Past this a text field or a button stops reading as one control and the
+  /// screen looks like a phone layout stretched over a tablet.
+  double get readableWidth => 720;
+
+  /// The space left each side when a single column is centred in [width].
+  ///
+  /// Zero until the layout is wider than [readableWidth].
+  double readableInsetFor(double width) =>
+      width > readableWidth ? (width - readableWidth) / 2 : 0;
+
+  /// The horizontal gutter for a screen that is one column of rows or controls.
+  ///
+  /// [gutterFor] plus [readableInsetFor]. Used as padding inside the scrollable
+  /// rather than as a width around it, so the whole screen still scrolls.
+  double readableGutterFor(double width) =>
+      gutterFor(width) + readableInsetFor(width);
 }
 
 /// The three-step radius hierarchy: shape tells the user what a thing is.

@@ -235,7 +235,10 @@ final class DocScanlyICloudBridge: NSObject, FlutterStreamHandler,
     guard
       let values = arguments as? [String: Any],
       let relative = values["relativePath"] as? String,
-      !relative.contains(".."),
+      // Only a whole path component of ".." climbs out of the folder. Looking
+      // for the two dots anywhere in the path also turned away honest names
+      // such as "Report..final.pdf", which then could never be downloaded.
+      !relative.components(separatedBy: "/").contains(".."),
       !relative.hasPrefix("/")
     else {
       result(FlutterError(code: "invalid_arguments", message: nil, details: nil))
@@ -336,7 +339,14 @@ final class DocScanlyICloudBridge: NSObject, FlutterStreamHandler,
     return current
   }
 
-  @objc private func identityDidChange() { eventSink?(nil) }
+  @objc private func identityDidChange() {
+    // The system posts this notification on whichever thread noticed the
+    // change, and an event sink may only be called on the main thread. The
+    // sink is also set and cleared there, so it is read there too.
+    DispatchQueue.main.async { [weak self] in
+      self?.eventSink?(nil)
+    }
+  }
 
   func onListen(
     withArguments arguments: Any?,

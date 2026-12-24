@@ -13,6 +13,7 @@ import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/document_file_resolver.dart';
 import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/features/document_library/domain/repositories/library_repositories.dart';
+import 'package:doc_scanly/features/document_library/infrastructure/datasource/document_file_store.dart';
 import 'package:doc_scanly/features/document_library/infrastructure/document_page_cache.dart';
 
 /// Renders one PDF page into PNG bytes at a bounded width.
@@ -38,7 +39,10 @@ class LibraryDocumentPageAccessRepository
   }) : _cache =
            cache ??
            DocumentPageCacheMaintenance(
-             root: Directory('${_cacheDirectory.path}/document-pages'),
+             root: Directory(
+               '${_cacheDirectory.path}/'
+               '${LocalDocumentFileStore.renderedPagesDirectoryName}',
+             ),
            );
 
   final PageRepository _pages;
@@ -223,7 +227,9 @@ class LibraryDocumentPageAccessRepository
   ) {
     final fingerprint =
         '${document.sizeInBytes}-${document.updatedAt.millisecondsSinceEpoch}';
-    return '${_cacheDirectory.path}/document-pages/${document.id.value}/'
+    return '${_cacheDirectory.path}/'
+        '${LocalDocumentFileStore.renderedPagesDirectoryName}/'
+        '${document.id.value}/'
         '$fingerprint/${purpose.name}-${page.pageNumber}.png';
   }
 

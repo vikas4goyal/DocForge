@@ -198,6 +198,13 @@ class SaveCompressedPdf {
   final Directory _workingDirectory;
   CompressionCommitResult? _completed;
 
+  /// The candidate this route is holding, when it holds one.
+  ///
+  /// A commit refused for lack of benefit leaves its candidate here, so the
+  /// review that follows can state the size the user would actually get
+  /// rather than fall back on the original's.
+  PdfCandidate? get retainedCandidate => _cache.candidate;
+
   /// Immediately builds or reuses a candidate, then commits it exactly once.
   ///
   /// A candidate that does not reduce bytes requires [allowNoBenefit]. The
@@ -356,6 +363,12 @@ class SaveCompressedPdf {
     CancellationToken token,
   ) async {
     final source = request.source;
+    // Borrowed, and given back on every way out. On Android this is the very
+    // cache file the open Compress screen builds its candidates from, but the
+    // store counts who holds it: giving back this borrow leaves the screen's
+    // own hold, and its file, in place. Keeping it instead left the copy
+    // counted as held after the screen had closed, so it was never refreshed
+    // and later readers could be shown the document as it used to be.
     final materialised = await _store.materialise(source.libraryPath);
     if (materialised case Failed(:final failure)) {
       return Result<CompressionCommitResult>.failure(failure);
@@ -397,6 +410,7 @@ class SaveCompressedPdf {
           return await _rollbackOverwrite(source, backupPath, failure);
         }
       } finally {
+        // The second borrow, taken only to read the result back.
         await _store.releaseMaterialised(source.libraryPath);
       }
 
@@ -456,13 +470,28 @@ class SaveCompressedPdf {
       for (final entry in listed.valueOrNull!)
         if (!entry.isFolder) entry.name,
     };
-    final desired = LibraryPath.pdfFileName('${source.title} (compressed)');
-    return Result<LibraryPath>.success(
-      LibraryPath.inFolder(
-        source.libraryPath.folders,
-        LibraryPath.deduplicate(desired, taken),
-      ),
-    );
+    // A title is free text and a file name is not: a document called
+    // "Notes: draft" is legal, a file of that name is refused. Sanitised and
+    // caught, because an exception here used to escape the whole commit and
+    // leave its progress dialog up with nothing able to close it.
+    try {
+      final desired = LibraryPath.pdfFileName(
+        LibraryPath.sanitiseName('${source.title} (compressed)'),
+      );
+      return Result<LibraryPath>.success(
+        LibraryPath.inFolder(
+          source.libraryPath.folders,
+          LibraryPath.deduplicate(desired, taken),
+        ),
+      );
+    } on InvalidLibraryPath catch (error) {
+      return Result<LibraryPath>.failure(
+        Failure.validation(
+          issue: ValidationIssue.illegalName,
+          debugDetail: '$error',
+        ),
+      );
+    }
   }
 
   Future<void> _discard(PdfCandidate candidate) async {

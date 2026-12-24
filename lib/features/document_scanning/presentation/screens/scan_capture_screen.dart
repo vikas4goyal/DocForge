@@ -76,16 +76,101 @@ class ScanCaptureScreen extends StatefulWidget {
   State<ScanCaptureScreen> createState() => _ScanCaptureScreenState();
 }
 
-class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
+class _ScanCaptureScreenState extends State<ScanCaptureScreen>
+    with WidgetsBindingObserver {
+  /// Set by whichever exit is taken first, and never cleared.
+  ///
+  /// Every way out awaits something before it leaves — the camera being
+  /// released, the session being discarded — and the controls stay live while
+  /// it does. Without this a second tap in that gap, or Cancel pressed while a
+  /// shot is still being taken, ran a second exit: two pops, the second of
+  /// which removed the screen *underneath* this one.
+  bool _leaving = false;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Straight to the system permission prompt: no custom message in front of
     // it (App Review guideline 5.1.1(iv)). A refusal lands on the
     // permission-denied view, which links to Settings.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => context.read<ScanCaptureCubit>().start(),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(context.read<ScanCaptureCubit>().start());
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from Settings, most likely: if access was granted there, the camera
+    // should simply open rather than leave the refusal on screen.
+    if (state != AppLifecycleState.resumed || _leaving || !mounted) return;
+    unawaited(context.read<ScanCaptureCubit>().recheckCameraAccess());
+  }
+
+  /// Abandons the scan and leaves.
+  Future<void> _cancel() async {
+    if (_leaving) return;
+    _leaving = true;
+
+    await context.read<ScanCaptureCubit>().abandon();
+    // Gone already — the system back gesture, say — so there is nothing left
+    // of this screen to leave, and the callback would pop someone else's.
+    if (!mounted) return;
+    widget.onCancelled();
+  }
+
+  /// Keeps what was captured and leaves.
+  Future<void> _finish() async {
+    if (_leaving) return;
+    final cubit = context.read<ScanCaptureCubit>();
+    // Not while a shot is being taken. Leaving now would release the camera
+    // under it, and the page — one the user watched being captured — would
+    // land after this screen had stopped handing pages on. The control is
+    // drawn disabled for the same stretch; this covers the frame before it is.
+    if (cubit.state.status == ScanCaptureStatus.capturing) return;
+    _leaving = true;
+
+    await cubit.release();
+    if (!mounted) return;
+    widget.onFinished();
+  }
+
+  /// Takes one page and, outside batch mode, leaves with it.
+  Future<void> _shoot() async {
+    if (_leaving) return;
+    final cubit = context.read<ScanCaptureCubit>();
+
+    final before = cubit.pages.length;
+    await cubit.capture();
+    // Cancelled, or closed, while the shot was being taken: the session this
+    // page belonged to has been thrown away.
+    if (_leaving || !mounted) return;
+
+    // Only when a page actually landed: a refused permission or a full disk
+    // leaves the count unchanged, and opening an editor over nothing would
+    // turn a failed shot into a puzzle.
+    if (cubit.pages.length > before) {
+      await widget.onPageCaptured(cubit.pages.length - 1, cubit.pages.last);
+      if (_leaving || !mounted) return;
+    }
+
+    // In batch mode the preview stays put for the next page, which is exactly
+    // what batch mode means.
+    if (!cubit.state.batchMode && cubit.pages.isNotEmpty) {
+      _leaving = true;
+      // Navigation does not need to wait for the native camera controller to
+      // dispose. `release` and Cubit teardown are both idempotent, so the crop
+      // preview can open while the device resource is released in the
+      // background.
+      unawaited(cubit.release());
+      widget.onFinished();
+    }
   }
 
   @override
@@ -124,10 +209,7 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
             leading: IconButton(
               key: ScanKeys.captureCancelButton,
               tooltip: 'Cancel scanning',
-              onPressed: () async {
-                await context.read<ScanCaptureCubit>().abandon();
-                widget.onCancelled();
-              },
+              onPressed: _cancel,
               icon: const Icon(Icons.close),
             ),
             actions: [
@@ -197,8 +279,8 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
               ? null
               : _CaptureControls(
                   state: state,
-                  onFinished: widget.onFinished,
-                  onPageCaptured: widget.onPageCaptured,
+                  onShutter: _shoot,
+                  onDone: _finish,
                 ),
         );
       },
@@ -210,17 +292,20 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
 class _CaptureControls extends StatelessWidget {
   const _CaptureControls({
     required this.state,
-    required this.onFinished,
-    required this.onPageCaptured,
+    required this.onShutter,
+    required this.onDone,
   });
 
   final ScanCaptureState state;
-  final VoidCallback onFinished;
-  final Future<void> Function(int index, CapturedPage page) onPageCaptured;
+
+  /// Takes a page. Owned by the screen, which decides whether to leave after.
+  final VoidCallback onShutter;
+
+  /// Leaves with the pages captured so far.
+  final VoidCallback onDone;
 
   @override
   Widget build(BuildContext context) {
-    final cubit = context.read<ScanCaptureCubit>();
     final tokens = context.tokens;
 
     return ColoredBox(
@@ -236,40 +321,14 @@ class _CaptureControls extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               _BatchModeToggle(enabled: state.batchMode),
-              _ShutterButton(
-                enabled: state.canCapture,
-                onPressed: () async {
-                  final before = cubit.pages.length;
-                  await cubit.capture();
-
-                  // Only when a page actually landed: a refused permission or a
-                  // full disk leaves the count unchanged, and opening an editor
-                  // over nothing would turn a failed shot into a puzzle.
-                  if (cubit.pages.length > before) {
-                    await onPageCaptured(
-                      cubit.pages.length - 1,
-                      cubit.pages.last,
-                    );
-                  }
-
-                  // In batch mode the preview stays put for the next page,
-                  // which is exactly what batch mode means.
-                  if (!cubit.state.batchMode && cubit.pages.isNotEmpty) {
-                    // Navigation does not need to wait for the native camera
-                    // controller to dispose. `release` and Cubit teardown are
-                    // both idempotent, so the crop preview can open while the
-                    // device resource is released in the background.
-                    unawaited(cubit.release());
-                    onFinished();
-                  }
-                },
-              ),
+              _ShutterButton(enabled: state.canCapture, onPressed: onShutter),
               _DoneButton(
-                enabled: state.pageCount > 0,
-                onPressed: () async {
-                  await cubit.release();
-                  onFinished();
-                },
+                // Held back while a shot is in flight, so the page being taken
+                // is part of what Done leaves with.
+                enabled:
+                    state.pageCount > 0 &&
+                    state.status != ScanCaptureStatus.capturing,
+                onPressed: onDone,
               ),
             ],
           ),

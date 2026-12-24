@@ -91,6 +91,8 @@ class DocumentDetailCubit extends Cubit<DocumentDetailState> {
     emit(state.copyWith(status: LoadStatus.loading));
 
     final result = await _loadDetail(documentId);
+    // The screen can be left while storage is still answering.
+    if (isClosed) return;
 
     switch (result) {
       case Success(:final value):
@@ -139,6 +141,7 @@ class DocumentDetailCubit extends Cubit<DocumentDetailState> {
   Future<Document?> duplicate() async {
     if (state.duplicateStatus == DuplicateStatus.submitting) return null;
     if (state.duplicateRequest == null) await beginDuplicate();
+    if (isClosed) return null;
     return confirmDuplicate();
   }
 
@@ -181,7 +184,23 @@ class DocumentDetailCubit extends Cubit<DocumentDetailState> {
   }
 
   /// Updates the reviewed destination; null represents the library Root.
-  void updateDuplicateDestination(Folder? destination) {
+  void updateDuplicateDestination(Folder? destination) =>
+      updateDuplicateDestinationPath(
+        folders: destination == null || destination.relativePath.isEmpty
+            ? const []
+            : destination.relativePath.split('/'),
+        folderId: destination?.id,
+      );
+
+  /// Updates the reviewed destination to the folder at [folders].
+  ///
+  /// Takes the path rather than a folder from the move options, because those
+  /// leave out the folder the original is in, and that folder is the one the
+  /// copy goes to unless the user picks another.
+  void updateDuplicateDestinationPath({
+    required List<String> folders,
+    required FolderId? folderId,
+  }) {
     final request = state.duplicateRequest;
     if (request == null ||
         state.duplicateStatus == DuplicateStatus.submitting) {
@@ -191,11 +210,8 @@ class DocumentDetailCubit extends Cubit<DocumentDetailState> {
       state.copyWith(
         duplicateStatus: DuplicateStatus.reviewing,
         duplicateRequest: request.copyWith(
-          destinationFolders:
-              destination == null || destination.relativePath.isEmpty
-              ? const []
-              : destination.relativePath.split('/'),
-          destinationFolderId: destination?.id,
+          destinationFolders: folders,
+          destinationFolderId: folderId,
         ),
       ),
     );
@@ -216,6 +232,7 @@ class DocumentDetailCubit extends Cubit<DocumentDetailState> {
     );
 
     final result = await _duplicate.execute(request);
+    if (isClosed) return result.valueOrNull;
 
     switch (result) {
       case Success(:final value):
@@ -256,6 +273,7 @@ class DocumentDetailCubit extends Cubit<DocumentDetailState> {
     final result = moveToTrash == null
         ? await _purge(documentId)
         : await moveToTrash!(documentId);
+    if (isClosed) return;
 
     switch (result) {
       case Success():
@@ -274,6 +292,7 @@ class DocumentDetailCubit extends Cubit<DocumentDetailState> {
     emit(state.copyWith(isWorking: true));
 
     final result = await action();
+    if (isClosed) return;
 
     if (result case Failed(:final failure)) {
       emit(state.copyWith(isWorking: false, failure: failure));

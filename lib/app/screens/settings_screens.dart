@@ -71,6 +71,7 @@ SettingsScreens buildSettingsScreens({
   bool supportsCloudStorage = false,
   String? storageLocationSummary,
   DirectoryPicker? pickSaveLocation,
+  VoidCallback? openSystemSettings,
 }) {
   final directoryPicker =
       pickSaveLocation ??
@@ -94,6 +95,7 @@ SettingsScreens buildSettingsScreens({
             return SettingsScreen(
               onBack: isTab ? null : () => context.pop(),
               pickSaveLocation: directoryPicker,
+              onOpenSystemSettings: openSystemSettings,
               onAbout: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(
                   builder: (routeContext) => AboutScreen(

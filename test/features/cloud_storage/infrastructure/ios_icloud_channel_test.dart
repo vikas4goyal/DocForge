@@ -101,7 +101,28 @@ void main() {
 
     expect(await api.availability(), 'unavailable');
     expect(await api.documentRootPath(), isNull);
-    expect(await api.readMarker(), isNull);
+  });
+
+  // Null from this call means "the container has no library marker". A read
+  // that only ran out of time used to return it too, so an established
+  // library was treated as a container nobody had set up.
+  test('a marker read that times out fails instead of reading as absent', () {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(methods, (_) => Completer<Object?>().future);
+    const api = IosICloudChannel(
+      methods: methods,
+      events: events,
+      invocationTimeout: Duration(milliseconds: 10),
+    );
+
+    expect(api.readMarker, throwsA(isA<TimeoutException>()));
+  });
+
+  test('a container without a marker still reads as absent', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(methods, (_) async => null);
+
+    expect(await channel().readMarker(), isNull);
   });
 
   test(

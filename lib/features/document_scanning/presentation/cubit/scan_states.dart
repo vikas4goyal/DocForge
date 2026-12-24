@@ -7,6 +7,7 @@ import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/contracts/models/page_draft.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
+import 'package:doc_scanly/features/document_scanning/domain/crop_selection_rules.dart';
 import 'package:doc_scanly/features/document_scanning/domain/scan_session.dart';
 import 'package:equatable/equatable.dart';
 
@@ -307,7 +308,14 @@ class CropState extends Equatable {
   bool get hasUnappliedChanges => !quad.isFullPage || rotationDegrees != 0;
 
   /// Whether the apply control does anything.
-  bool get canApply => hasUnappliedChanges && !isWorking;
+  ///
+  /// A selection that has collapsed or crossed itself cannot be applied, so the
+  /// control is disabled for it rather than left looking live and doing
+  /// nothing.
+  bool get canApply =>
+      hasUnappliedChanges &&
+      !isWorking &&
+      CropSelectionRules.isWellFormed(quad);
 
   /// Whether any crop or rotation has been applied to this page.
   ///

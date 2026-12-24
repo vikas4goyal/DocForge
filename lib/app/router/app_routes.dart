@@ -16,9 +16,6 @@ abstract final class AppRoutes {
   /// First-launch onboarding flow.
   static const onboarding = '/onboarding';
 
-  /// Application lock screen.
-  static const unlock = '/unlock';
-
   /// The application's primary screen — the dashboard.
   ///
   /// Kept at the root so a deep link, a share and a cold start all land in the
@@ -110,7 +107,6 @@ abstract final class AppRoutes {
   /// Every non-templated route, for tests that assert full coverage.
   static const all = <String>[
     onboarding,
-    unlock,
     home,
     scan,
     documents,

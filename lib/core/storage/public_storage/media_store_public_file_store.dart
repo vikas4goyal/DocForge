@@ -7,6 +7,7 @@
 /// cache and hands back the copy — see `design.md` D3.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
@@ -15,6 +16,16 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/public_storage/media_store_channel.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 
+/// Asks the user for access to shared storage.
+///
+/// Succeeds when access was granted and otherwise carries the failure to show,
+/// which says whether asking again can help or only system settings can.
+typedef StoragePermissionRequest = Future<Result<void>> Function();
+
+/// What MediaStore reports about a document, as far as telling one version of
+/// it from another goes. Both fields are null for a document it does not list.
+typedef _SourceStamp = ({int? sizeBytes, DateTime? modifiedAt});
+
 /// The user-visible library folder, backed by MediaStore.
 class MediaStorePublicFileStore implements PublicFileStore {
   /// Creates a store over [channel], caching materialised copies in
@@ -22,6 +33,7 @@ class MediaStorePublicFileStore implements PublicFileStore {
   MediaStorePublicFileStore({
     required this.channel,
     required this.cacheDirectory,
+    this.requestStoragePermission,
     this.collection = defaultCollection,
     this.libraryFolderName = defaultLibraryFolderName,
     this.materialisedCacheLimit = defaultMaterialisedCacheLimit,
@@ -49,6 +61,13 @@ class MediaStorePublicFileStore implements PublicFileStore {
   /// Where copies made by `materialise` are written.
   final Directory cacheDirectory;
 
+  /// Asks the user for storage access on the devices that need it.
+  ///
+  /// Injected rather than calling the permission plugin here, so this store
+  /// stays testable without a platform binding. Only ever called on Android 9
+  /// and earlier; see [initialise].
+  final StoragePermissionRequest? requestStoragePermission;
+
   /// The shared collection, e.g. `Documents`.
   final String collection;
 
@@ -63,6 +82,42 @@ class MediaStorePublicFileStore implements PublicFileStore {
   /// An instance field rather than a static, so two stores in a test cannot
   /// interfere and nothing here is global mutable state.
   final List<LibraryPath> _materialised = [];
+
+  /// How many callers are holding the materialised copy of each path.
+  ///
+  /// One document has one copy, and several things read it at once: the
+  /// viewer keeps it for as long as the document is open while a thumbnail
+  /// or a page render borrows it for a moment. Without a count, the first of
+  /// them to finish deleted the copy the others were still reading.
+  ///
+  /// A count outlives the copy it was taken on. A release names only the
+  /// path, so when a copy was evicted or dropped and its count forgotten, the
+  /// late release of whoever had held it was taken for the newer reader's and
+  /// deleted the copy that reader had just been given.
+  final Map<LibraryPath, int> _holders = {};
+
+  /// Copies being made right now, by path.
+  ///
+  /// Two callers that ask for the same document together share one copy
+  /// rather than each writing the same file.
+  final Map<LibraryPath, Future<void>> _copying = {};
+
+  /// What the document looked like when its cached copy was made, for the
+  /// paths whose copy is taken to hold the document's current bytes.
+  ///
+  /// Kept so the copy can be checked against the document before it is shared:
+  /// another app can save over a PDF in the shared folder, and nothing tells
+  /// this one that it did.
+  final Map<LibraryPath, _SourceStamp> _current = {};
+
+  /// Paths whose document changed while a copy of it was being made.
+  ///
+  /// That copy may hold the bytes from before the change, so it is not
+  /// recorded as current, and nobody who asks after the change shares it.
+  final Set<LibraryPath> _changedWhileCopying = {};
+
+  /// Numbers the working files copies are first written to.
+  int _copySequence = 0;
 
   /// Whether this device refused a nested `RELATIVE_PATH`.
   ///
@@ -79,10 +134,51 @@ class MediaStorePublicFileStore implements PublicFileStore {
   bool get nestedFoldersUnsupported => _nestedFoldersUnsupported;
 
   @override
-  Future<Result<void>> initialise() => _guard(() async {
-    await channel.migrateLegacyLibrary();
-    await channel.createFolder(_relativePathFor(const []));
-  });
+  Future<Result<void>> initialise() async {
+    // Before anything touches the folder: on the devices that need the
+    // permission, the migration and the folder creation below both go through
+    // the filesystem and would fail without it.
+    final access = await _ensureStorageAccess();
+    if (access.isFailure) return access;
+
+    return _guard(() async {
+      await channel.migrateLegacyLibrary();
+      await channel.createFolder(_relativePathFor(const []));
+    });
+  }
+
+  /// Makes sure the library folder can be reached at all.
+  ///
+  /// Android 9 and earlier reach the folder through the filesystem, which
+  /// needs the legacy storage permission granted at runtime. Nothing used to
+  /// ask for it, so on those devices every save and every listing failed with
+  /// a storage error that named no cause. Android 10 and later need no
+  /// permission: the host answers that none is missing and the user is never
+  /// asked.
+  Future<Result<void>> _ensureStorageAccess() async {
+    try {
+      if (!await channel.needsStoragePermission()) {
+        return const Result<void>.success(null);
+      }
+
+      final request = requestStoragePermission;
+      if (request == null) {
+        // Nobody to ask. Reported as the refusal it amounts to, so the caller
+        // sees why the library is unreachable rather than a bare I/O error
+        // from the first operation that tries to use it.
+        return const Result<void>.failure(
+          Failure.permission(
+            kind: PermissionKind.files,
+            debugDetail: 'storage permission is missing and cannot be asked',
+          ),
+        );
+      }
+
+      return await request();
+    } on Object catch (error) {
+      return Result<void>.failure(mapMediaStoreError(error));
+    }
+  }
 
   @override
   Future<Result<List<PublicEntry>>> list(List<String> folders) => _guardValue(
@@ -254,7 +350,7 @@ class MediaStorePublicFileStore implements PublicFileStore {
           toRelativePath: _relativePathFor(payload),
           toDisplayName: path.fileName,
         );
-        await releaseMaterialised(path);
+        await _dropMaterialised(path);
       });
 
   @override
@@ -404,9 +500,17 @@ class MediaStorePublicFileStore implements PublicFileStore {
           displayName: path.fileName,
           sourcePath: sourcePath,
         );
+        // Whatever copy is cached holds the bytes from before this write. A
+        // caller still holding it keeps reading it until it is replaced, but
+        // nobody may be handed it as the document's contents again.
+        _markMaterialisedOutdated(path);
         // The caller gets a readable path, exactly as the filesystem store
         // would return, so no consumer has to know which store it holds.
         final materialised = await materialise(path);
+        // A write is not a reader. Nobody releases this copy, so a hold kept
+        // for it would have every later reader share it for as long as it
+        // stayed cached, and miss a change another app made to the document.
+        if (materialised.isSuccess) _giveBackHold(path);
         return materialised.valueOrNull ?? sourcePath;
       });
 
@@ -434,17 +538,28 @@ class MediaStorePublicFileStore implements PublicFileStore {
       displayName: created.path.fileName,
       token: created.token,
     );
-    await releaseMaterialised(created.path);
+    await _dropMaterialised(created.path);
   });
 
   @override
   Future<Result<String>> materialise(LibraryPath path) => _guardValue(() async {
     final destination = _cachePathFor(path);
-    await channel.copyToCache(
-      relativePath: _relativePathFor(_effectiveFolders(path.folders)),
-      displayName: path.fileName,
-      destinationPath: destination,
-    );
+    // Counted before the copy is awaited, so a release by another holder in
+    // the meantime cannot take the count to zero and delete the copy this
+    // caller is about to be given.
+    _holders[path] = (_holders[path] ?? 0) + 1;
+    try {
+      await _ensureCopied(path, destination);
+    } on Object {
+      // A copy that failed leaves no hold behind.
+      final holders = _holders[path];
+      if (holders != null && holders > 1) {
+        _holders[path] = holders - 1;
+      } else {
+        _holders.remove(path);
+      }
+      rethrow;
+    }
 
     _materialised
       ..remove(path)
@@ -454,17 +569,185 @@ class MediaStorePublicFileStore implements PublicFileStore {
     return destination;
   });
 
+  /// Makes sure [destination] holds the current bytes of [path].
+  ///
+  /// Does nothing when a copy is already held and still current: copying
+  /// again would rewrite a file another caller has open. A copy another
+  /// caller is making right now is waited for and shared.
+  Future<void> _ensureCopied(LibraryPath path, String destination) async {
+    while (true) {
+      final copying = _copying[path];
+      if (copying == null) break;
+      // Started before the document last changed: wait for it to finish, then
+      // look again rather than take bytes that may be the old ones.
+      final outdated = _changedWhileCopying.contains(path);
+      try {
+        await copying;
+      } on Object {
+        if (!outdated) rethrow;
+      }
+      if (!outdated) return;
+    }
+
+    // Registered before anything is awaited, the check included, so a second
+    // caller arriving meanwhile waits for this one instead of starting its
+    // own.
+    final copy = _copyUnlessCurrent(path, destination);
+    _copying[path] = copy;
+    try {
+      await copy;
+    } finally {
+      _copying.removeWhere((_, running) => identical(running, copy));
+    }
+  }
+
+  /// Copies [path] to [destination] unless the copy there is still current.
+  Future<void> _copyUnlessCurrent(LibraryPath path, String destination) async {
+    _SourceStamp? stamp;
+    do {
+      // Read before the copy, never after: a document changed between the two
+      // is then copied once more than needed, rather than its old bytes being
+      // recorded as what the new version looks like.
+      stamp = await _stampOf(path);
+      // Changed by this app while it was being looked at: look again, so the
+      // stamp describes what is about to be copied.
+    } while (_changedWhileCopying.remove(path));
+
+    // The file is checked as well as the record: the cache directory is the
+    // operating system's to clear whenever it is short of space.
+    if (stamp != null &&
+        _current[path] == stamp &&
+        File(destination).existsSync()) {
+      return;
+    }
+    await _copyToCache(path, destination, stamp);
+  }
+
+  /// What MediaStore reports for [path] now, or null when it cannot say.
+  Future<_SourceStamp?> _stampOf(LibraryPath path) async {
+    try {
+      final item = await channel.stat(
+        relativePath: _relativePathFor(_effectiveFolders(path.folders)),
+        displayName: path.fileName,
+      );
+      return (sizeBytes: item?.sizeBytes, modifiedAt: item?.modifiedAt);
+    } on Object {
+      // Not being able to ask is no reason to refuse the document. The copy
+      // is made and simply never shared.
+      return null;
+    }
+  }
+
+  /// Copies [path] out of MediaStore to [destination].
+  ///
+  /// Written beside the destination and renamed over it, so a reader that has
+  /// the previous copy open keeps reading that one whole. Writing straight
+  /// onto the name emptied the file under it first.
+  ///
+  /// [stamp] is what the document looked like just before, or null when that
+  /// could not be read, in which case the copy is not recorded as current.
+  Future<void> _copyToCache(
+    LibraryPath path,
+    String destination,
+    _SourceStamp? stamp,
+  ) async {
+    final working = File(
+      '${File(destination).parent.path}/.copy-${_copySequence++}',
+    );
+    try {
+      working.parent.createSync(recursive: true);
+      await channel.copyToCache(
+        relativePath: _relativePathFor(_effectiveFolders(path.folders)),
+        displayName: path.fileName,
+        destinationPath: working.path,
+      );
+      await working.rename(destination);
+      if (_changedWhileCopying.remove(path) || stamp == null) {
+        _current.remove(path);
+      } else {
+        _current[path] = stamp;
+      }
+    } on Object {
+      _changedWhileCopying.remove(path);
+      try {
+        if (working.existsSync()) working.deleteSync();
+        final folder = working.parent;
+        if (folder.existsSync() && folder.listSync().isEmpty) {
+          folder.deleteSync();
+        }
+      } on FileSystemException {
+        // The copy's own failure is the one worth reporting.
+      }
+      rethrow;
+    }
+  }
+
   @override
   Future<Result<void>> releaseMaterialised(LibraryPath path) async {
+    final holders = _holders[path];
+    // Nothing of this store's is cached there and nobody is counted as
+    // holding it: never materialised, or already given back. There is
+    // nothing this caller is owed, so nothing is deleted.
+    if (holders == null && !_materialised.contains(path)) {
+      return const Result<void>.success(null);
+    }
+    if (holders != null && holders > 1) {
+      // Somebody else is still reading the copy.
+      _holders[path] = holders - 1;
+      return const Result<void>.success(null);
+    }
+
+    _holders.remove(path);
     _materialised.remove(path);
+    _current.remove(path);
     try {
-      final file = File(_cachePathFor(path));
-      if (file.existsSync()) await file.delete();
+      await _deleteCached(path);
       return const Result<void>.success(null);
     } on Object catch (error) {
       // A cache copy that will not delete is not worth failing an operation
       // for: the OS reclaims the cache directory under pressure anyway.
       return Result<void>.failure(Failure.storage(debugDetail: '$error'));
+    }
+  }
+
+  /// Takes back the hold a [materialise] made, leaving the copy cached.
+  ///
+  /// With nobody left holding it the copy is no longer trusted as current:
+  /// the next reader copies the document afresh.
+  void _giveBackHold(LibraryPath path) {
+    final holders = _holders[path];
+    if (holders != null && holders > 1) {
+      _holders[path] = holders - 1;
+    } else {
+      _holders.remove(path);
+      _current.remove(path);
+    }
+  }
+
+  /// Records that the cached copy of [path] no longer matches the document.
+  ///
+  /// The copy itself is left in place for whoever is reading it; the next
+  /// [materialise] replaces it.
+  void _markMaterialisedOutdated(LibraryPath path) {
+    _current.remove(path);
+    if (_copying.containsKey(path)) _changedWhileCopying.add(path);
+  }
+
+  /// Forgets and deletes the cached copy of [path], however many hold it.
+  ///
+  /// For when the document is no longer at [path] at all: renamed, deleted or
+  /// moved to Trash. The holds stay counted, because each holder still lets go
+  /// once. Forgetting them let the first of those late releases delete the
+  /// copy of a different document that had taken the path, under whoever had
+  /// just opened it.
+  Future<void> _dropMaterialised(LibraryPath path) async {
+    _markMaterialisedOutdated(path);
+    _materialised.remove(path);
+    try {
+      await _deleteCached(path);
+    } on FileSystemException {
+      // The operation that led here succeeded; a cache copy that will not
+      // delete must not turn it into a failure.
     }
   }
 
@@ -478,7 +761,7 @@ class MediaStorePublicFileStore implements PublicFileStore {
         toDisplayName: to.fileName,
       );
       // The cached copy is now named after a file that no longer exists there.
-      await releaseMaterialised(from);
+      await _dropMaterialised(from);
     },
   );
 
@@ -488,7 +771,7 @@ class MediaStorePublicFileStore implements PublicFileStore {
       relativePath: _relativePathFor(_effectiveFolders(path.folders)),
       displayName: path.fileName,
     );
-    await releaseMaterialised(path);
+    await _dropMaterialised(path);
   });
 
   @override
@@ -539,19 +822,66 @@ class MediaStorePublicFileStore implements PublicFileStore {
 
   /// Where a materialised copy of [path] lives.
   ///
-  /// Named from the full relative path rather than the file name alone, so two
-  /// documents of the same name in different folders cannot collide.
-  String _cachePathFor(LibraryPath path) {
-    final key = path.relative.replaceAll(RegExp('[^A-Za-z0-9._-]'), '_');
-    return '${cacheDirectory.path}/materialised/$key';
+  /// Each document gets a folder of its own, named from a hash of its full
+  /// relative path, holding the copy under the document's real file name.
+  ///
+  /// The folder used to be a single flat name made by replacing every
+  /// character outside ASCII letters and digits with an underscore. That gave
+  /// two different documents the same copy whenever their names differed only
+  /// in the replaced characters: `A B.pdf` and `A_B.pdf`, or any two titles of
+  /// the same length written in a non-Latin script. Opening one could then
+  /// show, or delete, the other's bytes. It also flattened the whole path into
+  /// one file name, which a deep folder could push past the length a file name
+  /// may have.
+  String _cachePathFor(LibraryPath path) =>
+      '${cacheDirectory.path}/materialised/'
+      '${_cacheKeyFor(path.relative)}/${path.fileName}';
+
+  /// A fixed-length key for [relative]: 64-bit FNV-1a over its UTF-8 bytes.
+  ///
+  /// Not cryptographic and does not need to be. The key only has to keep
+  /// different paths apart, and the copy inside is still named after the
+  /// document.
+  static String _cacheKeyFor(String relative) {
+    // The offset basis and prime are the standard FNV-1a 64-bit constants,
+    // split so that neither literal exceeds what a web-compiled integer holds
+    // (this file is Android-only, but the analyzer checks it everywhere).
+    var hash = (0xcbf29ce4 << 32) | 0x84222325;
+    const prime = (0x00000100 << 32) | 0x000001b3;
+    for (final byte in utf8.encode(relative)) {
+      hash ^= byte;
+      hash *= prime;
+    }
+    // Written as two unsigned halves: the whole value is a signed 64-bit
+    // integer, so half of all keys would otherwise print with a minus sign.
+    final high = (hash >> 32) & 0xffffffff;
+    final low = hash & 0xffffffff;
+    return high.toRadixString(16).padLeft(8, '0') +
+        low.toRadixString(16).padLeft(8, '0');
+  }
+
+  /// Deletes the materialised copy of [path], and its folder once empty.
+  Future<void> _deleteCached(LibraryPath path) async {
+    final file = File(_cachePathFor(path));
+    if (file.existsSync()) await file.delete();
+    final folder = file.parent;
+    if (folder.existsSync() && folder.listSync().isEmpty) {
+      await folder.delete();
+    }
   }
 
   /// Deletes the oldest materialised copies beyond the cache limit.
+  ///
+  /// Held or not. Some callers keep a document open and never release it, and
+  /// if a hold could pin a copy the cache would grow to a copy of everything
+  /// opened in the session. An evicted path's holds stay counted all the same:
+  /// forgotten, the evicted holder's eventual release deleted the copy made
+  /// for whoever opened the document next.
   Future<void> _evictMaterialisedBeyondLimit() async {
     while (_materialised.length > materialisedCacheLimit) {
       final oldest = _materialised.removeAt(0);
-      final file = File(_cachePathFor(oldest));
-      if (file.existsSync()) await file.delete();
+      _current.remove(oldest);
+      await _deleteCached(oldest);
     }
   }
 
@@ -564,12 +894,23 @@ class MediaStorePublicFileStore implements PublicFileStore {
   }
 
   /// Runs [action], mapping any platform refusal onto a [Failure].
+  ///
+  /// Everything run through here changes the library: a move, a delete, a
+  /// rename, of a document or of a whole folder. Afterwards no cached copy is
+  /// taken to be current, whether the change succeeded or stopped part-way.
+  /// A folder that is moved away and a new document saved under its old path
+  /// would otherwise be opened as the copy still held of the earlier one. The
+  /// copies stay where they are for whoever is reading them; the next
+  /// [materialise] of each simply copies again.
   Future<Result<void>> _guard(Future<void> Function() action) async {
     try {
       await action();
       return const Result<void>.success(null);
     } on Object catch (error) {
       return Result<void>.failure(mapMediaStoreError(error));
+    } finally {
+      _current.clear();
+      _changedWhileCopying.addAll(_copying.keys);
     }
   }
 

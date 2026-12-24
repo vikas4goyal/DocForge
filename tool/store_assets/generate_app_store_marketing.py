@@ -20,7 +20,9 @@ capture_app_store_screenshots.sh:
 from __future__ import annotations
 
 import html
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,7 +32,36 @@ STORE = ROOT / "store"
 SHOTS = STORE / "app-store" / "screenshots"
 OUT = STORE / "app-store" / "marketing"
 ICON = STORE / "docscanly-app-icon-1024.png"
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+
+def find_chrome() -> str | None:
+    """The Chrome or Chromium to render with, or None when there is none.
+
+    CHROME in the environment wins, so a browser installed somewhere unusual
+    can still be used. Otherwise the macOS application, then whatever Chrome
+    or Chromium is on the PATH, which is how a Linux host has it.
+    """
+    chosen = os.environ.get("CHROME")
+    if chosen:
+        return chosen if pathlib.Path(chosen).exists() else shutil.which(chosen)
+    if pathlib.Path(MAC_CHROME).exists():
+        return MAC_CHROME
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def require_chrome() -> str:
+    chrome = find_chrome()
+    if chrome is None:
+        sys.exit(
+            "Google Chrome or Chromium is required to render the marketing "
+            "images. Install one, or set CHROME to its path."
+        )
+    return chrome
 
 # Search results show the first three screenshots, so lead with the scan.
 SEARCH_SLOTS = ["05-crop", "06-enhance", "01-library"]
@@ -65,13 +96,14 @@ def uri(path: pathlib.Path) -> str:
 
 
 def render(markup: str, width: int, height: int, out: pathlib.Path) -> None:
+    chrome = require_chrome()
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         page = pathlib.Path(tmp) / "page.html"
         page.write_text(markup, encoding="utf-8")
         subprocess.run(
             [
-                CHROME,
+                chrome,
                 "--headless=new",
                 "--disable-gpu",
                 "--hide-scrollbars",
@@ -255,8 +287,7 @@ def search_result(width: int, height: int) -> str:
 
 
 def main() -> None:
-    if not pathlib.Path(CHROME).exists():
-        sys.exit("Google Chrome is required to render the marketing images.")
+    require_chrome()
 
     for width, height in [(5244, 2950), (3840, 1646)]:
         render(

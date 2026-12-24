@@ -7,7 +7,10 @@
 /// through it (`design.md` §29).
 library;
 
+import 'dart:math' as math;
+
 import 'package:doc_scanly/core/contracts/models/document.dart';
+import 'package:doc_scanly/core/contracts/models/pdf_quality.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 
 /// An editing operation the user can invoke.
@@ -154,6 +157,139 @@ abstract final class PdfEditRules {
   /// Chosen to be visibly lossless on a scanned page at reading size while
   /// still recovering meaningful space from camera-resolution images.
   static const compressionImageQuality = 60;
+
+  /// Pixels per PDF point a page is rasterized at when nothing on it says how
+  /// many pixels it holds: 200 DPI, which keeps body text readable.
+  ///
+  /// Used for a page of text or drawings that carries only a small image — a
+  /// logo, a signature, a chart. Such an image says nothing about the page, so
+  /// the page's own size decides how many pixels it needs.
+  static const pageRasterDensity = 200 / 72;
+
+  /// The longest edge, in pixels, a page-derived render may have.
+  ///
+  /// A poster-sized page would otherwise ask for a bitmap of several hundred
+  /// megabytes, which the device cannot hold.
+  static const maximumRasterDimension = 4096;
+
+  /// How far an image's shape may differ from its page's and still count as
+  /// filling the page.
+  ///
+  /// Five percent: a scanner that trims or pads a margin still produces a
+  /// page-filling image, while a logo or a photograph beside text does not.
+  static const pageFillingShapeTolerance = 0.05;
+
+  /// The pixel box a page is rendered into when compressed to [scalePercent].
+  ///
+  /// [pageWidth] and [pageHeight] are the page's size in points, after its
+  /// rotation. [largestImageWidth] and [largestImageHeight] are the pixel size
+  /// of the largest image on the page, or zero when it has none.
+  ///
+  /// The page's own size is the reference. An image only takes over when it
+  /// fills the page — a scan — because then its pixels *are* the page, and the
+  /// percentage has to mean a percentage of them. Taking the largest image as
+  /// the reference whatever its size rendered a page of text at the size of
+  /// its letterhead logo, which left the text unreadable.
+  static ({int width, int height}) compressionRenderBox({
+    required double pageWidth,
+    required double pageHeight,
+    required int scalePercent,
+    int largestImageWidth = 0,
+    int largestImageHeight = 0,
+  }) {
+    final quality = PdfQualityPercent(value: scalePercent);
+
+    // A page the engine reports no size for can only be measured by what is
+    // on it. Without this it would be rendered one pixel square.
+    if (pageWidth <= 0 || pageHeight <= 0) {
+      final hasImage = largestImageWidth > 0 && largestImageHeight > 0;
+      return (
+        width: quality.scaleDimension(
+          hasImage ? largestImageWidth : _unknownPageWidth,
+        ),
+        height: quality.scaleDimension(
+          hasImage ? largestImageHeight : _unknownPageHeight,
+        ),
+      );
+    }
+
+    final filling = _pageFillingDensity(
+      pageWidth,
+      pageHeight,
+      largestImageWidth,
+      largestImageHeight,
+    );
+    final reference = filling == null
+        ? _bounded(
+            pageWidth * pageRasterDensity,
+            pageHeight * pageRasterDensity,
+          )
+        // Not bounded: this is the scan's own resolution, and the percentage
+        // the user chose is a percentage of it.
+        : (
+            width: math.max(1, (pageWidth * filling).round()),
+            height: math.max(1, (pageHeight * filling).round()),
+          );
+
+    return (
+      width: quality.scaleDimension(reference.width),
+      height: quality.scaleDimension(reference.height),
+    );
+  }
+
+  /// An A4 page at [pageRasterDensity], for a page of unknown size with
+  /// nothing on it to measure by.
+  static const _unknownPageWidth = 1654;
+  static const _unknownPageHeight = 2339;
+
+  /// The pixels per point of an image that fills the page, or null when the
+  /// largest image does not.
+  ///
+  /// Filling means the same shape as the page, within
+  /// [pageFillingShapeTolerance], and at least one pixel per point. The second
+  /// condition keeps a small picture that merely happens to have the page's
+  /// proportions from being mistaken for a scan.
+  static double? _pageFillingDensity(
+    double pageWidth,
+    double pageHeight,
+    int imageWidth,
+    int imageHeight,
+  ) {
+    if (pageWidth <= 0 ||
+        pageHeight <= 0 ||
+        imageWidth <= 0 ||
+        imageHeight <= 0) {
+      return null;
+    }
+
+    double? best;
+    // Both ways up: a page rotated a quarter turn stores its scan unrotated.
+    for (final (width, height) in [
+      (imageWidth, imageHeight),
+      (imageHeight, imageWidth),
+    ]) {
+      final shape = (width / height) / (pageWidth / pageHeight);
+      if ((shape - 1).abs() > pageFillingShapeTolerance) continue;
+
+      final density = math.min(width / pageWidth, height / pageHeight);
+      if (density < 1) continue;
+      if (best == null || density > best) best = density;
+    }
+    return best;
+  }
+
+  /// [width] by [height] as whole pixels, shrunk in proportion until neither
+  /// edge exceeds [maximumRasterDimension].
+  static ({int width, int height}) _bounded(double width, double height) {
+    final longest = math.max(width, height);
+    final scale = longest > maximumRasterDimension
+        ? maximumRasterDimension / longest
+        : 1.0;
+    return (
+      width: (width * scale).round().clamp(1, maximumRasterDimension),
+      height: (height * scale).round().clamp(1, maximumRasterDimension),
+    );
+  }
 
   /// Whether [pages] may be deleted from a document of [pageCount].
   ///

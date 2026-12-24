@@ -19,6 +19,7 @@ import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
+import 'package:doc_scanly/core/storage/legacy_public_library_migration.dart';
 import 'package:doc_scanly/core/storage/public_storage/filesystem_public_file_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/storage/storage_keys.dart';
@@ -341,8 +342,12 @@ void main() {
           ))!.valueOrNull;
 
       /// Lets real file I/O started by a startup screen finish, then pumps.
+      ///
+      /// Each turn lets one hop of real I/O land. The move needs about twenty,
+      /// so the count leaves room for a slow or busy machine rather than
+      /// passing only when every hop finishes inside its 20 ms.
       Future<void> drain(WidgetTester tester) async {
-        for (var turn = 0; turn < 20; turn++) {
+        for (var turn = 0; turn < 50; turn++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
@@ -406,6 +411,59 @@ void main() {
           await drain(tester);
 
           expect(find.byType(DocScanlyApp), findsOneWidget);
+        },
+      );
+
+      // PR #13 review: a document the retired folder could not hand over was
+      // moved into the device library by the next start, after an empty
+      // device library had already let iCloud become the authority.
+      compositionTestWidgets(
+        'a document stuck in the retired folder keeps the device until it '
+        'has moved, and is then taken to iCloud',
+        (tester) async {
+          final stuck = File(
+            '${documentsDirectory.path}/'
+            '${LegacyPublicLibraryMigration.legacyLibraryName}/Old.pdf',
+          );
+          await tester.runAsync(() async {
+            stuck
+              ..createSync(recursive: true)
+              ..writeAsStringSync('%PDF-1.7 old');
+            await Process.run('chmod', ['000', stuck.path]);
+          });
+          addTearDown(() {
+            if (stuck.existsSync()) {
+              Process.runSync('chmod', ['600', stuck.path]);
+            }
+          });
+
+          await tester.pumpWidget(await bootIOS(tester));
+          await settle(tester);
+
+          expect(find.byType(DocScanlyApp), findsOneWidget);
+          expect(await storedLocation(tester), 'local');
+          expect(cloud.marker, isNull);
+          expect(stuck.existsSync(), isTrue);
+
+          // The next start, when the document can be read again.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          await tester.runAsync(() async {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await Process.run('chmod', ['600', stuck.path]);
+          });
+
+          await tester.pumpWidget(await bootIOS(tester));
+          await tester.pump();
+          expect(find.byType(CloudMigrationGateApp), findsOneWidget);
+
+          await drain(tester);
+          expect(find.byKey(CloudStorageKeys.migrationDone), findsOneWidget);
+          expect(await storedLocation(tester), 'icloud');
+          expect(
+            File('${cloudRoot.path}/Old.pdf').readAsStringSync(),
+            '%PDF-1.7 old',
+          );
         },
       );
 
@@ -556,12 +614,115 @@ void main() {
         );
         await settle(tester);
 
-        // An enabled lock redirects to unlock before anything else, so reaching
-        // this screen at all proves the lock gate was read before the first
-        // frame — and the screen is driven by the authenticator passed in, not by
-        // the real biometric prompt, which no host test could answer.
+        // An enabled lock covers everything else, so reaching this screen at
+        // all proves the lock gate was read before the first frame — and the
+        // screen is driven by the authenticator passed in, not by the real
+        // biometric prompt, which no host test could answer.
         expect(find.byType(UnlockScreen), findsOneWidget);
         expect(authenticator.prompts, isNotEmpty);
+
+        // Nothing of the library was built behind it, painted or not.
+        expect(find.byType(DashboardScreen, skipOffstage: false), findsNothing);
+      },
+    );
+
+    compositionTestWidgets(
+      'a re-lock in the middle of something returns to the same screen',
+      (tester) async {
+        final dependencies = buildFakeAppDependencies();
+        await dependencies.preferences.writeBool(
+          PreferenceKeys.onboardingComplete,
+          true,
+        );
+        await dependencies.secureStorage.write(
+          SecureStorageKeys.appLockEnabled,
+          'true',
+        );
+        final authenticator = FakeDeviceAuthenticator();
+
+        await tester.pumpWidget(
+          await boot(
+            tester,
+            dependencies: dependencies,
+            authenticator: authenticator,
+            initialLocation: '/documents',
+          ),
+        );
+        await settle(tester);
+
+        // The automatic prompt succeeded, and what opened is the screen that
+        // was asked for rather than Home: the lock stood in front of the
+        // destination instead of replacing it.
+        expect(authenticator.prompts, hasLength(1));
+        expect(find.byType(DocumentListScreen), findsOneWidget);
+        final before = tester.element(find.byType(DocumentListScreen));
+
+        // The phone goes into a pocket. Rejecting from here on, so the lock
+        // screen stays up long enough to be looked at.
+        authenticator.outcome = AuthOutcome.rejected;
+        tester.binding
+          ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.paused)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await settle(tester);
+
+        expect(find.byType(UnlockScreen), findsOneWidget);
+        expect(find.byType(DocumentListScreen), findsNothing);
+        // Prompted again on return, once.
+        expect(authenticator.prompts, hasLength(2));
+
+        authenticator.outcome = AuthOutcome.succeeded;
+        await tester.tap(find.byKey(SecurityKeys.unlockRetryButton));
+        await settle(tester);
+
+        // The very same screen, not a fresh one built by navigating again.
+        expect(find.byType(UnlockScreen), findsNothing);
+        expect(tester.element(find.byType(DocumentListScreen)), same(before));
+      },
+    );
+
+    compositionTestWidgets(
+      'tells the host whether the lock is on before the first frame',
+      (tester) async {
+        // Only the host can keep the open document out of the app switcher,
+        // and it covers the window only once it has been told to.
+        const channel = MethodChannel('com.bruxkey.docscanly/app_lock');
+        final calls = <MethodCall>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async {
+            calls.add(call);
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            null,
+          ),
+        );
+
+        final dependencies = buildFakeAppDependencies();
+        await dependencies.secureStorage.write(
+          SecureStorageKeys.appLockEnabled,
+          'true',
+        );
+
+        final app = await boot(
+          tester,
+          dependencies: dependencies,
+          authenticator: FakeDeviceAuthenticator(outcome: AuthOutcome.rejected),
+        );
+
+        expect(calls, hasLength(1));
+        expect(calls.single.method, 'setLockEnabled');
+        expect(calls.single.arguments, {'enabled': true});
+
+        await tester.pumpWidget(app);
+        await settle(tester);
       },
     );
 

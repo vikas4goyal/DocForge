@@ -42,7 +42,7 @@ class RenameDocument {
         Failure.validation(issue: ValidationIssue.emptyName),
       );
     }
-    if (!LibraryPath.isValidName(LibraryPath.pdfFileName(normalised))) {
+    if (!LibraryPath.isValidNewName(LibraryPath.pdfFileName(normalised))) {
       return const Result<Document>.failure(
         Failure.validation(issue: ValidationIssue.illegalName),
       );
@@ -59,7 +59,12 @@ class RenameDocument {
       // silently suffixed: the user asked for that name, and quietly giving
       // them a different one is worse than saying no.
       if (destination != document.libraryPath) {
+        // A check that could not be made is not a free name: renaming over an
+        // existing file would replace it.
         final taken = await _store.exists(destination);
+        if (taken case Failed(:final failure)) {
+          return Result<Document>.failure(failure);
+        }
         if (taken.valueOrNull ?? false) {
           return const Result<Document>.failure(
             Failure.validation(issue: ValidationIssue.duplicateDocumentName),
@@ -369,7 +374,7 @@ class DuplicateDocument {
       );
     }
     final fileName = LibraryPath.pdfFileName(normalised);
-    if (!LibraryPath.isValidName(fileName)) {
+    if (!LibraryPath.isValidNewName(fileName)) {
       return const Result<Document>.failure(
         Failure.validation(issue: ValidationIssue.illegalName),
       );
@@ -422,6 +427,11 @@ class DuplicateDocument {
       contentModifiedAt: Document.contentStamp(now),
       libraryPath: destination,
       folderId: request.destinationFolderId,
+      // The copy is a new file written on this device. Carrying over the
+      // original's iCloud identity would make the two records claim the same
+      // cloud item, and reconciling by that identity keeps only one of them.
+      cloudResourceIdentifier: null,
+      cloudRelativePath: null,
     );
 
     final saved = await _documents.save(duplicate);
@@ -562,8 +572,13 @@ class PurgeDocument {
     final secretsRemoved = await _forget._removeSecrets(id);
     if (secretsRemoved case Failed<void>()) return secretsRemoved;
 
+    // A document in Trash is skipped here. Its file was moved into the Trash
+    // payload, which the caller purges, and its record still carries the path
+    // it was trashed from so that it can be restored there. That path is free
+    // for another document to take in the meantime, so deleting it would
+    // remove a file that belongs to someone else.
     final found = await _documents.findById(id);
-    if (found case Success<Document>(:final value)) {
+    if (found case Success<Document>(:final value) when value.trashId == null) {
       final fileRemoved = await _store.delete(value.libraryPath);
       if (fileRemoved case Failed<void>(:final failure)) {
         return Result<void>.failure(failure);

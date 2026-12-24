@@ -19,6 +19,10 @@ abstract final class CloudStorageKeys {
   /// Startup migration gate root.
   static const migrationGate = Key('cloud_storage_migration_gate');
 
+  /// Dialog shown when the application could not start after the storage
+  /// choice was made.
+  static const startFailed = Key('cloud_storage_start_failed');
+
   /// Migration progress region.
   static const migrationProgress = Key('cloud_storage_migration_progress');
 

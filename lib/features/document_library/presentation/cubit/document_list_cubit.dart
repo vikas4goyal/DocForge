@@ -31,11 +31,15 @@ class DocumentListCubit extends Cubit<DocumentListState> {
   final ArchiveDocument _archiveDocument;
   final RestoreDocument _restoreDocument;
 
+  /// Counts full reloads, so a slower, older read can tell it was overtaken.
+  int _generation = 0;
+
   /// Loads the first page of documents, replacing anything already shown.
   ///
   /// Also serves refresh and retry: both want the list rebuilt from offset
   /// zero, and a separate method would be the same three lines.
   Future<void> load() async {
+    final generation = ++_generation;
     emit(state.copyWith(status: LoadStatus.loading));
 
     final result = await _loadDocuments(
@@ -43,6 +47,8 @@ class DocumentListCubit extends Cubit<DocumentListState> {
       sort: state.sort,
       folderId: state.folderId,
     );
+    // The screen can be left, or a newer load started, while this one waits.
+    if (isClosed || generation != _generation) return;
 
     switch (result) {
       case Success(:final value):
@@ -69,6 +75,7 @@ class DocumentListCubit extends Cubit<DocumentListState> {
   Future<void> loadMore() async {
     if (state.isLoadingMore || !state.hasMore) return;
 
+    final generation = _generation;
     emit(state.copyWith(isLoadingMore: true));
 
     final result = await _loadDocuments(
@@ -77,6 +84,9 @@ class DocumentListCubit extends Cubit<DocumentListState> {
       folderId: state.folderId,
       offset: state.documents.length,
     );
+    // A reload that started meanwhile owns the list now. Appending this page
+    // to it would add rows from the old order to the new one.
+    if (isClosed || generation != _generation) return;
 
     switch (result) {
       case Success(:final value):
@@ -122,6 +132,7 @@ class DocumentListCubit extends Cubit<DocumentListState> {
   /// applies.
   Future<void> _applyAction(Future<Result<Document>> Function() action) async {
     final result = await action();
+    if (isClosed) return;
 
     if (result case Failed(:final failure)) {
       emit(state.copyWith(failure: failure));

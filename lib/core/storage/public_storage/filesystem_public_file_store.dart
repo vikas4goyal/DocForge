@@ -7,6 +7,7 @@
 /// against a temporary directory rather than a device.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
@@ -55,13 +56,86 @@ class FilesystemPublicFileStore implements PublicFileStore {
   /// The root of the library tree.
   Directory get _root => rootDirectory;
 
+  /// How old a leftover working copy must be before [initialise] removes it.
+  ///
+  /// A working copy only exists for the seconds a write takes, so one this old
+  /// was abandoned by a write that never finished. The margin is wide on
+  /// purpose: inside the iCloud container another device's write that is still
+  /// in progress can show up here, and deleting that one would fail its save.
+  static const abandonedWorkingCopyAge = Duration(days: 1);
+
+  /// The names [writeFile] and [createFile] give their working copies.
+  ///
+  /// Matched exactly, digits and all: the reserved Trash folder starts with the
+  /// same letters and must never be taken for one.
+  static final RegExp _workingCopyName = RegExp(r'^\.docscanly-\d+\.part$');
+
+  /// The name [deleteIfUnchanged] gives a file while it examines it: when it
+  /// was set aside, then the name it had, which is what putting it back needs.
+  ///
+  /// Never one [_workingCopyName] matches. A working copy is a duplicate and
+  /// is deleted when found; this is the only copy of a document.
+  static final RegExp _setAsideName = RegExp(r'^\.docscanly-held-\d+-(.+)$');
+
+  /// How many names are tried when putting a set-aside file back.
+  static const _maximumPutBackAttempts = 100;
+
+  /// The longest name a folder entry can have, in UTF-8 bytes.
+  static const _maximumNameBytes = 255;
+
   @override
   Future<Result<void>> initialise() async {
     try {
       await _root.create(recursive: true);
-      return const Result<void>.success(null);
     } on Object catch (error) {
       return Result<void>.failure(mapFileSystemError(error));
+    }
+    _tidyInterruptedWork();
+    return const Result<void>.success(null);
+  }
+
+  /// Clears up what an interrupted write or guarded delete left behind.
+  ///
+  /// A write copies beside its destination under a dot-name and renames the
+  /// copy into place. Killed in between, it leaves that copy where no listing
+  /// shows it and nothing else ever removes it: a full duplicate of a private
+  /// document, which the iCloud container would go on to upload. Those are
+  /// deleted.
+  ///
+  /// [deleteIfUnchanged] holds a document under a dot-name while it examines
+  /// it. Killed in between, it leaves the document itself where no listing
+  /// shows it. Those are put back.
+  ///
+  /// Never fails: a leftover that cannot be dealt with now is tried again on
+  /// the next start, and that is no reason to refuse to open the library.
+  void _tidyInterruptedWork() {
+    final cutoff = DateTime.now().subtract(abandonedWorkingCopyAge);
+    try {
+      // Read in one go. It is names only, no file is opened, and opening the
+      // library should not have to wait its turn behind the tidying.
+      final entities = _root.listSync(recursive: true, followLinks: false);
+      for (final entity in entities) {
+        if (entity is! File) continue;
+        final name = entity.path.split(Platform.pathSeparator).last;
+        final setAside = _setAsideName.firstMatch(name);
+        if (setAside != null) {
+          try {
+            _putBack(entity, File('${entity.parent.path}/${setAside[1]}'));
+          } on FileSystemException {
+            // Left for the next start.
+          }
+          continue;
+        }
+        if (!_workingCopyName.hasMatch(name)) continue;
+        try {
+          if (entity.lastModifiedSync().isAfter(cutoff)) continue;
+          entity.deleteSync();
+        } on FileSystemException {
+          // Left for the next start.
+        }
+      }
+    } on FileSystemException {
+      // Left for the next start.
     }
   }
 
@@ -299,6 +373,43 @@ class FilesystemPublicFileStore implements PublicFileStore {
     }
   }
 
+  /// Creates [folders] under the names another library already gave them.
+  ///
+  /// For copying a library across, where the names are read from a directory
+  /// listing rather than typed by the user. [createFolder] holds a name to the
+  /// rules for a *new* one, which is stricter than what a folder is allowed to
+  /// be called: one made in the Files app can contain `?` or `:`, and refusing
+  /// to mirror it would stop the whole library from ever moving.
+  ///
+  /// Still refuses anything that would address a directory outside the
+  /// library root, with `Failure.validation`.
+  Future<Result<void>> createMirroredFolder(List<String> folders) async {
+    for (final folder in folders) {
+      final escapes =
+          folder.isEmpty ||
+          folder == '.' ||
+          folder == '..' ||
+          folder.contains('/') ||
+          folder.contains(r'\') ||
+          folder.contains('\u0000');
+      if (escapes) {
+        return Result<void>.failure(
+          Failure.validation(
+            issue: ValidationIssue.illegalName,
+            debugDetail: 'illegal folder segment "$folder"',
+          ),
+        );
+      }
+    }
+
+    try {
+      await _directoryFor(folders).create(recursive: true);
+      return const Result<void>.success(null);
+    } on Object catch (error) {
+      return Result<void>.failure(mapFileSystemError(error));
+    }
+  }
+
   @override
   Future<Result<void>> deleteFolder(List<String> folders) async {
     try {
@@ -311,6 +422,34 @@ class FilesystemPublicFileStore implements PublicFileStore {
       return const Result<void>.success(null);
     } on Object catch (error) {
       return Result<void>.failure(mapFileSystemError(error));
+    }
+  }
+
+  /// Deletes the folder at [folders] only when it holds nothing at all.
+  ///
+  /// Returns whether the folder is gone. Unlike asking [listRecursive] first
+  /// and then calling [deleteFolder], the emptiness test is the operating
+  /// system's own: listings leave out dot-names, which is how an iCloud
+  /// container can hold documents that have not been downloaded yet, and a
+  /// recursive delete of a folder that only *looked* empty would remove them
+  /// from every device.
+  ///
+  /// The library root is never deleted.
+  Future<Result<bool>> deleteFolderIfEmpty(List<String> folders) async {
+    if (folders.isEmpty) return const Result<bool>.success(false);
+    try {
+      final directory = _directoryFor(folders);
+      if (!directory.existsSync()) return const Result<bool>.success(true);
+      // Counted here, hidden entries included, rather than left to the delete
+      // to refuse: a refusal and a real I/O fault would look the same.
+      if (directory.listSync(followLinks: false).isNotEmpty) {
+        return const Result<bool>.success(false);
+      }
+      // Not recursive, so an entry arriving after the count is kept too.
+      await directory.delete();
+      return const Result<bool>.success(true);
+    } on Object catch (error) {
+      return Result<bool>.failure(mapFileSystemError(error));
     }
   }
 
@@ -405,7 +544,26 @@ class FilesystemPublicFileStore implements PublicFileStore {
       // warns about, and creating a directory is cheap enough that the await
       // costs more than the call.
       destination.parent.createSync(recursive: true);
-      await source.copy(destination.path);
+
+      // Copied beside the destination and then renamed over it. Copying
+      // straight onto the destination removes the old file before the new
+      // bytes are all there, so an interruption part-way (the app killed, the
+      // disk filling) would leave the user's document missing or cut short.
+      // The rename swaps the complete copy in as one step. The temporary name
+      // starts with a dot, which keeps it out of the library's listings, and
+      // is not built from the document's name, which may already be as long
+      // as a file name is allowed to be.
+      final staged = File(
+        '${destination.parent.path}/'
+        '.docscanly-${DateTime.now().microsecondsSinceEpoch}.part',
+      );
+      try {
+        await source.copy(staged.path);
+        await staged.rename(destination.path);
+      } on Object {
+        if (staged.existsSync()) staged.deleteSync();
+        rethrow;
+      }
       return Result<String>.success(destination.path);
     } on Object catch (error) {
       return Result<String>.failure(mapFileSystemError(error));
@@ -418,40 +576,80 @@ class FilesystemPublicFileStore implements PublicFileStore {
     String sourcePath,
   ) async {
     final File destination;
+    final File staged;
     try {
       if (!File(sourcePath).existsSync()) {
         return const Result<CreatedFile>.failure(Failure.notFound());
       }
       destination = _fileFor(path);
       destination.parent.createSync(recursive: true);
-      // Takes the name in one step that fails if anything has it. A check
-      // followed by a copy would replace a file arriving in between.
-      destination.createSync(exclusive: true);
-    } on PathExistsException catch (error) {
-      return Result<CreatedFile>.failure(
-        Failure.validation(
-          issue: ValidationIssue.duplicateDocumentName,
-          debugDetail: '$error',
-        ),
+      // Only saves a wasted copy when the name is plainly taken; the step
+      // that actually decides is the exclusive create below.
+      if (FileSystemEntity.typeSync(destination.path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        return const Result<CreatedFile>.failure(
+          Failure.validation(issue: ValidationIssue.duplicateDocumentName),
+        );
+      }
+
+      staged = File(
+        '${destination.parent.path}/'
+        '.docscanly-${DateTime.now().microsecondsSinceEpoch}.part',
       );
     } on Object catch (error) {
       return Result<CreatedFile>.failure(mapFileSystemError(error));
     }
 
     try {
-      await File(sourcePath).copy(destination.path);
+      // Copied beside the destination first, for the reason `writeFile` gives:
+      // copying straight onto the name would leave a cut-short document under
+      // it if the app were killed part-way, and nothing could later tell that
+      // file from a real one.
+      await File(sourcePath).copy(staged.path);
+    } on Object catch (error) {
+      _deleteQuietly(staged);
+      return Result<CreatedFile>.failure(mapFileSystemError(error));
+    }
+
+    try {
+      // Takes the name in one step that fails if anything has it. A check
+      // followed by a rename would replace a file arriving in between.
+      destination.createSync(exclusive: true);
+    } on Object catch (error) {
+      _deleteQuietly(staged);
+      return Result<CreatedFile>.failure(
+        error is PathExistsException
+            ? Failure.validation(
+                issue: ValidationIssue.duplicateDocumentName,
+                debugDetail: '$error',
+              )
+            : mapFileSystemError(error),
+      );
+    }
+
+    try {
+      // Over the empty file that holds the name, which is this call's own.
+      // Without a pause in between, so nothing else in the app runs while the
+      // name is held by an empty file.
+      staged.renameSync(destination.path);
       return Result<CreatedFile>.success(
         CreatedFile(path: path, token: _tokenFor(destination)),
       );
     } on Object catch (error) {
-      try {
-        // The name was reserved above, so what is there is this call's own
-        // empty or partial file.
-        if (destination.existsSync()) destination.deleteSync();
-      } on FileSystemException {
-        // The copy's own failure is the one worth reporting.
-      }
+      // The name was reserved above, so what is there is this call's own
+      // empty file.
+      _deleteQuietly(destination);
+      _deleteQuietly(staged);
       return Result<CreatedFile>.failure(mapFileSystemError(error));
+    }
+  }
+
+  /// Deletes [file] if it is there, without letting that hide another error.
+  void _deleteQuietly(File file) {
+    try {
+      if (file.existsSync()) file.deleteSync();
+    } on FileSystemException {
+      // The failure that led here is the one worth reporting.
     }
   }
 
@@ -518,6 +716,113 @@ class FilesystemPublicFileStore implements PublicFileStore {
     } on Object catch (error) {
       return Result<void>.failure(mapFileSystemError(error));
     }
+  }
+
+  /// Deletes the file at [path] only if [isUnchanged] accepts its bytes.
+  ///
+  /// Returns whether it was deleted; false when there was no file, when
+  /// [isUnchanged] refused it or could not read it, and when its name is so
+  /// long that there is no name left to hold it under. A file that cannot be
+  /// examined safely is kept, and that is an answer, not an error.
+  ///
+  /// For removing a file the caller put there earlier, from a folder other
+  /// devices write into. Reading the file and then calling [delete] leaves a
+  /// gap: a file that arrives under the name in between is the one deleted.
+  /// Here the file is first moved out from under its name, in one step, and
+  /// [isUnchanged] is shown the moved file — so the bytes it judges are the
+  /// bytes that are deleted, and anything written to the name afterwards is a
+  /// different file this never touches.
+  ///
+  /// A file that is refused goes back under its name. If something has taken
+  /// the name meanwhile it goes beside it under the next free one, because
+  /// neither may replace the other.
+  ///
+  /// This guards against writers that address the name. One that holds the
+  /// file open, or follows it when it is renamed, still reaches the bytes
+  /// while they are examined; nothing a path-based store can do prevents it.
+  Future<Result<bool>> deleteIfUnchanged(
+    LibraryPath path, {
+    required Future<bool> Function(File file) isUnchanged,
+  }) async {
+    final File original;
+    final File setAside;
+    try {
+      original = _fileFor(path);
+      final heldName =
+          '.docscanly-held-${DateTime.now().microsecondsSinceEpoch}-'
+          '${path.fileName}';
+      if (utf8.encode(heldName).length > _maximumNameBytes) {
+        return const Result<bool>.success(false);
+      }
+      setAside = File('${original.parent.path}/$heldName');
+      original.renameSync(setAside.path);
+    } on PathNotFoundException {
+      return const Result<bool>.success(false);
+    } on Object catch (error) {
+      return Result<bool>.failure(mapFileSystemError(error));
+    }
+
+    var unchanged = false;
+    try {
+      unchanged = await isUnchanged(setAside);
+    } on Object {
+      // Not shown to be unchanged, so it is kept.
+    }
+
+    try {
+      if (unchanged) {
+        setAside.deleteSync();
+        return const Result<bool>.success(true);
+      }
+    } on Object catch (error) {
+      // Still there, and must not stay where no listing shows it. If putting
+      // it back fails as well, the next start does it.
+      try {
+        _putBack(setAside, original);
+      } on FileSystemException {
+        // The failure that led here is the one worth reporting.
+      }
+      return Result<bool>.failure(mapFileSystemError(error));
+    }
+
+    try {
+      _putBack(setAside, original);
+      return const Result<bool>.success(false);
+    } on Object catch (error) {
+      return Result<bool>.failure(mapFileSystemError(error));
+    }
+  }
+
+  /// Returns [setAside] to the library as [original], replacing nothing.
+  ///
+  /// Under the next free name when [original]'s has been taken, numbered the
+  /// way a second document of the same name always is.
+  void _putBack(File setAside, File original) {
+    final name = original.path.split(Platform.pathSeparator).last;
+    final taken = <String>{};
+    for (var attempt = 0; attempt < _maximumPutBackAttempts; attempt++) {
+      final target = File(
+        '${original.parent.path}/${LibraryPath.deduplicate(name, taken)}',
+      );
+      try {
+        // Takes the name in one step that fails if anything has it, as
+        // [createFile] does: a rename alone would replace what is there.
+        target.createSync(exclusive: true);
+      } on PathExistsException {
+        taken.add(target.path.split(Platform.pathSeparator).last);
+        continue;
+      }
+      try {
+        setAside.renameSync(target.path);
+        return;
+      } on Object {
+        // The name was reserved above, so what is there is the empty file
+        // from this call.
+        _deleteQuietly(target);
+        rethrow;
+      }
+    }
+    throw const FileSystemException('no free name to put the file back under');
   }
 
   @override

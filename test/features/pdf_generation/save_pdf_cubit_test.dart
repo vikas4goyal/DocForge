@@ -215,6 +215,99 @@ void main() {
       expect(writer.saved, hasLength(1));
     },
   );
+
+  /// Lets work started without being awaited run to its end.
+  Future<void> settle() async {
+    for (var turn = 0; turn < 5; turn++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  test('a failed Save brings the size calculation back', () async {
+    // Starting the Save stops the calculation. A failed Save leaves the user
+    // on the screen, which must not be left without a size for good.
+    final cubit = build();
+    addTearDown(cubit.close);
+    repository.failNext = const Failure.storage();
+
+    expect(await cubit.save(), isNull);
+    await settle();
+
+    expect(cubit.state.commit, isA<AsyncJobFailed>());
+    expect(cubit.state.calculation, isA<AsyncJobSucceeded>());
+    expect(cubit.state.calculatedBytes, repository.bytes);
+  });
+
+  test('preview stops the calculation it would collide with', () async {
+    // One candidate per route: a calculation finishing after the preview
+    // deleted the file the preview had just been handed.
+    final cubit = build();
+    addTearDown(cubit.close);
+    repository.holdBuild = true;
+    final calculation = cubit.load();
+    await Future<void>.delayed(Duration.zero);
+    repository.holdBuild = false;
+
+    final handle = await cubit.preview();
+    await calculation;
+    await settle();
+
+    expect(File(handle!).existsSync(), isTrue);
+    // The preview's candidate answers the size question the calculation asked.
+    expect(cubit.state.calculation, isA<AsyncJobSucceeded>());
+    expect(cubit.state.calculatedBytes, repository.bytes);
+  });
+
+  test('a failed preview brings the stopped calculation back', () async {
+    final cubit = build();
+    addTearDown(cubit.close);
+    repository.failNext = const Failure.pdf();
+
+    expect(await cubit.preview(), isNull);
+    await settle();
+
+    expect(cubit.state.preview, isA<AsyncJobFailed>());
+    expect(cubit.state.calculation, isA<AsyncJobSucceeded>());
+    expect(cubit.state.calculatedBytes, repository.bytes);
+  });
+
+  group('a job that throws', () {
+    // Use cases answer with a Result, so a throw is a defect. It still has to
+    // end the job: the progress dialog closes when the job does.
+    setUp(() => repository.error = StateError('secret detail'));
+
+    test('ends the Save as a failure', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      expect(await cubit.save(), isNull);
+
+      final commit = cubit.state.commit;
+      expect(commit, isA<AsyncJobFailed>());
+      final failure = (commit as AsyncJobFailed).failure;
+      expect(failure, isA<UnexpectedFailure>());
+      // Only the type of what was thrown, never its message.
+      expect('$failure', isNot(contains('secret detail')));
+    });
+
+    test('ends the preview as a failure', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      expect(await cubit.preview(), isNull);
+
+      expect(cubit.state.preview, isA<AsyncJobFailed>());
+    });
+
+    test('ends the calculation as a failure', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      await cubit.load();
+
+      expect(cubit.state.calculation, isA<AsyncJobFailed>());
+    });
+  });
 }
 
 const _pages = <PageRef>[
@@ -268,6 +361,12 @@ class _Repository implements GeneratedPdfCandidateRepository {
   bool holdBuild = false;
   GeneratedPdfCandidateRequest? lastRequest;
 
+  /// Fails the next build only.
+  Failure? failNext;
+
+  /// Thrown by every build, standing in for a defect below the use cases.
+  Error? error;
+
   @override
   Future<Result<PdfCandidate>> buildCandidate(
     GeneratedPdfCandidateRequest request, {
@@ -276,13 +375,16 @@ class _Repository implements GeneratedPdfCandidateRepository {
   }) async {
     builds++;
     lastRequest = request;
+    final thrown = error;
+    if (thrown != null) throw thrown;
     if (holdBuild) {
       await token.onCancel.first;
     }
     if (token.isCancelled) {
       return const Result<PdfCandidate>.failure(Failure.cancelled());
     }
-    final configured = failure;
+    final configured = failure ?? failNext;
+    failNext = null;
     if (configured != null) {
       return Result<PdfCandidate>.failure(configured);
     }

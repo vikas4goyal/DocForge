@@ -106,6 +106,18 @@ void main() {
       expect(spacing.gutterFor(600), 24);
     });
 
+    test('a single column stops growing at the readable width', () {
+      const spacing = AppSpacing();
+      expect(spacing.readableGutterFor(390), spacing.gutterFor(390));
+      expect(spacing.readableGutterFor(720), spacing.gutterFor(720));
+      for (final width in [744.0, 1032.0, 1376.0]) {
+        expect(
+          width - spacing.readableInsetFor(width) * 2,
+          spacing.readableWidth,
+        );
+      }
+    });
+
     testWidgets('resolve from the theme, and fall back without one', (
       tester,
     ) async {

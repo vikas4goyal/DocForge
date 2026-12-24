@@ -86,6 +86,21 @@ class PdfEditCubit extends Cubit<PdfEditState> {
   final DocumentFileResolver _files;
   var _nextOperationToken = 0;
 
+  /// The document whose readable copy this screen is holding, if any.
+  ///
+  /// On Android a readable copy is a file in the cache that stays there for as
+  /// long as somebody holds it. Every refresh used to take a new hold and none
+  /// was ever given back, so the copy of every document whose pages had been
+  /// managed stayed in the cache until the app was next started.
+  Document? _held;
+
+  /// Whether [close] has started.
+  ///
+  /// Closing gives back the held copy and waits for that before the Cubit
+  /// counts as closed. A refresh that got its copy during that wait used to
+  /// keep it, after the only thing that would ever give it back had run.
+  var _closing = false;
+
   /// Stores a validated review before the UI asks for confirmation.
   void reviewOperation(PdfOperationReview review) {
     if (state.isWorking) return;
@@ -372,6 +387,21 @@ class PdfEditCubit extends Cubit<PdfEditState> {
     }
   }
 
+  /// Gives back the readable copy this screen is holding.
+  Future<void> _releaseHeld() async {
+    final held = _held;
+    _held = null;
+    if (held != null) await _files.release(held);
+  }
+
+  @override
+  Future<void> close() async {
+    // Set before anything is awaited, so no refresh takes a hold from here on.
+    _closing = true;
+    await _releaseHeld();
+    return super.close();
+  }
+
   /// Re-reads the metadata so the editor reflects what just changed.
   ///
   /// Every in-place operation changes the page count, the size or the
@@ -385,19 +415,31 @@ class PdfEditCubit extends Cubit<PdfEditState> {
   }) async {
     final read =
         metadata ?? (await _useCases.metadata(_documentId)).valueOrNull;
-    if (isClosed) return;
+    if (_closing) return;
 
     final document = (await _useCases.metadata.loadDocument(
       _documentId,
     )).valueOrNull;
-    if (isClosed) return;
+    if (_closing) return;
 
     // Re-resolved on every refresh, not only on load: an in-place edit replaces
     // the file, and on Android the previous cache copy is of the old bytes.
     final filePath = document == null
         ? null
         : (await _files.pathFor(document)).valueOrNull;
-    if (isClosed) return;
+    // Closing started while the copy was being fetched. It has already given
+    // back what the screen held, so this one is returned here and now.
+    if (_closing) {
+      if (document != null && filePath != null) await _files.release(document);
+      return;
+    }
+    // The new hold is taken before the old one is given back, so the copy is
+    // never deleted and fetched again in between.
+    final previous = _held;
+    _held = filePath == null ? null : document;
+    if (previous != null) await _files.release(previous);
+    // Closing that started during that wait has given the new hold back too.
+    if (_closing) return;
 
     emit(
       state.copyWith(

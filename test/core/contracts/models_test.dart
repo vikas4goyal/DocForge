@@ -320,4 +320,19 @@ void main() {
       );
     });
   });
+
+  group('names the library would hide', () {
+    test('a new name may not start with a dot', () {
+      expect(LibraryPath.isValidNewName('.notes'), isFalse);
+      expect(LibraryPath.isValidNewName('notes.v2'), isTrue);
+      // Paths that already exist are still readable.
+      expect(LibraryPath.isValidName('.notes'), isTrue);
+    });
+
+    test('an adopted name loses its leading dots', () {
+      expect(LibraryPath.sanitiseName('.notes'), 'notes');
+      expect(LibraryPath.sanitiseName('.. .hidden'), 'hidden');
+      expect(LibraryPath.sanitiseName('...'), 'Untitled');
+    });
+  });
 }

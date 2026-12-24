@@ -22,7 +22,7 @@ abstract final class CreationRules {
   static NameProblem validateName(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return ValidationIssue.emptyName;
-    if (!LibraryPath.isValidName(LibraryPath.pdfFileName(trimmed))) {
+    if (!LibraryPath.isValidNewName(LibraryPath.pdfFileName(trimmed))) {
       return ValidationIssue.illegalName;
     }
     return null;

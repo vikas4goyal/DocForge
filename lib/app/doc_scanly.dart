@@ -36,6 +36,7 @@ import 'package:doc_scanly/app/screens/app_screens_builder.dart';
 import 'package:doc_scanly/app/screens/compress_pdf_route_screen.dart';
 import 'package:doc_scanly/app/screens/home_refresh.dart';
 import 'package:doc_scanly/app/screens/save_pdf_route_screen.dart';
+import 'package:doc_scanly/app/screens/temporary_preview_passwords.dart';
 import 'package:doc_scanly/app/settings_module.dart';
 import 'package:doc_scanly/app/sharing_module.dart';
 import 'package:doc_scanly/core/contracts/image_processing/image_processing.dart';
@@ -47,9 +48,11 @@ import 'package:doc_scanly/core/storage/legacy_public_library_migration.dart';
 import 'package:doc_scanly/core/storage/public_storage/document_file_resolver.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_storage_factory.dart';
+import 'package:doc_scanly/core/storage/scratch_sweep.dart';
 import 'package:doc_scanly/core/theme/theme_mode_controller.dart';
 import 'package:doc_scanly/features/app_security/application/usecases/app_lock_usecases.dart';
 import 'package:doc_scanly/features/app_security/domain/repositories/app_lock_repository.dart';
+import 'package:doc_scanly/features/app_security/infrastructure/datasource/app_lock_host_channel.dart';
 import 'package:doc_scanly/features/app_security/infrastructure/repositories/local_auth_authenticator.dart';
 import 'package:doc_scanly/features/app_security/presentation/security_keys.dart';
 import 'package:doc_scanly/features/app_security/presentation/widgets/app_lock_observer.dart';
@@ -73,7 +76,9 @@ import 'package:doc_scanly/features/document_library/presentation/library_keys.d
 import 'package:doc_scanly/features/document_library/presentation/widgets/library_reconciler.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/camera_capability_repository.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/scanner_repository.dart';
+import 'package:doc_scanly/features/document_scanning/infrastructure/camera_scanner_repository.dart';
 import 'package:doc_scanly/features/document_sharing/domain/repositories/share_repository.dart';
+import 'package:doc_scanly/features/document_sharing/domain/share_content.dart';
 import 'package:doc_scanly/features/document_sharing/infrastructure/repositories/platform_share_repositories.dart';
 import 'package:doc_scanly/features/document_viewer/domain/repositories/pdf_renderer.dart';
 import 'package:doc_scanly/features/document_viewer/infrastructure/repositories/pdfrx_renderer.dart';
@@ -249,7 +254,7 @@ Future<Widget> buildDocScanly({
     // This is a local compatibility migration and must precede authority
     // selection. Android performs its corresponding MediaStore migration in
     // MediaStorePublicFileStore.initialise and never constructs this module.
-    await LegacyPublicLibraryMigration(resolvedDocuments).run();
+    final legacy = await LegacyPublicLibraryMigration(resolvedDocuments).run();
     final builtCloud = await buildCloudStorageModule(
       preferences: resolvedDependencies.preferences,
       documentsDirectory: resolvedDocuments,
@@ -257,6 +262,9 @@ Future<Widget> buildDocScanly({
           iCloudPlatform ??
           IosICloudChannel(telemetry: resolvedDependencies.telemetry),
       continueLocalThisSession: continueLocalThisSession,
+      // What could not be moved is tried again on the next start and lands
+      // in the device library, so that has to still be the one in use then.
+      legacyPayloadsPending: legacy.failedFiles > 0,
     );
     switch (builtCloud) {
       case Success(:final value):
@@ -311,6 +319,10 @@ Future<Widget> buildDocScanly({
     store = buildPublicFileStore(
       documentsDirectory: resolvedDocuments,
       cacheDirectory: resolvedCache,
+      // Android 9 and older reach the shared Documents folder through the
+      // filesystem, which needs a permission the user has to grant. The store
+      // asks for it here, on its first use; newer versions never ask.
+      permissions: resolvedDependencies.permissions,
     );
   }
   await store.initialise();
@@ -319,6 +331,42 @@ Future<Widget> buildDocScanly({
   // partial file there would be visible in the user's file browser.
   final workingDirectory = Directory('${resolvedCache.path}/working')
     ..createSync(recursive: true);
+
+  // Whatever a killed run left in the private working folders. Awaited, and
+  // done before anything below is built, because the first screen starts
+  // using some of these folders straight away (the dashboard's thumbnails
+  // read documents through `materialised`), and a sweep still running then
+  // could delete a file that had only just been written.
+  //
+  // The folder a shared file is copied into on arrival is deliberately not
+  // here: on a cold start caused by a share, that copy is made before this
+  // code runs and is about to be imported.
+  await emptyScratchDirectories([
+    workingDirectory,
+    Directory('${resolvedCache.path}/materialised'),
+    Directory('${resolvedCache.path}/${ImportRules.stagingDirectoryName}'),
+    Directory('${resolvedCache.path}/${ShareRules.stagingDirectoryName}'),
+    Directory('${resolvedDocuments.path}/document-page-temporary'),
+    // Captures and rendered pages of a scan that never reached "saved". No
+    // creation session is carried into a new run, so none of these can still
+    // be wanted. The render folder's name carries a version, so every folder
+    // with that prefix is emptied: one left by an older build is as unwanted
+    // as the current one, and nothing else would ever clear it.
+    Directory('${resolvedCache.path}/${LocalScanStagingArea.directoryName}'),
+    if (resolvedCache.existsSync())
+      for (final entity in resolvedCache.listSync(followLinks: false))
+        if (entity is Directory &&
+            entity.uri.pathSegments
+                .lastWhere((segment) => segment.isNotEmpty)
+                .startsWith('renders-'))
+          entity,
+  ]);
+  // The shared inbox is cleared by age instead. A copy older than a day was
+  // left by a run that was killed before it could import or refuse the file,
+  // and nothing else would ever remove it.
+  await removeStaleScratchEntries([
+    Directory('${resolvedCache.path}/${ImportRules.sharedInboxDirectoryName}'),
+  ], olderThan: const Duration(days: 1));
 
   final localDocumentFiles = PublicStoreDocumentFileResolver(store);
   final usesICloudAuthority = cloudStorage?.authority == StorageLocation.iCloud;
@@ -475,6 +523,7 @@ Future<Widget> buildDocScanly({
   // Route extras carry only this opaque handle. Full-resolution page paths and
   // any later password remain inside this composition-owned process memory.
   final savePdfSessions = SavePdfSessionRegistry();
+  final previewPasswords = TemporaryPreviewPasswords();
 
   final importing = buildImportModule(
     renderer: pdfRenderer,
@@ -531,6 +580,15 @@ Future<Widget> buildDocScanly({
     workingDirectory: workingDirectory,
     clock: resolvedDependencies.clock,
     ids: resolvedDependencies.idGenerator,
+    // Lets Split take back its first half when the second cannot be
+    // recorded, rather than leaving half a split in the library.
+    removeRecord: (id) async {
+      final pagesRemoved = await library.pages.deleteForDocument(id);
+      if (pagesRemoved case Failed(:final failure)) {
+        return Result<void>.failure(failure);
+      }
+      return library.documents.delete(id);
+    },
   );
 
   final sharing = buildSharingModule(
@@ -557,14 +615,31 @@ Future<Widget> buildDocScanly({
     IsOnboardingComplete(onboardingRepository).call,
   );
 
-  // Read before the first frame, exactly like the onboarding gate: the router's
-  // redirect is synchronous, and a gate that had to guess would show a document
-  // list for a frame behind an enabled lock.
-  final lockConfiguration = SecureAppLockConfiguration(
+  // Read before the first frame, exactly like the onboarding gate: whether to
+  // show the lock screen is decided synchronously, and a gate that had to guess
+  // would show a document list for a frame behind an enabled lock.
+  final storedLockConfiguration = SecureAppLockConfiguration(
     resolvedDependencies.secureStorage,
   );
-  final isLockEnabled = IsAppLockEnabled(lockConfiguration);
-  final lockGate = AppLockGateImpl(isLockEnabled);
+  // The host is told whether the lock is on, because only the host can keep
+  // the open document out of the app switcher's picture of the application.
+  const lockHost = AppLockHostChannel();
+  final lockGate = AppLockGateImpl(
+    IsAppLockEnabled(storedLockConfiguration),
+    onEnabledChanged: (enabled) =>
+        unawaited(lockHost.setLockEnabled(enabled: enabled)),
+  );
+  // What the settings screen writes through. Wrapped so the gate hears of a
+  // change the moment it is stored, rather than at the next launch: it answers
+  // "is the lock on?" from memory when the application is hidden.
+  final lockConfiguration = ObservedAppLockConfiguration(
+    storedLockConfiguration,
+    onChanged: lockGate.setEnabled,
+    // Storage takes a moment to answer. The gate is told a change is on its
+    // way, so an app hidden in that moment still locks once it has landed.
+    onWriting: lockGate.willSetEnabled,
+    onWriteFailed: lockGate.didNotSetEnabled,
+  );
 
   // One reads preferences, the other secure storage, and neither needs the
   // other's answer — so they load concurrently. Both are still resolved before
@@ -576,14 +651,18 @@ Future<Widget> buildDocScanly({
   // Home subscribes, so both have to be handed the same instance.
   final routeObserver = HomeRefreshObserver();
 
+  // Kept as well as handed to the router: the lock screen is one of these
+  // screens, and it is laid over the router by the root widget below rather
+  // than being a route inside it.
+  late final AppScreens screens;
+
   final router = createAppRouter(
-    guard: RouteGuard(lockGate: lockGate, onboardingGate: onboardingGate),
-    // Without this the user would sit on the unlock screen after authenticating,
-    // because GoRouter re-evaluates its redirect only when told to.
-    refreshListenable: AppLockListenable(lockGate),
+    // The lock is not a redirect. A redirect replaces the page stack, which
+    // would discard whatever the user was doing every time the app re-locked.
+    guard: RouteGuard(onboardingGate: onboardingGate),
     initialLocation: initialLocation,
     observers: [routeObserver],
-    screens: buildAppScreens(
+    screens: screens = buildAppScreens(
       library: library,
       creationFlow: creationFlow,
       importing: importing,
@@ -606,6 +685,7 @@ Future<Widget> buildDocScanly({
       savePdf: (_, handle) => SavePdfRouteScreen(
         sessionHandle: handle,
         sessions: savePdfSessions,
+        previewPasswords: previewPasswords,
         renderPage: renderPage,
         initialQuality: settingsModel.current.pdfQuality,
         candidateRepository: creation.candidateRepository,
@@ -628,6 +708,7 @@ Future<Widget> buildDocScanly({
       ),
       compressPdf: (_, id) => CompressPdfRouteScreen(
         documentId: id,
+        previewPasswords: previewPasswords,
         documents: library.documentReader,
         writer: library.documentWriter,
         rollbackCopy: (copyId) async {
@@ -651,7 +732,12 @@ Future<Widget> buildDocScanly({
       ),
       pdfTemporaryPreview: (context, handle) => PdfTemporaryPreviewScreen(
         candidateHandle: handle,
-        surfaceBuilder: (_, candidateHandle) => PdfViewer.file(candidateHandle),
+        // A candidate for a protected document is encrypted like the result
+        // will be, so the viewer needs its password to show it.
+        surfaceBuilder: (_, candidateHandle) => PdfViewer.file(
+          candidateHandle,
+          passwordProvider: previewPasswords.providerFor(candidateHandle),
+        ),
         onClose: context.pop,
       ),
       storageLocation: cloudStorage?.screen(
@@ -689,6 +775,7 @@ Future<Widget> buildDocScanly({
           ? CloudStorageKeys.libraryRefresh
           : null,
       pickSaveLocation: pickSaveLocation,
+      openSystemSettings: resolvedDependencies.permissions.openSettings,
     ),
   );
 
@@ -707,6 +794,8 @@ Future<Widget> buildDocScanly({
   return AppLockObserver(
     key: SecurityKeys.appLockObserver,
     gate: lockGate,
+    // The iOS host keeps its cover over the window until it hears this.
+    onForegroundFrameDrawn: () => unawaited(lockHost.foregroundFrameDrawn()),
     child: LibraryReconciler(
       key: LibraryKeys.libraryReconciler,
       // The library folder is visible in the user's file browser, so it can
@@ -732,6 +821,8 @@ Future<Widget> buildDocScanly({
         dependencies: resolvedDependencies,
         router: router,
         themeMode: themeMode,
+        lockGate: lockGate,
+        lockScreen: screens.unlock,
       ),
     ),
   );

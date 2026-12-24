@@ -2,6 +2,7 @@ import 'package:camera/camera.dart';
 import 'package:doc_scanly/core/contracts/models/camera_resolution.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
+import 'package:doc_scanly/core/permissions/permission_service.dart';
 import 'package:doc_scanly/features/document_scanning/application/usecases/scanning_usecases.dart';
 import 'package:doc_scanly/features/document_scanning/domain/repositories/camera_capability_repository.dart';
 import 'package:doc_scanly/features/document_scanning/infrastructure/camera_plugin_capability_repository.dart';
@@ -429,6 +430,93 @@ void main() {
         expect(loaded.failureOrNull, isA<PermissionFailure>());
       },
     );
+
+    test(
+      'a first refusal is reported as one that can be asked again',
+      () async {
+        final probe = _PresetProbe(const [])
+          ..failNext = const CameraAccessRefusedException(
+            permanentlyDenied: false,
+          );
+
+        final loaded = await CameraPluginCapabilityRepository(
+          probe,
+        ).loadActiveResolutions();
+
+        // Decides between offering a retry and offering Settings. Reported as
+        // permanent, a first "Don't Allow" left a screen with no retry on it.
+        expect(
+          loaded.failureOrNull,
+          isA<PermissionFailure>()
+              .having((f) => f.kind, 'kind', PermissionKind.camera)
+              .having((f) => f.permanentlyDenied, 'permanentlyDenied', isFalse),
+        );
+      },
+    );
+
+    test('a final refusal is reported as one only Settings can undo', () async {
+      final probe = _PresetProbe(
+        const [],
+      )..failNext = const CameraAccessRefusedException(permanentlyDenied: true);
+
+      final loaded = await CameraPluginCapabilityRepository(
+        probe,
+      ).loadActiveResolutions();
+
+      expect(
+        loaded.failureOrNull,
+        isA<PermissionFailure>().having(
+          (f) => f.permanentlyDenied,
+          'permanentlyDenied',
+          isTrue,
+        ),
+      );
+    });
+
+    test('the live probe asks for access before it opens any camera', () async {
+      final permissions = FakePermissionService(
+        defaultState: PermissionState.denied,
+      );
+      final probe = FlutterCameraPresetProbe(permissions: permissions);
+
+      // Refused, so it stops here. Reaching the camera plugin would fail this
+      // test for a different reason: there is no camera on the host.
+      await expectLater(
+        probe.probeActiveCamera(),
+        throwsA(
+          isA<CameraAccessRefusedException>().having(
+            (e) => e.permanentlyDenied,
+            'permanentlyDenied',
+            isFalse,
+          ),
+        ),
+      );
+      expect(permissions.requestCallCount, 1);
+    });
+
+    test('the live probe tells a final refusal from a first one', () async {
+      for (final state in [
+        PermissionState.permanentlyDenied,
+        // Screen Time or device policy: no prompt will ever appear.
+        PermissionState.restricted,
+      ]) {
+        final probe = FlutterCameraPresetProbe(
+          permissions: FakePermissionService(defaultState: state),
+        );
+
+        await expectLater(
+          probe.probeActiveCamera(),
+          throwsA(
+            isA<CameraAccessRefusedException>().having(
+              (e) => e.permanentlyDenied,
+              'permanentlyDenied',
+              isTrue,
+            ),
+          ),
+          reason: '$state',
+        );
+      }
+    });
 
     test('a failed re-resolve is surfaced and nothing is captured', () async {
       final scanner = FakeScannerRepository();

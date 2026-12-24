@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/features/cloud_storage/application/usecases/migrate_library_location.dart';
 import 'package:doc_scanly/features/cloud_storage/domain/entities/storage_location.dart';
@@ -62,32 +63,41 @@ class CloudMigrationGateCubit extends Cubit<CloudMigrationGateState> {
     _leaveRequested = false;
     emit(const CloudMigrationGateState());
     var switched = false;
-    final result = await runMigration(
-      source: StorageLocation.local,
-      destination: StorageLocation.iCloud,
-      shouldCancel: () => _leaveRequested,
-      onProgress: (progress) {
-        if (isClosed) return;
-        switched = progress.phase.index >= StorageMigrationPhase.cleaning.index;
-        emit(
-          CloudMigrationGateState(
-            status: switch (progress.phase) {
-              StorageMigrationPhase.idle ||
-              StorageMigrationPhase.copying => CloudMigrationGateStatus.copying,
-              StorageMigrationPhase.verifying ||
-              StorageMigrationPhase.switching =>
-                CloudMigrationGateStatus.verifying,
-              StorageMigrationPhase.cleaning =>
-                CloudMigrationGateStatus.cleaning,
-              StorageMigrationPhase.completed =>
-                CloudMigrationGateStatus.completed,
-            },
-            completedFiles: progress.completedFiles,
-            totalFiles: progress.totalFiles,
-          ),
-        );
-      },
-    );
+    Result<void> result;
+    try {
+      result = await runMigration(
+        source: StorageLocation.local,
+        destination: StorageLocation.iCloud,
+        shouldCancel: () => _leaveRequested,
+        onProgress: (progress) {
+          if (isClosed) return;
+          switched =
+              progress.phase.index >= StorageMigrationPhase.cleaning.index;
+          emit(
+            CloudMigrationGateState(
+              status: switch (progress.phase) {
+                StorageMigrationPhase.idle || StorageMigrationPhase.copying =>
+                  CloudMigrationGateStatus.copying,
+                StorageMigrationPhase.verifying ||
+                StorageMigrationPhase.switching =>
+                  CloudMigrationGateStatus.verifying,
+                StorageMigrationPhase.cleaning =>
+                  CloudMigrationGateStatus.cleaning,
+                StorageMigrationPhase.completed =>
+                  CloudMigrationGateStatus.completed,
+              },
+              completedFiles: progress.completedFiles,
+              totalFiles: progress.totalFiles,
+            ),
+          );
+        },
+      );
+    } on Object catch (error) {
+      // A move that throws has stopped just as surely as one that returns a
+      // failure. Left uncaught, the gate would sit on its last progress
+      // figure with nothing to say and no way to try again.
+      result = Result<void>.failure(Failure.unexpected(debugDetail: '$error'));
+    }
     if (isClosed) return;
     switch (result) {
       case Success():

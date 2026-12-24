@@ -69,6 +69,39 @@ void main() {
       expect(result.valueOrNull?.title, 'Spaced');
     });
 
+    test('rejects a name that would hide the file', () async {
+      // Both platforms hide a name starting with a dot, and the library skips
+      // hidden entries, so the document would vanish from it.
+      final result = await RenameDocument(documents, clock, store)(
+        sampleDocument.id,
+        '.notes',
+      );
+
+      expect(
+        result.failureOrNull,
+        const Failure.validation(issue: ValidationIssue.illegalName),
+      );
+      expect(
+        documents.documents[sampleDocument.id]!.title,
+        sampleDocument.title,
+      );
+    });
+
+    test('refuses when it cannot tell whether the name is taken', () async {
+      store.failures['exists'] = const Failure.storage();
+
+      final result = await RenameDocument(documents, clock, store)(
+        sampleDocument.id,
+        'Renamed',
+      );
+
+      expect(result.failureOrNull, const Failure.storage());
+      expect(
+        documents.documents[sampleDocument.id]!.title,
+        sampleDocument.title,
+      );
+    });
+
     test('rejects an empty name and keeps the existing title', () async {
       final result = await RenameDocument(documents, clock, store)(
         sampleDocument.id,
@@ -334,6 +367,32 @@ void main() {
       expect(result.valueOrNull?.title, 'Policy copy');
       expect(result.valueOrNull?.folderId, const FolderId('reviewed'));
       expect(result.valueOrNull?.relativePath, 'Reviewed/Policy copy.pdf');
+    });
+
+    test('the copy does not claim the original\'s iCloud identity', () async {
+      documents.documents[sampleDocument.id] = sampleDocument.copyWith(
+        cloudResourceIdentifier: 'cloud-item-1',
+        cloudRelativePath: sampleDocument.relativePath,
+      );
+      final request = DuplicateDocumentRequest(
+        sourceDocumentId: sampleDocument.id,
+        title: 'Policy copy',
+        destinationFolders: const [],
+      );
+
+      final result = await DuplicateDocument(
+        documents,
+        pages,
+        store,
+        clock,
+        ids,
+      ).execute(request);
+
+      // Without this a failed duplication would pass: it has no copy, so both
+      // fields read as null.
+      expect(result.isSuccess, isTrue);
+      expect(result.valueOrNull?.cloudResourceIdentifier, isNull);
+      expect(result.valueOrNull?.cloudRelativePath, isNull);
     });
 
     test('refuses a reviewed collision without creating a record', () async {

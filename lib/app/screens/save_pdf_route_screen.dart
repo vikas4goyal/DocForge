@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:doc_scanly/app/creation_module.dart';
 import 'package:doc_scanly/app/router/app_routes.dart';
+import 'package:doc_scanly/app/screens/temporary_preview_passwords.dart';
 import 'package:doc_scanly/core/contracts/contracts.dart';
 import 'package:doc_scanly/core/contracts/models/page.dart';
 import 'package:doc_scanly/core/contracts/models/page_render_plan.dart';
@@ -62,8 +63,12 @@ class SavePdfRouteScreen extends StatefulWidget {
     required this.ids,
     required this.workingDirectory,
     required this.discardSession,
+    this.previewPasswords,
     super.key,
   });
+
+  /// Where the candidate's password is left for the temporary preview.
+  final TemporaryPreviewPasswords? previewPasswords;
 
   /// Opaque session handle carried by [SavePdfRoute].
   final String sessionHandle;
@@ -114,6 +119,9 @@ class _SavePdfRouteScreenState extends State<SavePdfRouteScreen> {
   SavePdfCandidateCache? _cache;
   Failure? _failure;
 
+  /// The password the most recent candidate was built with, if any.
+  String? _candidatePassword;
+
   @override
   void initState() {
     super.initState();
@@ -148,6 +156,8 @@ class _SavePdfRouteScreenState extends State<SavePdfRouteScreen> {
       required PageQualityPlan qualityPlan,
       required String? password,
     }) {
+      // The most recent candidate is the one a preview shows.
+      _candidatePassword = password;
       final orderedQualities = <int>[
         for (final page in session.pages)
           qualityPlan.effectiveFor(page.id.value).value,
@@ -240,7 +250,16 @@ class _SavePdfRouteScreenState extends State<SavePdfRouteScreen> {
     if (failure != null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Save PDF')),
-        body: AppErrorView(failure: failure, onRetry: _load),
+        body: AppErrorView(
+          failure: failure,
+          onRetry: () {
+            // Cleared first: the failure is checked before anything else in
+            // this build, so with it still set a retry that worked kept
+            // showing the error it had just recovered from.
+            setState(() => _failure = null);
+            unawaited(_load());
+          },
+        ),
       );
     }
     final cubit = _cubit;
@@ -254,7 +273,11 @@ class _SavePdfRouteScreenState extends State<SavePdfRouteScreen> {
       cubit: cubit,
       onOpenPreview: (handle) {
         final route = PdfTemporaryPreviewRoute(candidateHandle: handle);
-        context.push<void>(route.location, extra: route);
+        final passwords = widget.previewPasswords;
+        passwords?.remember(handle, _candidatePassword);
+        context
+            .push<void>(route.location, extra: route)
+            .whenComplete(() => passwords?.forget(handle));
       },
       onSaved: context.pop,
     );

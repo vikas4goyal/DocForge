@@ -13,6 +13,7 @@ import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/capture_staging.dart';
 import 'package:doc_scanly/core/time/clock.dart';
+import 'package:doc_scanly/features/document_creation/application/usecases/render_page.dart';
 
 /// Picks one or more images, returning their paths.
 ///
@@ -111,6 +112,11 @@ class AddPagesFromGallery {
   /// An image that cannot be staged is skipped rather than failing the whole
   /// selection — one unreadable file out of twenty should not cost the other
   /// nineteen.
+  ///
+  /// When *none* of a real selection could be staged that is a failure, not an
+  /// empty success: the user chose images and got no pages, and an empty list
+  /// would be indistinguishable from having chosen nothing — so nothing would
+  /// be said about a full disk.
   Future<Result<List<PageDraft>>> call({required String sessionId}) async {
     final picked = await _pick();
     if (picked case Failed(:final failure)) {
@@ -118,11 +124,19 @@ class AddPagesFromGallery {
     }
 
     final drafts = <PageDraft>[];
+    Failure? firstFailure;
     for (final path in picked.valueOrNull!) {
-      final staged = await _stage(path, sessionId: sessionId);
-      if (staged case Success(:final value)) drafts.add(value);
+      switch (await _stage(path, sessionId: sessionId)) {
+        case Success(:final value):
+          drafts.add(value);
+        case Failed(:final failure):
+          firstFailure ??= failure;
+      }
     }
 
+    if (drafts.isEmpty && firstFailure != null) {
+      return Result<List<PageDraft>>.failure(firstFailure);
+    }
     return Result<List<PageDraft>>.success(drafts);
   }
 }
@@ -134,11 +148,34 @@ class AddPagesFromGallery {
 /// (`design.md` D4a), and after an abandonment there is nothing to keep at all.
 class DiscardCreationSession {
   /// Creates the use case.
-  const DiscardCreationSession(this._staging);
+  ///
+  /// [discardRenders] removes the session's rendered pages. It defaults to
+  /// clearing the render cache beside the staging area — the directory
+  /// `RenderPage` writes to when it is given the same cache directory, which is
+  /// how the application builds both. A composition that puts its renders
+  /// somewhere else passes that renderer's `discardAll` instead.
+  const DiscardCreationSession(this._staging, {this.discardRenders});
 
   final CaptureStaging _staging;
 
+  /// Removes the session's rendered pages, when the default is not wanted.
+  final Future<Result<void>> Function()? discardRenders;
+
   /// Removes [sessionId]'s originals and every render derived from them.
-  Future<Result<void>> call(String sessionId) =>
-      _staging.discardSession(sessionId);
+  ///
+  /// The renders go as well as the originals: a cropped or enhanced page is
+  /// rendered to a full-resolution image of the user's document, and leaving
+  /// those behind would keep a readable copy of every page of every saved PDF
+  /// — a password-protected one included — long after the session ended.
+  ///
+  /// Both are attempted even when the first fails, so one undeletable file
+  /// does not leave the other set behind too. The first failure is reported.
+  Future<Result<void>> call(String sessionId) async {
+    final originals = await _staging.discardSession(sessionId);
+    final renders =
+        await (discardRenders?.call() ??
+            RenderPage.discardCache(_staging.cacheDirectory));
+
+    return originals.isFailure ? originals : renders;
+  }
 }

@@ -16,6 +16,7 @@
 library;
 
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:doc_scanly/core/contracts/geometry/page_geometry.dart';
 import 'package:doc_scanly/core/contracts/geometry/perspective_transform.dart';
@@ -137,31 +138,44 @@ String pageRenderJob(PageRenderRequest request) {
   return request.destinationPath;
 }
 
-/// Reads an image's pixel dimensions without decoding all of it.
+/// Reads an image's pixel dimensions, off the UI isolate.
 ///
 /// Used to compose the geometry, which needs the original's size and nothing
-/// else. Decoding the whole image to learn two numbers would be the most
-/// expensive part of opening the crop screen.
+/// else. The size has to be the one the render sees — the decoder turns the
+/// image upright according to its EXIF orientation, so a portrait capture
+/// stored sideways reports its upright dimensions — and the only reader that
+/// is certain to agree with the decoder is the decoder itself. That means a
+/// full decode, which for a twelve-megapixel capture is seconds of work: it
+/// runs in a short-lived isolate so the interface keeps drawing meanwhile, and
+/// the renderer remembers the answer per original so it is paid once.
 Future<Result<({int width, int height})>> readImageSize(
   String imagePath,
 ) async {
   try {
-    final bytes = await File(imagePath).readAsBytes();
-    final decoded = img.decodeImage(bytes);
-    if (decoded == null) {
+    final size = await Isolate.run(() => decodeImageSize(imagePath));
+    if (size == null) {
       return const Result<({int width, int height})>.failure(
         Failure.corruptFile(debugDetail: 'the page image could not be decoded'),
       );
     }
-    return Result<({int width, int height})>.success((
-      width: decoded.width,
-      height: decoded.height,
-    ));
+    return Result<({int width, int height})>.success(size);
   } on Object catch (error) {
     return Result<({int width, int height})>.failure(
       Failure.storage(debugDetail: '$error'),
     );
   }
+}
+
+/// Decodes the image at [imagePath] and returns its upright dimensions, or
+/// null when the bytes are not an image.
+///
+/// Top-level and synchronous because it is the body of the isolate
+/// [readImageSize] starts. Throws when the file cannot be read.
+@visibleForTesting
+({int width, int height})? decodeImageSize(String imagePath) {
+  final decoded = img.decodeImage(File(imagePath).readAsBytesSync());
+  if (decoded == null) return null;
+  return (width: decoded.width, height: decoded.height);
 }
 
 /// Runs [pageRenderJob] on [worker] for [plan].

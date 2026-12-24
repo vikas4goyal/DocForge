@@ -55,6 +55,69 @@ void main() {
         expect(ImportRules.kindFor(path), ImportedFileKind.unsupported);
       }
     });
+
+    test('falls back on the declared type when the name says nothing', () {
+      // How a PDF shared from another application can arrive: named by its
+      // title, with the sender saying what it is.
+      expect(
+        ImportRules.kindFor('/inbox/Statement', mimeType: 'application/pdf'),
+        ImportedFileKind.pdf,
+      );
+      expect(
+        ImportRules.kindFor('/inbox/download.bin', mimeType: 'image/jpeg'),
+        ImportedFileKind.image,
+      );
+    });
+
+    test('trusts a usable extension over the declared type', () {
+      expect(
+        ImportRules.kindFor('/inbox/scan.png', mimeType: 'application/pdf'),
+        ImportedFileKind.image,
+      );
+    });
+
+    test('ignores a declared type it cannot import', () {
+      for (final mimeType in [
+        'image/*',
+        '*/*',
+        'text/plain',
+        'video/mp4',
+        '',
+      ]) {
+        expect(
+          ImportRules.kindFor('/inbox/thing', mimeType: mimeType),
+          ImportedFileKind.unsupported,
+          reason: '"$mimeType" should not make a file importable',
+        );
+      }
+    });
+
+    test('reads a declared type whatever its case or parameters', () {
+      expect(
+        ImportRules.kindFor(
+          '/inbox/thing',
+          mimeType: 'Application/PDF; charset=binary',
+        ),
+        ImportedFileKind.pdf,
+      );
+    });
+  });
+
+  group('importableExtensionOf', () {
+    test('keeps a usable extension as it is', () {
+      expect(ImportRules.importableExtensionOf('/a/Scan.JPEG'), 'jpeg');
+    });
+
+    test('takes it from the declared type when the name has none', () {
+      expect(
+        ImportRules.importableExtensionOf('/a/IMG_1', mimeType: 'image/heic'),
+        'heic',
+      );
+    });
+
+    test('is empty when neither says anything useful', () {
+      expect(ImportRules.importableExtensionOf('/a/notes.txt'), '');
+    });
   });
 
   group('classify', () {
@@ -151,6 +214,31 @@ void main() {
 
     test('the count message handles nothing having been imported', () {
       expect(ImportRules.importedCountMessage(0), 'Nothing was imported.');
+    });
+
+    test('an outcome with no failures is just the count', () {
+      expect(
+        ImportRules.outcomeMessage(imported: 2, failed: 0),
+        '2 documents imported.',
+      );
+    });
+
+    test('a mixed outcome says how many of each', () {
+      expect(
+        ImportRules.outcomeMessage(imported: 2, failed: 1),
+        '2 imported, 1 failed.',
+      );
+    });
+
+    test('an outcome of only failures says how many files were lost', () {
+      expect(
+        ImportRules.outcomeMessage(imported: 0, failed: 1),
+        '1 file could not be imported.',
+      );
+      expect(
+        ImportRules.outcomeMessage(imported: 0, failed: 3),
+        '3 files could not be imported.',
+      );
     });
 
     test('a single file reports no file number', () {

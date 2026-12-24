@@ -126,9 +126,10 @@ abstract interface class StorageSummaryReader {
 
 /// Decides whether the application is currently locked.
 ///
-/// Implemented by `app-security`. Consumed by the router, which checks it
-/// before any route builds so no document content renders behind the lock
-/// screen (`design.md` §8).
+/// Implemented by `app-security`. Consumed by the lock shield that wraps the
+/// whole application above the router: while this reports locked, the shield
+/// shows the unlock screen and hides everything else, so no document content
+/// renders behind it (`design.md` §8).
 abstract interface class AppLockGate {
   /// Whether the lock is enabled and the session is not yet authenticated.
   ///

@@ -41,7 +41,7 @@ class CreateLibraryFolder {
         Failure.validation(issue: ValidationIssue.emptyName),
       );
     }
-    if (!LibraryPath.isValidName(trimmed)) {
+    if (!LibraryPath.isValidNewName(trimmed)) {
       return const Result<Folder>.failure(
         Failure.validation(issue: ValidationIssue.illegalName),
       );
@@ -104,7 +104,7 @@ class RenameLibraryFolder {
         Failure.validation(issue: ValidationIssue.emptyName),
       );
     }
-    if (!LibraryPath.isValidName(trimmed)) {
+    if (!LibraryPath.isValidNewName(trimmed)) {
       return const Result<void>.failure(
         Failure.validation(issue: ValidationIssue.illegalName),
       );

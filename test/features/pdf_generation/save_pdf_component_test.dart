@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doc_scanly/app/settings_module.dart';
@@ -306,6 +307,132 @@ void main() {
     expect(harness.previews, isEmpty);
   });
 
+  testWidgets('a failed Save says so, and Try again saves', (tester) async {
+    // The regression: the progress dialog closed and the screen looked
+    // exactly as it had before Save was pressed.
+    harness.repository.failure = const Failure.storageFull();
+    await pump(tester);
+
+    await tester.ensureVisible(find.byKey(PdfKeys.saveConfirmButton));
+    await tester.pump();
+    await tester.tap(find.byKey(PdfKeys.saveConfirmButton));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(PdfKeys.jobProgressDialog), findsNothing);
+    expect(find.byKey(PdfKeys.errorView), findsOneWidget);
+    expect(find.text('The PDF could not be saved'), findsOneWidget);
+    expect(harness.saved, isEmpty);
+
+    harness.repository.failure = null;
+    await tester.ensureVisible(find.byKey(PdfKeys.errorRetryButton));
+    await tester.pump();
+    await tester.tap(find.byKey(PdfKeys.errorRetryButton));
+    await tester.runAsync(() async {
+      for (
+        var attempt = 0;
+        attempt < 20 && harness.cubit.state.document == null;
+        attempt++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(harness.saved, hasLength(1));
+    expect(find.byKey(PdfKeys.errorView), findsNothing);
+  });
+
+  testWidgets('a failed Preview says so, and Try again previews', (
+    tester,
+  ) async {
+    harness.repository.failure = const Failure.pdf();
+    await pump(tester);
+
+    await tester.ensureVisible(find.byKey(PdfKeys.savePreviewButton));
+    await tester.pump();
+    await tester.tap(find.byKey(PdfKeys.savePreviewButton));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(PdfKeys.jobProgressDialog), findsNothing);
+    expect(find.byKey(PdfKeys.errorView), findsOneWidget);
+    expect(find.text('The preview could not be prepared'), findsOneWidget);
+    expect(harness.previews, isEmpty);
+
+    harness.repository.failure = null;
+    await tester.ensureVisible(find.byKey(PdfKeys.errorRetryButton));
+    await tester.pump();
+    await tester.tap(find.byKey(PdfKeys.errorRetryButton));
+    await tester.pumpAndSettle();
+
+    expect(harness.previews, hasLength(1));
+    expect(find.byKey(PdfKeys.errorView), findsNothing);
+  });
+
+  testWidgets('a job that throws still closes its progress dialog', (
+    tester,
+  ) async {
+    harness.repository.error = StateError('defect');
+    await pump(tester);
+
+    await tester.ensureVisible(find.byKey(PdfKeys.saveConfirmButton));
+    await tester.pump();
+    await tester.tap(find.byKey(PdfKeys.saveConfirmButton));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(PdfKeys.jobProgressDialog), findsNothing);
+    expect(find.byKey(PdfKeys.errorView), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('system back during Preview stops the job', (tester) async {
+    // The regression: back dismissed the dialog and the job ran on unseen.
+    harness.repository.hold = true;
+    await pump(tester);
+
+    await tester.ensureVisible(find.byKey(PdfKeys.savePreviewButton));
+    await tester.pump();
+    await tester.tap(find.byKey(PdfKeys.savePreviewButton));
+    await tester.pump();
+    expect(find.byKey(PdfKeys.jobProgressDialog), findsOneWidget);
+    harness.repository.hold = false;
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(harness.cubit.state.preview, isA<AsyncJobCancelled>());
+    expect(find.byKey(PdfKeys.jobProgressDialog), findsNothing);
+    expect(find.byKey(PdfKeys.saveScreen), findsOneWidget);
+    expect(harness.previews, isEmpty);
+  });
+
+  testWidgets('system back keeps the dialog until the job has stopped', (
+    tester,
+  ) async {
+    // A job that does not stop at once: the dialog must stay over the form
+    // for as long as the Save is still at work.
+    harness.repository.ignoreCancellation = true;
+    harness.repository.hold = true;
+    await pump(tester);
+
+    await tester.ensureVisible(find.byKey(PdfKeys.saveConfirmButton));
+    await tester.pump();
+    await tester.tap(find.byKey(PdfKeys.saveConfirmButton));
+    await tester.pump();
+    expect(find.byKey(PdfKeys.jobProgressDialog), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(PdfKeys.jobProgressDialog), findsOneWidget);
+
+    harness.repository.release();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(PdfKeys.jobProgressDialog), findsNothing);
+    expect(find.byKey(PdfKeys.saveScreen), findsOneWidget);
+    expect(harness.saved, isEmpty);
+  });
+
   testWidgets('temporary preview is read-only and closes explicitly', (
     tester,
   ) async {
@@ -419,6 +546,23 @@ class _Repository implements GeneratedPdfCandidateRepository {
   bool hold = false;
   Failure? failure;
 
+  /// Thrown by every build, standing in for a defect below the use cases.
+  Error? error;
+
+  /// Makes a held build wait for [release] rather than for cancellation, the
+  /// way real work only notices a cancellation at its next checkpoint.
+  bool ignoreCancellation = false;
+
+  final List<Completer<void>> _held = <Completer<void>>[];
+
+  /// Lets every held build go on.
+  void release() {
+    for (final completer in _held) {
+      completer.complete();
+    }
+    _held.clear();
+  }
+
   @override
   Future<Result<PdfCandidate>> buildCandidate(
     GeneratedPdfCandidateRequest request, {
@@ -426,7 +570,13 @@ class _Repository implements GeneratedPdfCandidateRepository {
     required PdfCandidateProgress onProgress,
   }) async {
     builds++;
-    if (hold) {
+    final thrown = error;
+    if (thrown != null) throw thrown;
+    if (hold && ignoreCancellation) {
+      final completer = Completer<void>();
+      _held.add(completer);
+      await completer.future;
+    } else if (hold) {
       await token.onCancel.first;
     }
     if (token.isCancelled) {

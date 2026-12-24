@@ -91,6 +91,12 @@ dependency_overrides:
   # See third_party/permission_handler_apple/LOCAL_PATCH.md.
   permission_handler_apple:
     path: third_party/permission_handler_apple
+  # Vendored fork: upstream's Android side turns a shared content:// URI into
+  # a guessed /storage path, or copies it to a cache file named by the sending
+  # app. Shared PDFs failed to import and any app could overwrite our files.
+  # See third_party/receive_sharing_intent/LOCAL_PATCH.md.
+  receive_sharing_intent:
+    path: third_party/receive_sharing_intent
 
 dev_dependencies:
   flutter_test:

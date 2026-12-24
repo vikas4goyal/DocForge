@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
@@ -6,6 +7,7 @@ import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/filesystem_public_file_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
+import 'package:doc_scanly/core/storage/storage_keys.dart';
 import 'package:doc_scanly/features/cloud_storage/application/usecases/adopt_device_library.dart';
 import 'package:doc_scanly/features/cloud_storage/application/usecases/ensure_document_downloaded.dart';
 import 'package:doc_scanly/features/cloud_storage/application/usecases/import_existing_cloud_folder.dart';
@@ -128,6 +130,23 @@ void main() {
         ),
       );
       expect(store.values['settings.storage.location.v1'], 'local');
+      await platform.dispose();
+    });
+
+    test('a fresh install is not moved to iCloud while documents wait in '
+        'the retired folder', () async {
+      final store = InMemoryPreferenceStore();
+      final platform = ScriptedICloudPlatform();
+
+      final loaded = (await load(store, platform)(
+        legacyPayloadsPending: true,
+      )).valueOrNull!;
+
+      expect(loaded.location, StorageLocation.local);
+      // The device is recorded, so the start that finally moves them in
+      // finds a device library and sends it through the migration gate.
+      expect(store.values['settings.storage.location.v1'], 'local');
+      expect(platform.marker, isNull);
       await platform.dispose();
     });
 
@@ -1165,7 +1184,7 @@ void main() {
       },
     );
 
-    test('ownership is recorded in the checkpoint before each write', () async {
+    test('ownership is recorded in the checkpoint with each write', () async {
       await _write(local, localContainer, 'a.pdf', 'a');
       await _write(local, localContainer, 'b.pdf', 'b');
       // Taken now: a successful migration cleans the source up afterwards.
@@ -1188,8 +1207,97 @@ void main() {
 
       expect(result.isSuccess, isTrue);
       final a = observed.first.singleWhere((f) => f.relativePath == 'a.pdf');
-      // The digest of the bytes about to be written, recorded with the path.
+      // The digest of the bytes that were written, recorded with the path.
       expect(a.digest, aDigest);
+    });
+
+    // PR #13 review: the path used to be recorded before the file was
+    // created. A create another device won then left the record to be
+    // withdrawn, and a withdrawal that could not be saved left that device's
+    // file listed as this move's own.
+    test('no path is recorded before this move has created its file', () async {
+      await _write(local, localContainer, 'a.pdf', 'a');
+      final destination = _FaultInjectingStore(cloudStore);
+      Object? recordedAtCreate = 'never asked';
+      destination.beforeCreate = () {
+        recordedAtCreate =
+            preferenceStore.values[PreferenceKeys.migrationWrittenPaths];
+      };
+
+      final result = await MigrateLibraryLocation(
+        locations: locations,
+        stores: FixedLibraryStoreResolver(local: local, iCloud: destination),
+        cloud: PlatformCloudContainerRepository(platform),
+      )(source: StorageLocation.local, destination: StorageLocation.iCloud);
+
+      expect(result.isSuccess, isTrue);
+      expect(recordedAtCreate, anyOf(isNull, ''));
+    });
+
+    group('when the checkpoint cannot be saved', () {
+      late _RefusingPreferenceStore refusing;
+      late _FaultInjectingStore destination;
+      late MigrateLibraryLocation useCase;
+
+      setUp(() {
+        refusing = _RefusingPreferenceStore({
+          'settings.storage.location.v1': 'local',
+        });
+        destination = _FaultInjectingStore(cloudStore);
+        useCase = MigrateLibraryLocation(
+          locations: StorageLocationPreferences(refusing),
+          stores: FixedLibraryStoreResolver(local: local, iCloud: destination),
+          cloud: PlatformCloudContainerRepository(platform),
+        );
+      });
+
+      // PR #13 review, step by step: another device creates the path first,
+      // the checkpoint write that follows fails, and a cancelled retry must
+      // not take that device's file for one this move wrote.
+      test('a file another device created first is not deleted by a later '
+          'cancel', () async {
+        await _write(local, localContainer, 'a.pdf', 'same');
+        destination.beforeCreate = () {
+          File('${cloudRoot.path}/a.pdf').writeAsStringSync('same');
+          refusing.refuse = true;
+        };
+
+        final first = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+        expect(first.isFailure, isTrue);
+
+        refusing.refuse = false;
+        final cancelled = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+          shouldCancel: () => true,
+        );
+
+        expect(cancelled.failureOrNull, isA<CancelledFailure>());
+        expect(File('${cloudRoot.path}/a.pdf').readAsStringSync(), 'same');
+      });
+
+      test('a file whose ownership could not be recorded is taken back '
+          'at once', () async {
+        await _write(local, localContainer, 'a.pdf', 'mine');
+        destination.afterSuccessfulWrite = () => refusing.refuse = true;
+
+        final result = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+
+        expect(result.failureOrNull, isA<StorageFailure>());
+        expect(
+          File('${cloudRoot.path}/a.pdf').existsSync(),
+          isFalse,
+          reason: 'nothing lists it, so no cancel could remove it later',
+        );
+        expect(File('${local.rootDirectory.path}/a.pdf').existsSync(), isTrue);
+        expect(refusing.values[PreferenceKeys.migrationWrittenPaths], '');
+      });
     });
 
     // PR #2 review: a retry that recognised its earlier conflict copy did not
@@ -1351,6 +1459,695 @@ void main() {
       expect(renamed, endsWith(' (Conflict device 12).pdf'));
     });
 
+    // The move stopped part-way and the user carried on with the device
+    // library before it resumed.
+    group('a resumed move follows what the device holds now', () {
+      late _FaultInjectingStore destination;
+      late MigrateLibraryLocation useCase;
+
+      /// Copies the first file, then fails: `a.pdf` is in iCloud, the rest
+      /// are not, and the checkpoint is kept.
+      Future<void> stopAfterFirstCopy() async {
+        destination = _FaultInjectingStore(cloudStore);
+        destination.afterSuccessfulWrite = () {
+          destination.nextWriteFailure = const Failure.storage(
+            debugDetail: 'interrupted',
+          );
+        };
+        useCase = MigrateLibraryLocation(
+          locations: locations,
+          stores: FixedLibraryStoreResolver(local: local, iCloud: destination),
+          cloud: PlatformCloudContainerRepository(platform),
+        );
+        final first = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+        expect(first.isFailure, isTrue);
+        expect(File('${cloudRoot.path}/a.pdf').existsSync(), isTrue);
+        expect((await locations.readCheckpoint()).valueOrNull, isNotNull);
+      }
+
+      Future<Result<void>> resume({
+        StorageMigrationProgressCallback? onProgress,
+      }) => useCase(
+        source: StorageLocation.local,
+        destination: StorageLocation.iCloud,
+        onProgress: onProgress,
+      );
+
+      test('a document deleted since does not come back in iCloud', () async {
+        await _write(local, localContainer, 'a.pdf', 'deleted later');
+        await _write(local, localContainer, 'b.pdf', 'kept');
+        await stopAfterFirstCopy();
+        await local.delete(LibraryPath.parse('a.pdf'));
+        final progress = <StorageMigrationProgress>[];
+
+        final result = await resume(onProgress: progress.add);
+
+        expect(result.isSuccess, isTrue);
+        expect(File('${cloudRoot.path}/a.pdf').existsSync(), isFalse);
+        expect(File('${cloudRoot.path}/b.pdf').readAsStringSync(), 'kept');
+        expect(
+          progress.every((step) => step.completedFiles <= step.totalFiles),
+          isTrue,
+          reason: 'the deleted document is no longer counted as done',
+        );
+      });
+
+      test('a document trashed since is only in the Trash', () async {
+        await _write(local, localContainer, 'a.pdf', 'trashed later');
+        await _write(local, localContainer, 'b.pdf', 'kept');
+        await stopAfterFirstCopy();
+        await local.moveFileToTrash('t1', LibraryPath.parse('a.pdf'));
+
+        final result = await resume();
+
+        expect(result.isSuccess, isTrue);
+        expect(File('${cloudRoot.path}/a.pdf').existsSync(), isFalse);
+        expect(
+          File(
+            '${cloudRoot.path}/$publicTrashFolderName/t1/payload/a.pdf',
+          ).readAsStringSync(),
+          'trashed later',
+        );
+      });
+
+      test('a document edited since keeps its name, with no conflict '
+          'copy', () async {
+        await _write(local, localContainer, 'a.pdf', 'first version');
+        await _write(local, localContainer, 'b.pdf', 'kept');
+        await stopAfterFirstCopy();
+        await _write(local, localContainer, 'a.pdf', 'second version');
+
+        final result = await resume();
+
+        expect(result.isSuccess, isTrue);
+        expect(
+          File('${cloudRoot.path}/a.pdf').readAsStringSync(),
+          'second version',
+        );
+        expect(
+          cloudRoot.listSync().whereType<File>().map(
+            (file) => file.uri.pathSegments.last,
+          ),
+          unorderedEquals(['a.pdf', 'b.pdf']),
+        );
+      });
+
+      test('a copy another device changed is not this move\'s to '
+          'remove', () async {
+        await _write(local, localContainer, 'a.pdf', 'mine');
+        await _write(local, localContainer, 'b.pdf', 'kept');
+        await stopAfterFirstCopy();
+        File('${cloudRoot.path}/a.pdf').writeAsStringSync('edited elsewhere');
+        await local.delete(LibraryPath.parse('a.pdf'));
+
+        final result = await resume();
+
+        expect(result.isSuccess, isTrue);
+        expect(
+          File('${cloudRoot.path}/a.pdf').readAsStringSync(),
+          'edited elsewhere',
+        );
+      });
+
+      test('an outdated copy that cannot be removed stops the move, and '
+          'is still this move\'s on the next try', () async {
+        await _write(local, localContainer, 'a.pdf', 'first version');
+        await _write(local, localContainer, 'b.pdf', 'kept');
+        await stopAfterFirstCopy();
+        await _write(local, localContainer, 'a.pdf', 'second version');
+        destination.nextRemovalFailure = const Failure.storage(
+          debugDetail: 'busy',
+        );
+
+        final stopped = await resume();
+
+        expect(stopped.failureOrNull, isA<StorageFailure>());
+        expect(
+          File('${cloudRoot.path}/a.pdf').readAsStringSync(),
+          'first version',
+        );
+
+        final result = await resume();
+
+        expect(result.isSuccess, isTrue);
+        expect(
+          File('${cloudRoot.path}/a.pdf').readAsStringSync(),
+          'second version',
+        );
+        expect(
+          cloudRoot.listSync().whereType<File>().map(
+            (file) => file.uri.pathSegments.last,
+          ),
+          unorderedEquals(['a.pdf', 'b.pdf']),
+        );
+      });
+
+      // A copy whose name leaves no room to set it aside cannot be removed
+      // safely. It is kept, and the move goes on.
+      test('an outdated copy with a very long name is kept, and the move '
+          'still finishes', () async {
+        final name = '${'a' * 236}.pdf';
+        await _write(local, localContainer, name, 'first version');
+        await _write(local, localContainer, 'b.pdf', 'kept');
+        destination = _FaultInjectingStore(cloudStore);
+        destination.afterSuccessfulWrite = () {
+          destination.nextWriteFailure = const Failure.storage(
+            debugDetail: 'interrupted',
+          );
+        };
+        useCase = MigrateLibraryLocation(
+          locations: locations,
+          stores: FixedLibraryStoreResolver(local: local, iCloud: destination),
+          cloud: PlatformCloudContainerRepository(platform),
+        );
+        expect((await resume()).isFailure, isTrue);
+        expect(File('${cloudRoot.path}/$name').existsSync(), isTrue);
+        await _write(local, localContainer, name, 'second version');
+
+        final result = await resume();
+
+        expect(result.isSuccess, isTrue);
+        expect(
+          File('${cloudRoot.path}/$name').readAsStringSync(),
+          'first version',
+        );
+        expect(
+          File(
+            '${cloudRoot.path}/'
+            '${conflictCopyPath(LibraryPath.parse(name), 1).fileName}',
+          ).readAsStringSync(),
+          'second version',
+        );
+      });
+
+      test('an unchanged document is not copied a second time', () async {
+        await _write(local, localContainer, 'a.pdf', 'same');
+        await _write(local, localContainer, 'b.pdf', 'kept');
+        await stopAfterFirstCopy();
+        destination.createdPaths.clear();
+
+        final result = await resume();
+
+        expect(result.isSuccess, isTrue);
+        expect(destination.createdPaths, ['b.pdf']);
+        expect(File('${cloudRoot.path}/a.pdf').readAsStringSync(), 'same');
+      });
+    });
+
+    // The switch is two writes. Stopped between them, the location says
+    // iCloud while the checkpoint still says `switching`.
+    group('a move stopped between the switch and its checkpoint', () {
+      late _RefusingCleaningCheckpoint refusing;
+      late StorageLocationPreferences refusingLocations;
+      late MigrateLibraryLocation useCase;
+
+      setUp(() {
+        refusing = _RefusingCleaningCheckpoint({
+          'settings.storage.location.v1': 'local',
+        });
+        refusingLocations = StorageLocationPreferences(refusing);
+        useCase = MigrateLibraryLocation(
+          locations: refusingLocations,
+          stores: FixedLibraryStoreResolver(local: local, iCloud: cloudStore),
+          cloud: PlatformCloudContainerRepository(platform),
+        );
+      });
+
+      test(
+        'reports the failed checkpoint, after reporting the switch',
+        () async {
+          await _write(local, localContainer, 'a.pdf', 'source');
+          final phases = <StorageMigrationPhase>[];
+
+          final result = await useCase(
+            source: StorageLocation.local,
+            destination: StorageLocation.iCloud,
+            onProgress: (progress) => phases.add(progress.phase),
+          );
+
+          expect(result.failureOrNull, isA<StorageFailure>());
+          expect(phases.last, StorageMigrationPhase.cleaning);
+          expect(
+            (await refusingLocations.readLocation()).valueOrNull,
+            StorageLocation.iCloud,
+          );
+          expect(
+            (await refusingLocations.readCheckpoint()).valueOrNull?.phase,
+            StorageMigrationPhase.switching,
+          );
+          // Nothing was cleaned up without a record that cleanup had begun.
+          expect(
+            File('${local.rootDirectory.path}/a.pdf').existsSync(),
+            isTrue,
+          );
+        },
+      );
+
+      test('the next run finishes forward and a cancel removes nothing '
+          'from iCloud', () async {
+        await _write(local, localContainer, 'a.pdf', 'source');
+        await _write(local, localContainer, 'Tax/b.pdf', 'tax');
+        await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+        refusing.refuse = false;
+        final phases = <StorageMigrationPhase>[];
+
+        final result = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+          // "Continue on this device", pressed straight away.
+          shouldCancel: () => true,
+          onProgress: (progress) => phases.add(progress.phase),
+        );
+
+        expect(result.isSuccess, isTrue);
+        expect(phases.first, StorageMigrationPhase.cleaning);
+        expect(File('${cloudRoot.path}/a.pdf').readAsStringSync(), 'source');
+        expect(File('${cloudRoot.path}/Tax/b.pdf').readAsStringSync(), 'tax');
+        expect(File('${local.rootDirectory.path}/a.pdf').existsSync(), isFalse);
+        expect(
+          (await refusingLocations.readLocation()).valueOrNull,
+          StorageLocation.iCloud,
+        );
+        expect((await refusingLocations.readCheckpoint()).valueOrNull, isNull);
+      });
+
+      test('a `switching` checkpoint whose switch never happened is still '
+          'an unfinished copy', () async {
+        await _write(local, localContainer, 'a.pdf', 'source');
+        await locations.writeCheckpoint(
+          const StorageMigrationCheckpoint(
+            source: StorageLocation.local,
+            destination: StorageLocation.iCloud,
+            phase: StorageMigrationPhase.switching,
+          ),
+        );
+        final phases = <StorageMigrationPhase>[];
+
+        final result = await migrate(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+          onProgress: (progress) => phases.add(progress.phase),
+        );
+
+        expect(result.isSuccess, isTrue);
+        // Copied and verified before anything on the device was removed.
+        expect(phases.first, StorageMigrationPhase.copying);
+        expect(File('${cloudRoot.path}/a.pdf').readAsStringSync(), 'source');
+      });
+    });
+
+    test('LoadedStorageLocation calls a switched move iCloud whatever its '
+        'checkpoint says', () {
+      const switching = StorageMigrationCheckpoint(
+        source: StorageLocation.local,
+        destination: StorageLocation.iCloud,
+        phase: StorageMigrationPhase.switching,
+      );
+      const available = CloudAvailability(CloudAvailabilityStatus.available);
+      const decision = StorageDecision.migrateToICloud(resume: switching);
+
+      expect(
+        const LoadedStorageLocation(
+          decision: decision,
+          cloudAvailability: available,
+          stored: StorageLocation.iCloud,
+        ).location,
+        StorageLocation.iCloud,
+      );
+      expect(
+        const LoadedStorageLocation(
+          decision: decision,
+          cloudAvailability: available,
+          stored: StorageLocation.local,
+        ).location,
+        StorageLocation.local,
+      );
+    });
+
+    // Folders made in the Files app can carry names DocScanly refuses for a
+    // new folder. The move used to fail on them at every launch.
+    test('folders are moved under the names they already have', () async {
+      final root = local.rootDirectory.path;
+      File('$root/Bills?/a.pdf')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('bill');
+      Directory('$root/Notes: old').createSync();
+      Directory('$root/Co.').createSync();
+
+      final result = await migrate(
+        source: StorageLocation.local,
+        destination: StorageLocation.iCloud,
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(File('${cloudRoot.path}/Bills?/a.pdf').readAsStringSync(), 'bill');
+      expect(Directory('${cloudRoot.path}/Notes: old').existsSync(), isTrue);
+      expect(Directory('${cloudRoot.path}/Co.').existsSync(), isTrue);
+      expect(Directory('$root/Bills?').existsSync(), isFalse);
+    });
+
+    // A document another device has not finished syncing down sits in the
+    // container under a dot-name, which no listing shows.
+    test('a cancel keeps a folder that only looks empty', () async {
+      final placeholder = File('${cloudRoot.path}/Tax/.Receipt.pdf.icloud')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('placeholder');
+      Directory('${cloudRoot.path}/Empty').createSync();
+      await _write(local, localContainer, 'Tax/a.pdf', 'a');
+      await local.createFolder(const ['Empty']);
+      await _write(local, localContainer, 'z.pdf', 'z');
+      var checks = 0;
+
+      final result = await migrate(
+        source: StorageLocation.local,
+        destination: StorageLocation.iCloud,
+        shouldCancel: () => checks++ > 0,
+      );
+
+      expect(result.failureOrNull, isA<CancelledFailure>());
+      expect(File('${cloudRoot.path}/Tax/a.pdf').existsSync(), isFalse);
+      expect(placeholder.readAsStringSync(), 'placeholder');
+      // A folder that really is empty is still tidied away.
+      expect(Directory('${cloudRoot.path}/Empty').existsSync(), isFalse);
+    });
+
+    test('a marker that could not be read in time is not taken for '
+        'absent', () async {
+      final slow = _SlowMarkerPlatform();
+      final store = InMemoryPreferenceStore({
+        'settings.storage.location.v1': 'local',
+      });
+
+      final loaded = await LoadStorageLocation(
+        locations: StorageLocationPreferences(store),
+        cloud: PlatformCloudContainerRepository(slow),
+        localStore: local,
+      )();
+
+      expect(loaded.failureOrNull, isA<StorageFailure>());
+      // Neither adopted nor given a fresh marker over the unread one.
+      expect(slow.markerWrites, 0);
+      expect(store.values['settings.storage.location.v1'], 'local');
+      await slow.dispose();
+    });
+
+    test('a cancel with an unreadable marker removes no folders', () async {
+      final slow = _SlowMarkerPlatform();
+      Directory('${cloudRoot.path}/Tax').createSync();
+      await _write(local, localContainer, 'Tax/a.pdf', 'a');
+      await _write(local, localContainer, 'z.pdf', 'z');
+      var checks = 0;
+
+      final result =
+          await MigrateLibraryLocation(
+            locations: locations,
+            stores: FixedLibraryStoreResolver(local: local, iCloud: cloudStore),
+            cloud: PlatformCloudContainerRepository(slow),
+          )(
+            source: StorageLocation.local,
+            destination: StorageLocation.iCloud,
+            shouldCancel: () => checks++ > 0,
+          );
+
+      expect(result.failureOrNull, isA<CancelledFailure>());
+      expect(File('${cloudRoot.path}/Tax/a.pdf').existsSync(), isFalse);
+      // The library may be established: its folders are not this move's.
+      expect(Directory('${cloudRoot.path}/Tax').existsSync(), isTrue);
+      await slow.dispose();
+    });
+
+    test('a document that cannot be read fails the move instead of '
+        'throwing', () async {
+      await _write(local, localContainer, 'a.pdf', 'source');
+      final unreadable = '${local.rootDirectory.path}/a.pdf';
+      await Process.run('chmod', ['000', unreadable]);
+      addTearDown(() => Process.run('chmod', ['600', unreadable]));
+
+      final result = await migrate(
+        source: StorageLocation.local,
+        destination: StorageLocation.iCloud,
+      );
+
+      expect(result.failureOrNull, isA<StorageFailure>());
+      expect(File('${cloudRoot.path}/a.pdf').existsSync(), isFalse);
+      expect(
+        (await locations.readLocation()).valueOrNull,
+        StorageLocation.local,
+      );
+    });
+
+    test('a store that throws fails the move instead of throwing', () async {
+      await _write(local, localContainer, 'a.pdf', 'source');
+      final result = await MigrateLibraryLocation(
+        locations: locations,
+        stores: FixedLibraryStoreResolver(
+          local: local,
+          iCloud: _ThrowingStore(cloudStore),
+        ),
+        cloud: PlatformCloudContainerRepository(platform),
+      )(source: StorageLocation.local, destination: StorageLocation.iCloud);
+
+      expect(result.failureOrNull, isA<UnexpectedFailure>());
+      expect(File('${local.rootDirectory.path}/a.pdf').existsSync(), isTrue);
+    });
+
+    group('a file that reaches iCloud while this move is copying', () {
+      late _FaultInjectingStore destination;
+      late MigrateLibraryLocation useCase;
+
+      setUp(() {
+        destination = _FaultInjectingStore(cloudStore);
+        useCase = MigrateLibraryLocation(
+          locations: locations,
+          stores: FixedLibraryStoreResolver(local: local, iCloud: destination),
+          cloud: PlatformCloudContainerRepository(platform),
+        );
+      });
+
+      // PR #13 review: this used to fail the whole move, and only a retry
+      // kept both.
+      test('is kept, and this move\'s copy goes beside it', () async {
+        await _write(local, localContainer, 'a.pdf', 'mine');
+        // Synced in after the move found the name free.
+        destination.beforeCreate = () {
+          File('${cloudRoot.path}/a.pdf').writeAsStringSync('other device');
+        };
+
+        final result = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+
+        expect(result.isSuccess, isTrue);
+        expect(
+          File('${cloudRoot.path}/a.pdf').readAsStringSync(),
+          'other device',
+        );
+        expect(
+          File('${cloudRoot.path}/a (Conflict device).pdf').readAsStringSync(),
+          'mine',
+        );
+        expect(destination.createdPaths, ['a.pdf', 'a (Conflict device).pdf']);
+      });
+
+      test('with the same bytes counts as copied, and is not this move\'s '
+          'to remove', () async {
+        await _write(local, localContainer, 'a.pdf', 'same');
+        await _write(local, localContainer, 'b.pdf', 'b');
+        destination.beforeCreate = () {
+          File('${cloudRoot.path}/a.pdf').writeAsStringSync('same');
+        };
+        var checks = 0;
+
+        final result = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+          // After `a.pdf`, before `b.pdf`.
+          shouldCancel: () => checks++ > 0,
+        );
+
+        expect(result.failureOrNull, isA<CancelledFailure>());
+        expect(destination.createdPaths, ['a.pdf']);
+        expect(File('${cloudRoot.path}/a.pdf').readAsStringSync(), 'same');
+      });
+
+      test('in the reserved Trash is a conflict, never a renamed '
+          'copy', () async {
+        const trashPath = '$publicTrashFolderName/t-1/payload/a.pdf';
+        await _write(local, localContainer, trashPath, 'device');
+        destination.beforeCreate = () {
+          File('${cloudRoot.path}/$trashPath')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('other device');
+        };
+
+        final result = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+
+        expect(
+          result.failureOrNull,
+          isA<StorageFailure>().having(
+            (failure) => failure.debugDetail,
+            'debugDetail',
+            'cloud:conflict',
+          ),
+        );
+        expect(destination.createdPaths, [trashPath]);
+        expect(
+          File('${cloudRoot.path}/$trashPath').readAsStringSync(),
+          'other device',
+        );
+      });
+
+      test('as something that is not a file fails the move instead of '
+          'asking for the name for ever', () async {
+        await _write(local, localContainer, 'a.pdf', 'mine');
+        destination.beforeCreate = () {
+          Directory('${cloudRoot.path}/a.pdf').createSync();
+        };
+
+        final result = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+
+        expect(result.failureOrNull, isA<ValidationFailure>());
+        expect(destination.createdPaths, ['a.pdf']);
+        expect(File('${local.rootDirectory.path}/a.pdf').existsSync(), isTrue);
+      });
+
+      test('with the same bytes is not removed by a later cancel', () async {
+        await _write(local, localContainer, 'a.pdf', 'same');
+        destination.nextWriteFailure = const Failure.storageFull();
+        final first = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+        expect(first.failureOrNull, isA<StorageFullFailure>());
+        // Another device's copy of the very same document arrives.
+        File('${cloudRoot.path}/a.pdf').writeAsStringSync('same');
+
+        final cancelled = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+          shouldCancel: () => true,
+        );
+
+        expect(cancelled.failureOrNull, isA<CancelledFailure>());
+        expect(File('${cloudRoot.path}/a.pdf').readAsStringSync(), 'same');
+      });
+    });
+
+    // PR #13 review: the file was checked and then deleted by name, so a
+    // version another device wrote in between was the one deleted.
+    group('a version another device writes after this move checked its '
+        'copy', () {
+      late _FaultInjectingStore destination;
+      late MigrateLibraryLocation useCase;
+
+      setUp(() {
+        destination = _FaultInjectingStore(cloudStore);
+        useCase = MigrateLibraryLocation(
+          locations: locations,
+          stores: FixedLibraryStoreResolver(local: local, iCloud: destination),
+          cloud: PlatformCloudContainerRepository(platform),
+        );
+      });
+
+      List<String> cloudNames() => [
+        for (final entity in cloudRoot.listSync())
+          entity.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty),
+      ];
+
+      test('survives a cancel', () async {
+        await _write(local, localContainer, 'a.pdf', 'mine');
+        await _write(local, localContainer, 'b.pdf', 'b');
+        destination.beforeRemoval = () {
+          File('${cloudRoot.path}/a.pdf').writeAsStringSync('edited elsewhere');
+        };
+        var checks = 0;
+
+        final result = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+          shouldCancel: () => checks++ > 0,
+        );
+
+        expect(result.failureOrNull, isA<CancelledFailure>());
+        expect(
+          File('${cloudRoot.path}/a.pdf').readAsStringSync(),
+          'edited elsewhere',
+        );
+        expect(cloudNames(), ['a.pdf'], reason: 'nothing is left set aside');
+      });
+
+      test('survives a resumed move that replaces its outdated copy', () async {
+        await _write(local, localContainer, 'a.pdf', 'first version');
+        await _write(local, localContainer, 'b.pdf', 'kept');
+        destination.afterSuccessfulWrite = () {
+          destination.nextWriteFailure = const Failure.storage(
+            debugDetail: 'interrupted',
+          );
+        };
+        final first = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+        expect(first.isFailure, isTrue);
+        await _write(local, localContainer, 'a.pdf', 'second version');
+        destination.beforeRemoval = () {
+          File('${cloudRoot.path}/a.pdf').writeAsStringSync('edited elsewhere');
+        };
+
+        final result = await useCase(
+          source: StorageLocation.local,
+          destination: StorageLocation.iCloud,
+        );
+
+        expect(result.isSuccess, isTrue);
+        expect(
+          File('${cloudRoot.path}/a.pdf').readAsStringSync(),
+          'edited elsewhere',
+        );
+        // No longer this move's copy, so the device's version goes beside it.
+        expect(
+          File('${cloudRoot.path}/a (Conflict device).pdf').readAsStringSync(),
+          'second version',
+        );
+      });
+
+      test('is kept by a store that cannot check and delete in one '
+          'step', () async {
+        await _write(local, localContainer, 'a.pdf', 'mine');
+        await _write(local, localContainer, 'b.pdf', 'b');
+        final pathOnly = _PathOnlyStore(cloudStore);
+        var checks = 0;
+
+        final result =
+            await MigrateLibraryLocation(
+              locations: locations,
+              stores: FixedLibraryStoreResolver(local: local, iCloud: pathOnly),
+              cloud: PlatformCloudContainerRepository(platform),
+            )(
+              source: StorageLocation.local,
+              destination: StorageLocation.iCloud,
+              shouldCancel: () => checks++ > 0,
+            );
+
+        expect(result.failureOrNull, isA<CancelledFailure>());
+        expect(pathOnly.deletedPaths, isEmpty);
+        expect(File('${cloudRoot.path}/a.pdf').readAsStringSync(), 'mine');
+      });
+    });
+
     test('safe cancellation rolls back verified destination copies', () async {
       await _write(local, localContainer, 'a.pdf', 'a');
       await _write(local, localContainer, 'b.pdf', 'b');
@@ -1394,14 +2191,98 @@ Future<void> _write(
   expect(result.isSuccess, isTrue);
 }
 
-class _FaultInjectingStore implements PublicFileStore {
-  _FaultInjectingStore(this.delegate);
+/// The real store over another store's folder, with faults on request.
+///
+/// A filesystem store rather than a wrapper around one, as the stores the app
+/// hands the migration are: what the migration may do to a destination
+/// depends on that.
+class _FaultInjectingStore extends FilesystemPublicFileStore {
+  _FaultInjectingStore(FilesystemPublicFileStore delegate)
+    : super.atRoot(delegate.rootDirectory);
 
-  final PublicFileStore delegate;
   Failure? nextWriteFailure;
   Failure? nextDeleteFailure;
   bool corruptNextWrite = false;
   void Function()? afterSuccessfulWrite;
+
+  /// Runs once, after the migration found the path free and before the store
+  /// is asked to create it.
+  void Function()? beforeCreate;
+
+  /// Runs once, after the migration found a file to be its own and at the
+  /// moment it asks the store to remove it.
+  void Function()? beforeRemoval;
+
+  /// Returned once, in place of removing a file the migration took for its
+  /// own.
+  Failure? nextRemovalFailure;
+
+  /// Every path the migration asked this store to create.
+  final List<String> createdPaths = [];
+
+  // The migration creates its copies exclusively, so this is where a write
+  // fault is injected.
+  @override
+  Future<Result<CreatedFile>> createFile(
+    LibraryPath path,
+    String sourcePath,
+  ) async {
+    createdPaths.add(path.relative);
+    final failure = nextWriteFailure;
+    nextWriteFailure = null;
+    if (failure != null) return Result<CreatedFile>.failure(failure);
+    beforeCreate?.call();
+    beforeCreate = null;
+    var source = sourcePath;
+    if (corruptNextWrite) {
+      corruptNextWrite = false;
+      // Bad bytes that the store itself wrote, as a failing disk would
+      // produce, so the file is still the store's own to take back.
+      source = '$sourcePath.corrupted';
+      File(source).writeAsStringSync('corrupted');
+    }
+    final result = await super.createFile(path, source);
+    if (source != sourcePath) File(source).deleteSync();
+    if (result.isSuccess) {
+      afterSuccessfulWrite?.call();
+      afterSuccessfulWrite = null;
+    }
+    return result;
+  }
+
+  @override
+  Future<Result<void>> delete(LibraryPath path) async {
+    final failure = nextDeleteFailure;
+    nextDeleteFailure = null;
+    if (failure != null) return Result<void>.failure(failure);
+    beforeRemoval?.call();
+    beforeRemoval = null;
+    return super.delete(path);
+  }
+
+  @override
+  Future<Result<bool>> deleteIfUnchanged(
+    LibraryPath path, {
+    required Future<bool> Function(File file) isUnchanged,
+  }) async {
+    final failure = nextRemovalFailure;
+    nextRemovalFailure = null;
+    if (failure != null) return Result<bool>.failure(failure);
+    beforeRemoval?.call();
+    beforeRemoval = null;
+    return super.deleteIfUnchanged(path, isUnchanged: isUnchanged);
+  }
+}
+
+/// A store that is not a filesystem store, and so has no way to check a file
+/// and delete it in one step.
+class _PathOnlyStore implements PublicFileStore {
+  _PathOnlyStore(this.delegate);
+
+  final PublicFileStore delegate;
+
+  /// Every path this store was asked to delete.
+  final List<String> deletedPaths = [];
 
   @override
   Future<Result<void>> initialise() => delegate.initialise();
@@ -1426,34 +2307,18 @@ class _FaultInjectingStore implements PublicFileStore {
       delegate.releaseMaterialised(path);
 
   @override
-  Future<Result<String>> writeFile(LibraryPath path, String sourcePath) async {
-    final failure = nextWriteFailure;
-    nextWriteFailure = null;
-    if (failure != null) return Result<String>.failure(failure);
-    final result = await delegate.writeFile(path, sourcePath);
-    if (result case Success(:final value)) {
-      if (corruptNextWrite) {
-        corruptNextWrite = false;
-        await File(value).writeAsString('corrupted');
-      }
-      afterSuccessfulWrite?.call();
-      afterSuccessfulWrite = null;
-    }
-    return result;
-  }
+  Future<Result<CreatedFile>> createFile(LibraryPath path, String sourcePath) =>
+      delegate.createFile(path, sourcePath);
 
   @override
-  Future<Result<void>> delete(LibraryPath path) async {
-    final failure = nextDeleteFailure;
-    nextDeleteFailure = null;
-    return failure == null
-        ? delegate.delete(path)
-        : Result<void>.failure(failure);
-  }
+  Future<Result<void>> deleteCreated(CreatedFile created) =>
+      delegate.deleteCreated(created);
 
   @override
-  Future<Result<void>> deleteFolder(List<String> folders) =>
-      delegate.deleteFolder(folders);
+  Future<Result<void>> delete(LibraryPath path) {
+    deletedPaths.add(path.relative);
+    return delegate.delete(path);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -1533,4 +2398,53 @@ class _MarkerCountingPlatform extends ScriptedICloudPlatform {
     markerWrites++;
     return super.writeMarker(marker);
   }
+}
+
+/// Refuses every write while [refuse] is set.
+class _RefusingPreferenceStore extends InMemoryPreferenceStore {
+  _RefusingPreferenceStore(super.initial);
+
+  bool refuse = false;
+
+  @override
+  Future<Result<void>> writeString(String key, String value) async => refuse
+      ? const Result<void>.failure(Failure.storage(debugDetail: 'refused'))
+      : super.writeString(key, value);
+}
+
+/// Fails the one checkpoint write that records cleanup has begun.
+class _RefusingCleaningCheckpoint extends InMemoryPreferenceStore {
+  _RefusingCleaningCheckpoint(super.initial);
+
+  bool refuse = true;
+
+  @override
+  Future<Result<void>> writeString(String key, String value) async =>
+      refuse && value == StorageMigrationPhase.cleaning.name
+      ? const Result<void>.failure(Failure.storage(debugDetail: 'checkpoint'))
+      : super.writeString(key, value);
+}
+
+/// An iCloud container whose marker read never answers in time.
+class _SlowMarkerPlatform extends ScriptedICloudPlatform {
+  int markerWrites = 0;
+
+  @override
+  Future<Map<String, Object?>?> readMarker() =>
+      throw TimeoutException('read_marker');
+
+  @override
+  Future<void> writeMarker(Map<String, Object?> marker) {
+    markerWrites++;
+    return super.writeMarker(marker);
+  }
+}
+
+/// A store that breaks the contract and throws.
+class _ThrowingStore extends _FaultInjectingStore {
+  _ThrowingStore(super.delegate);
+
+  @override
+  Future<Result<bool>> exists(LibraryPath path) =>
+      throw StateError('not a filesystem error');
 }

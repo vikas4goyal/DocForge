@@ -12,9 +12,9 @@ import 'package:material_ui/material_ui.dart';
 /// Stands between a launch and the library when the lock is enabled.
 ///
 /// Renders **nothing about any document** — no title, no thumbnail, no count.
-/// That is not incidental: the router shows this screen in place of every other
-/// route while the gate reports locked, and this screen has no access to a
-/// document reader to leak from even if it wanted to.
+/// That is not incidental: this screen is laid over the whole application
+/// while the gate reports locked, and it has no access to a document reader to
+/// leak from even if it wanted to.
 ///
 /// Keys: [SecurityKeys.unlockScreen] on the root. The keys are normative and
 /// come from `specs/app-security/spec.md`.
@@ -40,19 +40,62 @@ class UnlockScreen extends StatefulWidget {
   State<UnlockScreen> createState() => _UnlockScreenState();
 }
 
-class _UnlockScreenState extends State<UnlockScreen> {
+class _UnlockScreenState extends State<UnlockScreen>
+    with WidgetsBindingObserver {
+  /// Whether this screen has been drawn at least once.
+  bool _drawn = false;
+
+  /// Whether the automatic prompt has already been raised for this screen.
+  bool _prompted = false;
+
   @override
   void initState() {
     super.initState();
 
     if (widget.promptOnOpen) {
+      WidgetsBinding.instance.addObserver(this);
+
       // After the first frame: raising a system dialogue during build leaves
       // the screen behind it unpainted, so a dismissed prompt reveals nothing
       // but a blank rectangle.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) context.read<AppLockCubit>().authenticate();
+        _drawn = true;
+        _promptOnceInFront();
       });
     }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _promptOnceInFront();
+  }
+
+  /// Raises the system prompt, once, as soon as the application is in front.
+  ///
+  /// This screen is first drawn while the application is still on its way back
+  /// from the background, and a prompt asked for then is refused by the system
+  /// — the user would return to an error instead of a fingerprint prompt. So
+  /// the prompt waits for the application to be fully resumed.
+  ///
+  /// Once only, because the prompt itself takes the application out of the
+  /// foreground and returns it: prompting on every return would raise a second
+  /// prompt the moment the first was dismissed.
+  void _promptOnceInFront() {
+    if (!mounted || !_drawn || _prompted) return;
+
+    // No reported state means a host that has no lifecycle to report, such as
+    // a widget test; there the application is as in front as it will ever be.
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+
+    _prompted = true;
+    context.read<AppLockCubit>().authenticate();
   }
 
   @override

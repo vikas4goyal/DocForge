@@ -26,13 +26,16 @@ enum ImportStatus {
   /// Images are ready to be reviewed before a document is created.
   readyForReview,
 
-  /// Every selected file was imported.
+  /// The import ran to its end and created at least one document.
+  ///
+  /// Not necessarily every file: [ImportState.failedCount] says how many were
+  /// left behind.
   done,
 
   /// Photo or file access was refused.
   permissionDenied,
 
-  /// The import could not be completed.
+  /// Nothing could be imported.
   failure,
 }
 
@@ -44,6 +47,7 @@ class ImportState extends Equatable {
     this.progress,
     this.bundle,
     this.imported = const [],
+    this.failedCount = 0,
     this.protectedFilePath,
     this.passwordRejected = false,
     this.failure,
@@ -66,6 +70,12 @@ class ImportState extends Equatable {
 
   /// Documents created from imported PDFs, in the order they were created.
   final List<Document> imported;
+
+  /// How many selected files could not be imported.
+  ///
+  /// Counted rather than treated as the end of the import: one damaged file in
+  /// a batch does not stop the others, but the user is still owed the number.
+  final int failedCount;
 
   /// The protected file awaiting a password, when one is.
   final String? protectedFilePath;
@@ -90,8 +100,17 @@ class ImportState extends Equatable {
       ImportRules.progressLabel(progress?.completed ?? 0, progress?.total ?? 0);
 
   /// How the outcome is reported once the import has finished.
-  String get outcomeMessage =>
-      ImportRules.importedCountMessage(imported.length);
+  String get outcomeMessage => ImportRules.outcomeMessage(
+    imported: imported.length,
+    failed: failedCount,
+  );
+
+  /// Whether the outcome is worth telling the user about before review.
+  ///
+  /// Images go on to the review step, which says nothing about the rest of
+  /// the selection. If that selection also produced documents or lost files,
+  /// this is the only moment to say so.
+  bool get hasOutcomeToReport => imported.isNotEmpty || failedCount > 0;
 
   /// Whether the refused permission can only be resolved in system settings.
   ///
@@ -113,6 +132,7 @@ class ImportState extends Equatable {
     Progress? progress,
     ScannedPageBundle? bundle,
     List<Document>? imported,
+    int? failedCount,
     String? protectedFilePath,
     bool passwordRejected = false,
     Failure? failure,
@@ -122,6 +142,7 @@ class ImportState extends Equatable {
     progress: progress,
     bundle: bundle ?? this.bundle,
     imported: imported ?? this.imported,
+    failedCount: failedCount ?? this.failedCount,
     protectedFilePath: protectedFilePath,
     passwordRejected: passwordRejected,
     failure: failure,
@@ -134,6 +155,7 @@ class ImportState extends Equatable {
     progress,
     bundle,
     imported,
+    failedCount,
     protectedFilePath,
     passwordRejected,
     failure,

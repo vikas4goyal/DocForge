@@ -62,6 +62,26 @@ class BoundedCompressionCandidateRepository
         onProgress(JobProgress(percent: 90));
       } else {
         final pageOutputs = <String>[];
+
+        // A protected source is unlocked once, into a private working copy,
+        // and every page is then taken from that. Taking each page straight
+        // from the protected file would unlock the whole document again for
+        // every page of it.
+        var pageSource = request.sourcePath;
+        if (request.password case final password?) {
+          final unlocked = '$stem.unlocked.pdf';
+          intermediates.add(unlocked);
+          final unlocking = await editor.removePassword(
+            request.sourcePath,
+            unlocked,
+            currentPassword: password,
+          );
+          if (unlocking case Failed(:final failure)) {
+            return Result<PdfCandidate>.failure(failure);
+          }
+          pageSource = unlocked;
+        }
+
         for (var index = 0; index < request.pageCount; index++) {
           if (token.isCancelled) {
             return const Result<PdfCandidate>.failure(Failure.cancelled());
@@ -69,10 +89,9 @@ class BoundedCompressionCandidateRepository
           final extracted = '$stem.page-$index.pdf';
           intermediates.add(extracted);
           final extraction = await editor.writePages(
-            request.sourcePath,
+            pageSource,
             extracted,
             <int>[index],
-            password: request.password,
             // All page outputs must use the same protection state before
             // merge. The completed candidate is encrypted once, below.
             preserveProtection: false,

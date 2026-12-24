@@ -42,6 +42,7 @@ class _SeededTrashCubit extends TrashCubit {
             FakeDocumentFileStore(),
             InMemorySecureStore(),
           ),
+          FakeDocumentRepository(),
         ),
         emptyTrash: EmptyTrash(
           FakeTrashRepository(),
@@ -56,6 +57,7 @@ class _SeededTrashCubit extends TrashCubit {
               FakeDocumentFileStore(),
               InMemorySecureStore(),
             ),
+            FakeDocumentRepository(),
           ),
         ),
       );

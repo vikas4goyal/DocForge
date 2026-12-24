@@ -26,6 +26,35 @@ import 'package:doc_scanly/features/document_sharing/infrastructure/repositories
 import 'package:flutter_test/flutter_test.dart';
 
 /// A document reader over fixed fixtures.
+/// Counts the copies handed out by [_inner] and not yet given back.
+class _CountingResolver implements DocumentFileResolver {
+  _CountingResolver(this._inner);
+
+  final DocumentFileResolver _inner;
+
+  /// Copies taken in all.
+  int taken = 0;
+
+  /// Copies currently held.
+  int held = 0;
+
+  @override
+  Future<Result<String>> pathFor(Document document) async {
+    final path = await _inner.pathFor(document);
+    if (path.isSuccess) {
+      taken++;
+      held++;
+    }
+    return path;
+  }
+
+  @override
+  Future<Result<void>> release(Document document) {
+    held--;
+    return _inner.release(document);
+  }
+}
+
 class _Reader implements DocumentReader {
   _Reader({this.document, this.pages = const [], this.failure});
 
@@ -143,6 +172,142 @@ void main() {
       expect(payload.text, isEmpty);
       expect(payload.subject, isNot(contains(secret)));
       expect(stored.readAsStringSync(), '%PDF-1.7 protected bytes');
+    });
+
+    group('under its title', () {
+      // What the composition root builds: the same use case, given somewhere
+      // to put a copy named after the document.
+      Directory pdfStaging() =>
+          Directory('${temporary.path}/share_staging')
+            ..createSync(recursive: true);
+
+      test('shares a copy named after the document', () async {
+        // The regression: on Android the resolved file is a cache copy named
+        // for our own bookkeeping, and that name is what the receiving
+        // application showed and saved the attachment under.
+        final stored = writeStoredPdf();
+        final share = FakeShareRepository();
+
+        final result = await ShareDocumentPdf(
+          _Reader(document: doc(title: 'Tax return 2025')),
+          share,
+          testFiles,
+          pdfStaging,
+        )(id);
+
+        expect(result, isA<Success<void>>());
+        final shared = File(share.shared.single.filePaths.single);
+        expect(shared.uri.pathSegments.last, 'Tax return 2025.pdf');
+        expect(shared.parent.path, pdfStaging().path);
+        expect(shared.readAsBytesSync(), stored.readAsBytesSync());
+      });
+
+      test('leaves the stored file exactly as it was', () async {
+        final stored = writeStoredPdf();
+
+        await ShareDocumentPdf(
+          _Reader(document: doc(title: 'Tax return 2025', isProtected: true)),
+          FakeShareRepository(),
+          testFiles,
+          pdfStaging,
+        )(id);
+
+        expect(stored.existsSync(), isTrue);
+        expect(stored.readAsStringSync(), '%PDF-1.7 protected bytes');
+      });
+
+      test('keeps a title from reaching outside the staging folder', () async {
+        writeStoredPdf();
+        final share = FakeShareRepository();
+
+        await ShareDocumentPdf(
+          _Reader(document: doc(title: '../../escape')),
+          share,
+          testFiles,
+          pdfStaging,
+        )(id);
+
+        final shared = File(share.shared.single.filePaths.single);
+        expect(shared.parent.path, pdfStaging().path);
+        expect(File('${temporary.path}/escape.pdf').existsSync(), isFalse);
+      });
+
+      test(
+        'shares the stored file itself when it is already so named',
+        () async {
+          // No second copy of a file that may be very large.
+          final stored = writeStoredPdf();
+          final share = FakeShareRepository();
+
+          await ShareDocumentPdf(
+            _Reader(document: doc(title: 'a')),
+            share,
+            testFiles,
+            pdfStaging,
+          )(id);
+
+          expect(share.shared.single.filePaths, [stored.path]);
+          expect(pdfStaging().listSync(), isEmpty);
+        },
+      );
+
+      test('a second share of the same document replaces the copy', () async {
+        final stored = writeStoredPdf();
+        final share = FakeShareRepository();
+        final sharePdf = ShareDocumentPdf(
+          _Reader(document: doc(title: 'Tax return 2025')),
+          share,
+          testFiles,
+          pdfStaging,
+        );
+
+        await sharePdf(id);
+        stored.writeAsStringSync('%PDF-1.7 edited since');
+        await sharePdf(id);
+
+        // One file, with the current bytes, and nothing half-written beside it.
+        expect(pdfStaging().listSync(), hasLength(1));
+        expect(
+          File(share.shared.last.filePaths.single).readAsStringSync(),
+          '%PDF-1.7 edited since',
+        );
+      });
+
+      test('still shares when the copy cannot be made', () async {
+        // A title longer than any file name can be. Sharing under the wrong
+        // name is better than not sharing.
+        final stored = writeStoredPdf();
+        final share = FakeShareRepository();
+
+        final result = await ShareDocumentPdf(
+          _Reader(document: doc(title: 'x' * 400)),
+          share,
+          testFiles,
+          pdfStaging,
+        )(id);
+
+        expect(result, isA<Success<void>>());
+        expect(share.shared.single.filePaths, [stored.path]);
+        expect(pdfStaging().listSync(), isEmpty);
+      });
+
+      test('still shares when the staging folder cannot be made', () async {
+        // The regression: the folder was asked for outside the part that
+        // falls back, so this escaped as an exception and the share never
+        // finished one way or the other.
+        final stored = writeStoredPdf();
+        final share = FakeShareRepository();
+
+        final result = await ShareDocumentPdf(
+          _Reader(document: doc(title: 'Tax return 2025')),
+          share,
+          testFiles,
+          () => throw const FileSystemException('cannot create'),
+        )(id);
+
+        expect(result, isA<Success<void>>());
+        expect(share.shared.single.filePaths, [stored.path]);
+      });
     });
 
     test('fails when the stored file is missing', () async {
@@ -357,6 +522,24 @@ void main() {
       expect((result as Success<bool>).value, isFalse);
     });
 
+    test('gives the readable copy back, whatever the outcome', () async {
+      // The regression: the copy taken for printing was never released, so on
+      // Android it stayed in the cache until the app was next started.
+      writeStoredPdf();
+      for (final printer in [
+        FakePrintRepository(),
+        FakePrintRepository(submitted: false),
+        FakePrintRepository(failure: const Failure.export()),
+      ]) {
+        final files = _CountingResolver(testFiles);
+
+        await PrintDocument(_Reader(document: doc()), printer, files)(id);
+
+        expect(files.held, 0);
+        expect(files.taken, 1);
+      }
+    });
+
     test('propagates a print failure', () async {
       final result = await PrintDocument(
         _Reader(document: doc()),
@@ -501,6 +684,21 @@ void main() {
       )(id);
 
       expect(result, isA<Failed<DocumentExportResult>>());
+    });
+
+    test('gives the readable copy back, whatever the outcome', () async {
+      writeStoredPdf();
+      for (final picker in [
+        FakeExportDestinationPicker(destination: '${temporary.path}/out.pdf'),
+        FakeExportDestinationPicker(failure: const Failure.export()),
+      ]) {
+        final files = _CountingResolver(testFiles);
+
+        await ExportDocument(_Reader(document: doc()), picker, files)(id);
+
+        expect(files.held, 0);
+        expect(files.taken, 1);
+      }
     });
 
     test('propagates a picker failure', () async {

@@ -33,13 +33,30 @@ class RendererPdfInspector implements ImportedPdfInspector {
   final PdfRenderer _renderer;
 
   @override
-  Future<Result<int>> pageCountOf(String filePath, {String? password}) async {
+  Future<Result<InspectedPdf>> inspect(
+    String filePath, {
+    String? password,
+  }) async {
     final opened = await _renderer.open(filePath, password: password);
 
     // `map` rather than a switch: the failure passes through untouched, which
     // matters because the import flow distinguishes an authentication failure
     // (prompt for a password) from a corrupt file (refuse the import).
-    return opened.map((document) => document.pageCount);
+    return opened.map(
+      (document) => InspectedPdf(
+        pageCount: document.pageCount,
+        isProtected: document.isProtected,
+      ),
+    );
+  }
+
+  /// Returns only the page count of the PDF at [filePath].
+  ///
+  /// Not part of [ImportedPdfInspector]: the library's reconciliation borrows
+  /// this adapter for the one number it needs.
+  Future<Result<int>> pageCountOf(String filePath, {String? password}) async {
+    final inspected = await inspect(filePath, password: password);
+    return inspected.map((pdf) => pdf.pageCount);
   }
 }
 
@@ -53,6 +70,7 @@ class ImportModule {
     required this.importFiles,
     required this.takePending,
     required this.watchShared,
+    required this.releaseShared,
   });
 
   /// The photo library picker.
@@ -72,6 +90,9 @@ class ImportModule {
 
   /// Watches for content shared while the application runs.
   final WatchSharedContent watchShared;
+
+  /// Gives back a shared file once its import has finished.
+  final ReleaseSharedContent releaseShared;
 }
 
 /// Builds the import module.
@@ -123,5 +144,6 @@ ImportModule buildImportModule({
     ),
     takePending: TakePendingSharedContent(source),
     watchShared: WatchSharedContent(source),
+    releaseShared: ReleaseSharedContent(source),
   );
 }

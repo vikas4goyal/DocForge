@@ -1,5 +1,6 @@
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/contracts.dart';
@@ -173,6 +174,116 @@ void main() {
     expect(retried, isNotNull);
   });
 
+  test('no-benefit review knows the size of the candidate it reviews', () async {
+    // The regression: starting the commit stopped the size calculation, so the
+    // review had no size and quoted the original's as "the result".
+    harness.candidates.resultBytes = 120;
+
+    await harness.cubit.saveTo(CompressionDestination.copy);
+
+    expect(harness.cubit.state.showNoBenefitReview, isTrue);
+    expect(harness.cubit.state.calculatedBytes, 120);
+    expect(harness.cubit.state.calculation, isA<AsyncJobSucceeded>());
+  });
+
+  test('a commit that failed brings the size calculation back', () async {
+    // Starting the commit stops the calculation. A failed commit leaves the
+    // user on the screen, which must not be left without a size for good.
+    harness.candidates.promoteFailure = const Failure.storageFull();
+
+    await harness.cubit.saveTo(CompressionDestination.copy);
+    await harness.settle();
+
+    expect(harness.cubit.state.commit, isA<AsyncJobFailed>());
+    expect(harness.cubit.state.calculation, isA<AsyncJobSucceeded>());
+    expect(harness.cubit.state.calculatedBytes, 60);
+  });
+
+  test('a cancelled commit brings the size calculation back', () async {
+    harness.candidates.cancelDuringPromotion = true;
+
+    await harness.cubit.saveTo(CompressionDestination.overwrite);
+    harness.candidates.cancelDuringPromotion = false;
+    await harness.settle();
+
+    expect(harness.cubit.state.commit, isA<AsyncJobCancelled>());
+    expect(harness.cubit.state.calculatedBytes, 60);
+  });
+
+  test('preview stops the calculation it would collide with', () async {
+    // One candidate per route: a calculation finishing after the preview
+    // deleted the file the preview had just been handed.
+    final gate = Completer<void>();
+    harness.candidates.nextBuildGate = gate;
+    final calculation = harness.cubit.recalculate();
+    await harness.settle();
+
+    final handle = await harness.cubit.previewPdf();
+    gate.complete();
+    await calculation;
+    await harness.settle();
+
+    expect(harness.candidates.builds, 1);
+    expect(File(handle!).existsSync(), isTrue);
+    // The preview's candidate answers the size question the calculation asked.
+    expect(harness.cubit.state.calculation, isA<AsyncJobSucceeded>());
+    expect(harness.cubit.state.calculatedBytes, 60);
+  });
+
+  test('a failed preview brings the stopped calculation back', () async {
+    final gate = Completer<void>();
+    harness.candidates.nextBuildGate = gate;
+    final calculation = harness.cubit.recalculate();
+    await harness.settle();
+    harness.candidates.failNextBuild = const Failure.pdf();
+
+    final handle = await harness.cubit.previewPdf();
+    gate.complete();
+    await calculation;
+    await harness.settle();
+
+    expect(handle, isNull);
+    expect(harness.cubit.state.preview, isA<AsyncJobFailed>());
+    expect(harness.cubit.state.calculation, isA<AsyncJobSucceeded>());
+    expect(harness.cubit.state.calculatedBytes, 60);
+  });
+
+  group('a job that throws', () {
+    // Use cases answer with a Result, so a throw is a defect. It still has to
+    // end the job: the progress dialog closes when the job does.
+    setUp(() => harness.candidates.buildError = StateError('secret detail'));
+
+    test('ends the commit as a failure', () async {
+      final result = await harness.cubit.saveTo(CompressionDestination.copy);
+
+      expect(result, isNull);
+      final commit = harness.cubit.state.commit;
+      expect(commit, isA<AsyncJobFailed>());
+      expect((commit as AsyncJobFailed).failure, isA<UnexpectedFailure>());
+    });
+
+    test('ends the preview as a failure', () async {
+      final handle = await harness.cubit.previewPdf();
+
+      expect(handle, isNull);
+      expect(harness.cubit.state.preview, isA<AsyncJobFailed>());
+    });
+
+    test('ends the calculation as a failure', () async {
+      await harness.cubit.load();
+
+      expect(harness.cubit.state.calculation, isA<AsyncJobFailed>());
+    });
+
+    test('keeps the thrown message out of the failure', () async {
+      await harness.cubit.saveTo(CompressionDestination.copy);
+
+      final failure = (harness.cubit.state.commit as AsyncJobFailed).failure;
+      expect('$failure', isNot(contains('secret detail')));
+      expect((failure as UnexpectedFailure).debugDetail, 'StateError');
+    });
+  });
+
   test('successful result is emitted once by the one-shot use case', () async {
     final first = await harness.cubit.saveTo(CompressionDestination.copy);
     final second = await harness.cubit.saveTo(CompressionDestination.copy);
@@ -310,14 +421,36 @@ class _Candidates implements CompressionCandidateRepository {
   bool cancelDuringPromotion = false;
   PdfCandidate? owned;
 
+  /// Thrown by every build, standing in for a defect below the use cases.
+  Error? buildError;
+
+  /// Fails the next build only.
+  Failure? failNextBuild;
+
+  /// Holds the next build until completed, the way real work takes time.
+  Completer<void>? nextBuildGate;
+
   @override
   Future<Result<PdfCandidate>> buildCandidate(
     CompressionCandidateRequest request, {
     required CancellationToken token,
     required CompressionCandidateProgress onProgress,
   }) async {
-    final failure = buildFailure;
+    final error = buildError;
+    if (error != null) throw error;
+    final failure = buildFailure ?? failNextBuild;
+    failNextBuild = null;
     if (failure != null) return Result<PdfCandidate>.failure(failure);
+    final gate = nextBuildGate;
+    nextBuildGate = null;
+    if (gate != null) {
+      await gate.future;
+      // As the real repository does: a build cancelled while it worked hands
+      // nothing over.
+      if (token.isCancelled) {
+        return const Result<PdfCandidate>.failure(Failure.cancelled());
+      }
+    }
     if (cancelDuringBuild) {
       token.cancel();
       return const Result<PdfCandidate>.failure(Failure.cancelled());

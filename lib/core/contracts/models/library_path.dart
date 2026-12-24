@@ -186,6 +186,18 @@ final class LibraryPath {
     return true;
   }
 
+  /// Whether [name] may be given to something the user is creating or renaming.
+  ///
+  /// Stricter than [isValidName] in one way: a name starting with a dot is
+  /// refused. Both platforms treat such a name as hidden, and the library skips
+  /// hidden entries when it lists a folder, so a document or folder given one
+  /// would vanish from the library while its file stayed on disk.
+  ///
+  /// [isValidName] itself still accepts a leading dot, because it also checks
+  /// paths that already exist.
+  static bool isValidNewName(String name) =>
+      isValidName(name) && !name.startsWith('.');
+
   /// The longest a single segment may be.
   ///
   /// 255 is the limit on both platforms' filesystems; a longer name is refused
@@ -214,6 +226,11 @@ final class LibraryPath {
     var cleaned = buffer.toString().trim();
     while (cleaned.endsWith('.')) {
       cleaned = cleaned.substring(0, cleaned.length - 1).trimRight();
+    }
+    // A leading dot would hide the result from the library: see
+    // [isValidNewName].
+    while (cleaned.startsWith('.')) {
+      cleaned = cleaned.substring(1).trimLeft();
     }
     if (cleaned.length > maxNameLength) {
       cleaned = cleaned.substring(0, maxNameLength).trimRight();

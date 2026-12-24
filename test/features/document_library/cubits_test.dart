@@ -571,6 +571,35 @@ void main() {
       await cubit.close();
     });
 
+    test('the copy can be sent back to the original folder', () async {
+      final cubit = buildDetail(sampleDocument.id);
+      await cubit.load();
+      await cubit.beginDuplicate();
+      // Root first, as picking another destination in the dialog does.
+      cubit.updateDuplicateDestination(null);
+
+      cubit.updateDuplicateDestinationPath(
+        folders: const ['Bills'],
+        folderId: const FolderId('bills'),
+      );
+
+      final request = cubit.state.duplicateRequest!;
+      expect(request.destinationFolders, ['Bills']);
+      expect(request.destinationFolderId, const FolderId('bills'));
+      await cubit.close();
+    });
+
+    test('a result that arrives after the screen closed is dropped', () async {
+      final cubit = buildDetail(sampleDocument.id);
+      await cubit.load();
+
+      final renaming = cubit.rename('Renamed');
+      await cubit.close();
+
+      // Emitting on a closed cubit throws, so completing is the assertion.
+      await renaming;
+    });
+
     test('repeated duplicate confirmation submits and returns once', () async {
       final cubit = buildDetail(sampleDocument.id);
       await cubit.load();

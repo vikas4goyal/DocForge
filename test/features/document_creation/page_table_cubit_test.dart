@@ -117,14 +117,57 @@ void main() {
     );
 
     blocTest<PageTableCubit, PageTableState>(
-      'the undo lapses after another edit',
+      'undo still works after another edit',
       build: () => seeded(3),
       act: (cubit) => cubit
         ..delete(1)
-        ..reorder(0, 1),
+        ..reorder(0, 1)
+        ..undoDelete(),
       verify: (cubit) {
-        // An undo offered after further changes would put a page back into a
-        // list it no longer belongs to.
+        // The regression: any other change to the table forgot the deletion,
+        // so the Undo still on screen did nothing when pressed.
+        expect(idsOf(cubit), ['p2', 'p1', 'p0']);
+      },
+    );
+
+    blocTest<PageTableCubit, PageTableState>(
+      'undo still works after another page is edited or added',
+      build: () => seeded(3),
+      act: (cubit) => cubit
+        ..delete(0)
+        ..beginAddingPage()
+        ..cancelAddingPage()
+        ..replace(0, page('p1'))
+        ..addPage(page('new'))
+        ..undoDelete(),
+      verify: (cubit) => expect(idsOf(cubit), ['p0', 'p1', 'p2', 'new']),
+    );
+
+    blocTest<PageTableCubit, PageTableState>(
+      'only the latest deletion can be undone',
+      build: () => seeded(3),
+      act: (cubit) => cubit
+        ..delete(2)
+        ..delete(0)
+        ..undoDelete(),
+      verify: (cubit) {
+        // A newer deletion replaces the one before it, and goes back in at
+        // its own old position.
+        expect(idsOf(cubit), ['p0', 'p1']);
+        expect(cubit.state.canUndo, isFalse);
+      },
+    );
+
+    blocTest<PageTableCubit, PageTableState>(
+      'an undo is spent once it has been used',
+      build: () => seeded(3),
+      act: (cubit) => cubit
+        ..delete(1)
+        ..undoDelete()
+        ..undoDelete(),
+      verify: (cubit) {
+        // A second press must not put the same page in twice.
+        expect(idsOf(cubit), ['p0', 'p1', 'p2']);
         expect(cubit.state.canUndo, isFalse);
       },
     );

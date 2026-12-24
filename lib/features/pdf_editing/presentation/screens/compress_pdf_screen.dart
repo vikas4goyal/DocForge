@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
 import 'package:doc_scanly/core/jobs/pdf_jobs.dart';
 import 'package:doc_scanly/core/theme/app_tokens.dart';
@@ -204,6 +205,20 @@ class _CompressionConfiguration extends StatelessWidget {
             ),
           ),
         SizedBox(height: spacing.xl),
+        // Directly above the buttons it concerns. Without it a failed Save or
+        // Preview closed its progress dialog and showed nothing at all.
+        if (state.commit case AsyncJobFailed(:final failure))
+          _CompressionFailureNotice(
+            title: 'The compressed PDF could not be saved',
+            failure: failure,
+            onRetry: () => _retrySave(context, cubit, onCompleted),
+          )
+        else if (state.preview case AsyncJobFailed(:final failure))
+          _CompressionFailureNotice(
+            title: 'The preview could not be prepared',
+            failure: failure,
+            onRetry: () => _runPreview(context, cubit, onOpenPreview),
+          ),
         Wrap(
           spacing: spacing.m,
           runSpacing: spacing.m,
@@ -310,6 +325,65 @@ class _CompressionSizeStatus extends StatelessWidget {
                         child: const Text('Try again'),
                       ),
                     ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Says that the last Save or Preview failed, and offers it again.
+class _CompressionFailureNotice extends StatelessWidget {
+  const _CompressionFailureNotice({
+    required this.title,
+    required this.failure,
+    required this.onRetry,
+  });
+
+  final String title;
+  final Failure failure;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final spacing = tokens.spacing;
+    // The same row as the size status, for the same reason: a tile's slots
+    // squeeze the message into a one-word column at large text.
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Padding(
+        key: PdfEditKeys.errorView,
+        padding: EdgeInsets.only(bottom: spacing.m),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(Icons.error_outline, color: tokens.danger),
+            SizedBox(width: spacing.m),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(title, style: AppTypography.body(context)),
+                  SizedBox(height: spacing.xs / 2),
+                  Text(
+                    failure.presentation.message,
+                    style: AppTypography.supporting(
+                      context,
+                    )?.copyWith(color: tokens.danger),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.only(top: spacing.xs),
+                    child: TextButton(
+                      key: PdfEditKeys.errorRetryButton,
+                      onPressed: onRetry,
+                      child: const Text('Try again'),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -476,14 +550,34 @@ Future<CompressionDestination?> _chooseDestination(
   ),
 );
 
+/// Saves again after a failed Save.
+///
+/// To the destination already chosen, when it still stands: the user answered
+/// that question once. Changing a setting withdraws the choice, and then it
+/// is asked again.
+Future<void> _retrySave(
+  BuildContext context,
+  CompressPdfCubit cubit,
+  CompleteCompression onCompleted,
+) {
+  final destination = cubit.state.pendingDestination;
+  return destination == null
+      ? _beginSave(context, cubit, onCompleted)
+      : _runCommit(context, cubit, destination, onCompleted);
+}
+
 Future<void> _runPreview(
   BuildContext context,
   CompressPdfCubit cubit,
   OpenCompressionPreview onOpenPreview,
 ) async {
-  unawaited(_showProgress(context, cubit, preview: true));
-  final handle = await cubit.previewPdf();
-  if (context.mounted && Navigator.canPop(context)) Navigator.pop(context);
+  final closeProgress = _showProgress(context, cubit, preview: true);
+  final String? handle;
+  try {
+    handle = await cubit.previewPdf();
+  } finally {
+    closeProgress();
+  }
   if (handle != null) onOpenPreview(handle);
 }
 
@@ -494,12 +588,13 @@ Future<void> _runCommit(
   CompleteCompression onCompleted, {
   bool allowNoBenefit = false,
 }) async {
-  unawaited(_showProgress(context, cubit, preview: false));
-  final result = await cubit.saveTo(
-    destination,
-    allowNoBenefit: allowNoBenefit,
-  );
-  if (context.mounted && Navigator.canPop(context)) Navigator.pop(context);
+  final closeProgress = _showProgress(context, cubit, preview: false);
+  final CompressionCommitResult? result;
+  try {
+    result = await cubit.saveTo(destination, allowNoBenefit: allowNoBenefit);
+  } finally {
+    closeProgress();
+  }
   if (result != null) {
     onCompleted(result);
     return;
@@ -510,9 +605,7 @@ Future<void> _runCommit(
     builder: (dialogContext) => AlertDialog(
       key: PdfEditKeys.compressNoBenefitDialog,
       title: const Text('No size reduction'),
-      content: Text(
-        'The result is ${_formatBytes(cubit.state.calculatedBytes ?? cubit.state.originalBytes)}. Save it anyway?',
-      ),
+      content: Text(_noBenefitMessage(cubit.state)),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
@@ -539,45 +632,97 @@ Future<void> _runCommit(
   }
 }
 
-Future<void> _showProgress(
+/// What the no-benefit review says about the result.
+///
+/// The size is the candidate's own. When it is not known the message says
+/// only what is certain, rather than quote the original's size as the result.
+String _noBenefitMessage(CompressPdfState state) {
+  final result = state.calculatedBytes;
+  return result == null
+      ? 'The result is not smaller than the original. Save it anyway?'
+      : 'The result is ${_formatBytes(result)}. Save it anyway?';
+}
+
+/// Shows the progress of a preview or a commit until the returned function
+/// is called.
+///
+/// The dialog is its own route and is closed by taking that route away.
+/// Popping "whatever is on top" instead closed the wrong thing whenever the
+/// dialog was already gone: the Compress screen itself, with the job's result
+/// then delivered to a screen that no longer existed.
+VoidCallback _showProgress(
   BuildContext context,
   CompressPdfCubit cubit, {
   required bool preview,
-}) => showDialog<void>(
-  context: context,
-  barrierDismissible: false,
-  builder: (_) => BlocProvider<CompressPdfCubit>.value(
-    value: cubit,
-    child: BlocBuilder<CompressPdfCubit, CompressPdfState>(
-      builder: (context, state) {
-        final job = preview ? state.preview : state.commit;
-        final progress = job is AsyncJobRunning ? job.progress.percent : 0;
-        return AlertDialog(
-          key: PdfEditKeys.compressProgressDialog,
-          title: Text(preview ? 'Preparing preview' : 'Saving compressed PDF'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              LinearProgressIndicator(
-                key: PdfEditKeys.compressProgressIndicator,
-                value: progress / 100,
-              ),
-              SizedBox(height: context.tokens.spacing.m),
-              Text('$progress percent'),
-            ],
-          ),
-          actions: <Widget>[
-            TextButton(
-              key: PdfEditKeys.compressCancelJob,
-              onPressed: preview ? cubit.cancelPreview : cubit.cancelSave,
-              child: const Text('Cancel'),
-            ),
-          ],
-        );
+}) {
+  final cancel = preview ? cubit.cancelPreview : cubit.cancelSave;
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    // The same dimming an ordinary dialog gets, taken from the theme so a
+    // themed scrim colour is followed here too.
+    barrierColor:
+        DialogTheme.of(context).barrierColor ??
+        Theme.of(context).colorScheme.scrim.withValues(alpha: 0.54),
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+    builder: (_) => PopScope(
+      // System back must not take the dialog away while the job runs on: the
+      // user would be editing settings under a commit they cannot see. Back
+      // asks the job to stop instead, exactly as Cancel does, and the dialog
+      // closes when the job has.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) cancel();
       },
+      child: BlocProvider<CompressPdfCubit>.value(
+        value: cubit,
+        child: BlocBuilder<CompressPdfCubit, CompressPdfState>(
+          builder: (context, state) {
+            final job = preview ? state.preview : state.commit;
+            final progress = job is AsyncJobRunning ? job.progress.percent : 0;
+            return AlertDialog(
+              key: PdfEditKeys.compressProgressDialog,
+              title: Text(
+                preview ? 'Preparing preview' : 'Saving compressed PDF',
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  LinearProgressIndicator(
+                    key: PdfEditKeys.compressProgressIndicator,
+                    value: progress / 100,
+                  ),
+                  SizedBox(height: context.tokens.spacing.m),
+                  Text('$progress percent'),
+                ],
+              ),
+              actions: <Widget>[
+                TextButton(
+                  key: PdfEditKeys.compressCancelJob,
+                  onPressed: cancel,
+                  child: const Text('Cancel'),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
     ),
-  ),
-);
+  );
+  unawaited(navigator.push(route));
+
+  return () {
+    if (!route.isActive) return;
+    // Popped when it is on top, so it leaves with its usual fade; removed
+    // from underneath otherwise, so nothing above it is disturbed.
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  };
+}
 
 String _formatBytes(int bytes) {
   if (bytes < 1024) return '$bytes B';

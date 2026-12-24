@@ -29,6 +29,7 @@ class StorageDecisionInputs extends Equatable {
     required this.localHasPayloads,
     this.checkpoint,
     this.continueLocalThisSession = false,
+    this.legacyPayloadsPending = false,
   });
 
   /// The persisted authority, or null before one was ever stored.
@@ -51,6 +52,14 @@ class StorageDecisionInputs extends Equatable {
   /// a failed automatic migration.
   final bool continueLocalThisSession;
 
+  /// Whether documents from the retired library folder are still waiting
+  /// outside the device library, because this start could not move them in.
+  ///
+  /// Each start tries them again, and they arrive in the device library when
+  /// it works. While any are waiting [localHasPayloads] undercounts what the
+  /// device holds.
+  final bool legacyPayloadsPending;
+
   @override
   List<Object?> get props => [
     stored,
@@ -59,6 +68,7 @@ class StorageDecisionInputs extends Equatable {
     localHasPayloads,
     checkpoint,
     continueLocalThisSession,
+    legacyPayloadsPending,
   ];
 }
 
@@ -81,6 +91,10 @@ class ResolveStorageDecision {
   /// 3. Otherwise iCloud is adopted when available: directly when the device
   ///    library is empty, through the migration gate when it is not.
   /// 4. Otherwise the device library is used, carrying the iCloud reason.
+  ///
+  /// Nothing makes iCloud the authority while
+  /// [StorageDecisionInputs.legacyPayloadsPending]: rules 1 and 3 then keep
+  /// the device, unless the switch to iCloud is already recorded.
   StorageDecision call(StorageDecisionInputs inputs) {
     final available = inputs.availability == CloudAvailabilityStatus.available;
     final checkpoint = inputs.checkpoint;
@@ -96,11 +110,16 @@ class ResolveStorageDecision {
           checkpoint.phase == StorageMigrationPhase.cleaning ||
           checkpoint.phase == StorageMigrationPhase.completed ||
           inputs.stored == StorageLocation.iCloud;
-      if (available && (switched || !inputs.continueLocalThisSession)) {
+      final staysOnDevice =
+          inputs.continueLocalThisSession || inputs.legacyPayloadsPending;
+      if (available && (switched || !staysOnDevice)) {
         return StorageDecision.migrateToICloud(resume: checkpoint);
       }
       if (switched) {
         return StorageDecision.iCloudUnavailable(reason: inputs.availability);
+      }
+      if (available && !inputs.continueLocalThisSession) {
+        return _waitForLegacyPayloads;
       }
       return StorageDecision.useLocal(reason: inputs.availability);
     }
@@ -121,6 +140,7 @@ class ResolveStorageDecision {
         reason: CloudAvailabilityStatus.available,
       );
     }
+    if (inputs.legacyPayloadsPending) return _waitForLegacyPayloads;
     // A newer release owns this container's format. Moving into it could
     // corrupt that library, so the device stays authoritative until updated.
     if (inputs.marker == CloudMarkerState.unsupported) {
@@ -135,4 +155,14 @@ class ResolveStorageDecision {
       writeMarker: inputs.marker == CloudMarkerState.absent,
     );
   }
+
+  /// The device stays the authority until the retired folder is empty.
+  ///
+  /// The documents still in it reach the device library on a later start.
+  /// Were iCloud the authority by then, they would arrive in a library the
+  /// app no longer opens: on disk, and nowhere on screen. Kept on the device,
+  /// they are moved to iCloud with everything else once they are all in.
+  static const _waitForLegacyPayloads = StorageDecision.useLocal(
+    reason: CloudAvailabilityStatus.unavailable,
+  );
 }

@@ -332,6 +332,168 @@ void main() {
       },
     );
 
+    test(
+      'undo during a slider pause cancels the pending slider render',
+      () async {
+        final cubit = build();
+        addTearDown(cubit.close);
+        await cubit.selectFilter(EnhancementFilter.grayscale);
+        renders.clear();
+
+        // The drag is still inside its debounce when the user steps back.
+        await cubit.setBrightness(0.3);
+        await cubit.undo();
+        await Future<void>.delayed(afterDebounce);
+
+        // Without the cancel the timer fired after the undo and rendered the
+        // brightness the user had just undone, leaving the preview showing one
+        // thing and the sliders — and what Done saves — another.
+        expect(cubit.state.settings.brightness, 0);
+        expect(
+          renders.every((plan) => plan.enhancement.brightness == 0),
+          isTrue,
+        );
+        expect(
+          cubit.state.previewPath,
+          contains(
+            PageRenderPlan.of(
+              draft().withEnhancement(cubit.state.settings),
+            ).cacheKey,
+          ),
+        );
+      },
+    );
+
+    test(
+      'revert during a slider pause cancels the pending slider render',
+      () async {
+        final cubit = build();
+        addTearDown(cubit.close);
+        renders.clear();
+
+        await cubit.setContrast(0.2);
+        await cubit.revertEnhancement();
+        await Future<void>.delayed(afterDebounce);
+
+        expect(cubit.state.settings, EnhancementSettings.none);
+        expect(renders, isEmpty);
+      },
+    );
+
+    test(
+      'a preview that comes back cancelled for the newest request is rendered '
+      'again rather than reported',
+      () async {
+        // The first grayscale render is held, as a CPU render that cannot be
+        // interrupted is: superseded, but not finished.
+        final held = Completer<Result<void>>();
+        var calls = 0;
+        final gated = RenderPage(
+          cacheDirectory: cache,
+          sizeOf: (path) async =>
+              const Result<({int width, int height})>.success((
+                width: 1000,
+                height: 800,
+              )),
+          render: (plan, {required destinationPath, transform, scope}) {
+            calls++;
+            if (calls == 1) return held.future;
+            File(destinationPath).writeAsStringSync('rendered');
+            return Future.value(const Result<void>.success(null));
+          },
+        );
+        final cubit = EnhancementCubit(draft(), gated);
+        addTearDown(cubit.close);
+
+        unawaited(cubit.selectFilter(EnhancementFilter.grayscale));
+        await cubit.selectFilter(EnhancementFilter.blackAndWhite);
+        // Back to the first choice while its superseded render is still
+        // winding down: this request joins that render.
+        final again = cubit.selectFilter(EnhancementFilter.grayscale);
+        held.complete(const Result<void>.failure(Failure.cancelled()));
+        await again;
+
+        expect(cubit.state.status, EnhancementStatus.ready);
+        expect(cubit.state.failure, isNull);
+        expect(calls, 3);
+        expect(
+          cubit.state.previewPath,
+          contains(
+            PageRenderPlan.of(
+              draft().withEnhancement(
+                const EnhancementSettings(filter: EnhancementFilter.grayscale),
+              ),
+            ).cacheKey,
+          ),
+        );
+      },
+    );
+
+    test('a cancelled preview is rendered again at the settings the slider has '
+        'since moved to', () async {
+      final held = Completer<Result<void>>();
+      var calls = 0;
+      final gated = RenderPage(
+        cacheDirectory: cache,
+        sizeOf: (path) async => const Result<({int width, int height})>.success(
+          (width: 1000, height: 800),
+        ),
+        render: (plan, {required destinationPath, transform, scope}) {
+          calls++;
+          if (calls == 1) return held.future;
+          File(destinationPath).writeAsStringSync('rendered');
+          return Future.value(const Result<void>.success(null));
+        },
+      );
+      final cubit = EnhancementCubit(draft(), gated);
+      addTearDown(cubit.close);
+
+      final selecting = cubit.selectFilter(EnhancementFilter.grayscale);
+      // The slider moves while that render is pending, and is still inside
+      // its debounce when the render comes back cancelled.
+      await cubit.setBrightness(0.3);
+      held.complete(const Result<void>.failure(Failure.cancelled()));
+      await selecting;
+      await Future<void>.delayed(afterDebounce);
+
+      // Retried at the settings it started with, the render also cancelled the
+      // slider's pending one: the preview then showed the old brightness under
+      // a slider — and a Done — that had the new one.
+      expect(cubit.state.settings.brightness, 0.3);
+      expect(cubit.state.status, EnhancementStatus.ready);
+      expect(
+        cubit.state.previewPath,
+        contains(
+          PageRenderPlan.of(
+            draft().withEnhancement(cubit.state.settings),
+          ).cacheKey,
+        ),
+      );
+    });
+
+    test(
+      'a render that is only ever cancelled settles instead of looping',
+      () async {
+        final cancelling = RenderPage(
+          cacheDirectory: cache,
+          sizeOf: (path) async =>
+              const Result<({int width, int height})>.success((
+                width: 1000,
+                height: 800,
+              )),
+          render: (plan, {required destinationPath, transform, scope}) async =>
+              const Result<void>.failure(Failure.cancelled()),
+        );
+        final cubit = EnhancementCubit(draft(), cancelling);
+        addTearDown(cubit.close);
+
+        await cubit.selectFilter(EnhancementFilter.grayscale);
+
+        expect(cubit.state.status, EnhancementStatus.ready);
+        expect(cubit.state.failure, isNull);
+      },
+    );
+
     blocTest<EnhancementCubit, EnhancementState>(
       'a failed render is reported with a retry',
       build: build,

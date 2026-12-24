@@ -430,9 +430,46 @@ class DashboardCubit extends Cubit<DashboardState> {
     // failed; the use case repaired the index, so show that repaired state.
     final refused = result.failureOrNull is ValidationFailure;
     if (!refused && !isClosed) {
-      await _loadFolder(path.sublist(0, path.length - 1));
+      // A folder renamed from the search results is shown again in those
+      // results. Loading its parent instead would swap the list for a folder's
+      // contents while the search box still showed the query.
+      if (state.query.trim().isNotEmpty) {
+        // Search reaches the whole library, so the folder renamed can be the
+        // one open behind the results, or one above it. The open path follows
+        // the rename, or clearing the search would load a folder that is no
+        // longer there.
+        if (result.isSuccess) {
+          emit(
+            state.copyWith(
+              path: _pathAfterRename(state.path, path, newName.trim()),
+            ),
+          );
+        }
+        await search(state.query);
+      } else {
+        await _loadFolder(path.sublist(0, path.length - 1));
+      }
     }
     return result;
+  }
+
+  /// [open] as it reads once the folder at [renamed] is called [newName].
+  ///
+  /// Compared a whole segment at a time: `Tax return` is not inside `Tax`.
+  static List<String> _pathAfterRename(
+    List<String> open,
+    List<String> renamed,
+    String newName,
+  ) {
+    if (open.length < renamed.length) return open;
+    for (var depth = 0; depth < renamed.length; depth++) {
+      if (open[depth] != renamed[depth]) return open;
+    }
+    return [
+      ...renamed.sublist(0, renamed.length - 1),
+      newName,
+      ...open.sublist(renamed.length),
+    ];
   }
 
   /// How many recent documents the strip shows.

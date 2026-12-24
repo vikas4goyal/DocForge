@@ -94,6 +94,7 @@ AppScreens buildAppScreens({
   Future<void> Function()? onLibraryRefresh,
   Key? libraryRefreshKey,
   DirectoryPicker? pickSaveLocation,
+  VoidCallback? openSystemSettings,
 }) {
   final securityScreens = buildSecurityScreens(
     permissions: permissions,
@@ -117,6 +118,7 @@ AppScreens buildAppScreens({
     supportsCloudStorage: storageLocation != null,
     storageLocationSummary: storageLocationSummary,
     pickSaveLocation: pickSaveLocation,
+    openSystemSettings: openSystemSettings,
   );
 
   final viewerScreens = buildViewerScreens(

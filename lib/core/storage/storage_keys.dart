@@ -73,7 +73,7 @@ abstract final class PreferenceKeys {
       'settings.storage.migration.v1.verifiedPaths';
 
   /// Newline-delimited destination paths an interrupted migration created,
-  /// recorded before each write so a cancellation removes only its own files.
+  /// recorded as each is written so a cancellation removes only its own files.
   static const migrationWrittenPaths =
       'settings.storage.migration.v1.writtenPaths';
 
