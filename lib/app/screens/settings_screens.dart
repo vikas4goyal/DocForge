@@ -1,8 +1,11 @@
 /// Builds the settings screen and the two informational screens it pushes.
 library;
 
+import 'dart:async';
+
 import 'package:doc_scanly/app/router/app_router.dart';
 import 'package:doc_scanly/app/router/app_routes.dart';
+import 'package:doc_scanly/app/screens/home_refresh.dart';
 import 'package:doc_scanly/app/screens/screen_support.dart';
 import 'package:doc_scanly/app/settings_module.dart';
 import 'package:doc_scanly/core/failures/failure_messages.dart';
@@ -60,13 +63,15 @@ class SettingsScreens {
 /// the reason [toggleAppLock] documents. [authenticator] is a parameter because
 /// biometrics are a platform edge; the composition root defaults it to the real
 /// device authenticator. [storageLocationSummary] names where this session
-/// stores PDFs on iOS.
+/// stores PDFs on iOS. [routeObserver] reports routes going away above the
+/// Settings tab, any of which can have changed how much the library holds.
 SettingsScreens buildSettingsScreens({
   required SettingsModule settings,
   required ThemeModeController themeMode,
   required String appVersion,
   required AppLockConfiguration lockConfiguration,
   required DeviceAuthenticator authenticator,
+  required HomeRefreshObserver routeObserver,
   CameraResolutionLoader? loadCameraResolutions,
   bool supportsCloudStorage = false,
   String? storageLocationSummary,
@@ -92,7 +97,7 @@ SettingsScreens buildSettingsScreens({
         )..load(),
         child: Builder(
           builder: (screenContext) {
-            return SettingsScreen(
+            final screen = SettingsScreen(
               onBack: isTab ? null : () => context.pop(),
               pickSaveLocation: directoryPicker,
               onOpenSystemSettings: openSystemSettings,
@@ -122,6 +127,18 @@ SettingsScreens buildSettingsScreens({
                   : null,
               storageLocationSummary: storageLocationSummary,
             );
+
+            // The tab is built once, at launch, and kept: the storage figure
+            // read then would otherwise stay on screen for the whole run.
+            return isTab
+                ? RefreshWhenShown(
+                    observer: routeObserver,
+                    onRefresh: () => unawaited(
+                      screenContext.read<SettingsCubit>().refreshStorage(),
+                    ),
+                    child: screen,
+                  )
+                : screen;
           },
         ),
       );

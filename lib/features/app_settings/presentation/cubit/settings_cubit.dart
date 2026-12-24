@@ -250,20 +250,40 @@ class SettingsCubit extends Cubit<SettingsState> {
 
   /// Re-reads the storage summary.
   ///
-  /// Called when the storage row is opened, which is what makes the figure fall
-  /// after documents have been permanently removed.
+  /// Called when the storage row is opened and whenever the Settings tab comes
+  /// into view, which is what makes the figure follow documents that were added
+  /// or permanently removed elsewhere.
+  ///
+  /// A setting that failed to save keeps its message: this can run by itself
+  /// while that message is on screen.
   Future<void> refreshStorage() async {
     if (isClosed) return;
-    emit(state.copyWith(isRefreshingStorage: true, clearStorageFailure: true));
+    emit(
+      state.copyWith(
+        failure: state.failure,
+        isRefreshingStorage: true,
+        clearStorageFailure: true,
+      ),
+    );
     final storage = await _storage();
     if (isClosed) return;
 
     switch (storage) {
       case Success(:final value):
-        emit(state.copyWith(storage: value, isRefreshingStorage: false));
+        emit(
+          state.copyWith(
+            failure: state.failure,
+            storage: value,
+            isRefreshingStorage: false,
+          ),
+        );
       case Failed(:final failure):
         emit(
-          state.copyWith(isRefreshingStorage: false, storageFailure: failure),
+          state.copyWith(
+            failure: state.failure,
+            isRefreshingStorage: false,
+            storageFailure: failure,
+          ),
         );
     }
   }
