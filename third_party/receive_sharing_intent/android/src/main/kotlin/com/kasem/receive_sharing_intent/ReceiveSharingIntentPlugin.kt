@@ -149,6 +149,7 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
         if (shared.isEmpty()) return
 
         val worker = copier ?: return
+        val launch = launchName
 
         // Decided now, not when the copy finishes. A launch share is handed
         // over through getInitialMedia; sending it as an event too, because
@@ -172,6 +173,10 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
                 // answered.
                 Log.w(TAG, "Could not copy a shared item", error)
                 emptyList()
+            }
+            // The launch share needs no keeping: Android hands it back itself.
+            if (!initial && launch != null) {
+                KeptShares.add(applicationContext, launch, copied.map { it.copy })
             }
             mainThread.post { deliver(copied, initial, reportAsEvent) }
         }
@@ -240,20 +245,27 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
             }
 
     /** Describes [copied] the way the Dart side reads it. */
-    private fun describe(copied: List<CopiedItem>): JSONArray {
+    private fun describe(copied: List<SharedInbox.Copy>): JSONArray {
         val items = JSONArray()
-        for (item in copied) {
+        for (copy in copied) {
             items.put(JSONObject()
-                    .put("path", item.copy.file.path)
-                    .put("type", MediaType.fromMimeType(item.copy.mimeType).value)
-                    .put("mimeType", item.copy.mimeType))
+                    .put("path", copy.file.path)
+                    .put("type", MediaType.fromMimeType(copy.mimeType).value)
+                    .put("mimeType", copy.mimeType))
         }
         return items
     }
 
+    /** Adds [items] to what the next `getInitialMedia` answers with. */
+    private fun addToInitialMedia(items: JSONArray) {
+        val waiting = initialMedia ?: JSONArray()
+        for (index in 0 until items.length()) waiting.put(items.get(index))
+        if (waiting.length() > 0) initialMedia = waiting
+    }
+
     /** Hands a finished share to the Dart side. Runs on the main thread. */
     private fun deliver(copied: List<CopiedItem>, initial: Boolean, reportAsEvent: Boolean) {
-        val value = describe(copied)
+        val value = describe(copied.map { it.copy })
 
         // Nothing usable is not an event. Upstream reported a share with no
         // path, which the Dart side could not decode.
@@ -263,7 +275,7 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
             for (item in copied) launchPositions[item.copy.file.path] = item.position
 
             initialCopyRunning = false
-            if (usable && !initialDiscarded) initialMedia = value
+            if (usable && !initialDiscarded) addToInitialMedia(value)
             initialDiscarded = false
 
             val answer = initialMedia?.toString()
@@ -273,7 +285,19 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
 
         if (!usable) return
         latestMedia = value
-        if (reportAsEvent) eventSinkMedia?.success(value.toString())
+        if (!reportAsEvent) return
+
+        val sink = eventSinkMedia
+        if (sink != null) {
+            sink.success(value.toString())
+        } else if (!initial) {
+            // Dart is not listening yet: the share brought back an activity
+            // whose process had been killed, and arrived right behind the
+            // intent that activity was first started with. Dart starts
+            // listening before it asks for the initial media, so it has still
+            // to ask.
+            addToInitialMedia(value)
+        }
     }
 
     companion object {
@@ -291,6 +315,16 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
          */
         @JvmStatic
         var finishedLaunchPositions: Set<Int> = emptySet()
+
+        /**
+         * What the activity calls this launch, the same across every rebuild
+         * of it. Null until the activity has said so, and then nothing shared
+         * while the application is open is kept.
+         *
+         * Set at the same moment as [finishedLaunchPositions].
+         */
+        @JvmStatic
+        var launchName: String? = null
     }
 
     enum class MediaType(val value: String) {
@@ -311,6 +345,9 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         this.binding = binding
         binding.addOnNewIntentListener(this)
+        // LOCAL PATCH: what an earlier process of this launch was given while
+        // it was open, and was killed before it could import.
+        launchName?.let { addToInitialMedia(describe(KeptShares.of(applicationContext, it))) }
         // LOCAL PATCH: an activity is not guaranteed to have an intent.
         binding.activity.intent?.let { handleIntent(it, true) }
     }

@@ -94,6 +94,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         finishedPositions = savedFinishedPositions()
         ReceiveSharingIntentPlugin.finishedLaunchPositions = finishedPositions
+        ReceiveSharingIntentPlugin.launchName = launchId
 
         super.onCreate(savedInstanceState)
     }
