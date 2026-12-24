@@ -312,7 +312,7 @@ class SaveDocument {
 
       final document = Document(
         id: id,
-        title: title,
+        title: created.path.titleFor(title),
         createdAt: now,
         updatedAt: now,
         contentModifiedAt: Document.contentStamp(now),

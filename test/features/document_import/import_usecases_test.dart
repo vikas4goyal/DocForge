@@ -389,6 +389,7 @@ void main() {
       final result = await build(store: store)(writeSource('a.pdf'));
 
       expect(result.valueOrNull!.relativePath, 'a (2).pdf');
+      expect(result.valueOrNull!.title, 'a (2)');
       expect(store.files['a.pdf'], 'theirs');
     });
 

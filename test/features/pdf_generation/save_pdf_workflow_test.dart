@@ -436,6 +436,7 @@ void main() {
       expect(candidates.builds, 1);
       expect(writer.saved, hasLength(1));
       expect(store.files.keys, contains('Invoice (2).pdf'));
+      expect(first.valueOrNull!.title, 'Invoice (2)');
       expect(completedSessions, 1);
     },
   );

@@ -265,7 +265,7 @@ class SaveGeneratedPdf {
       final now = _clock.now().toUtc();
       final document = Document(
         id: id,
-        title: request.title.trim(),
+        title: created.path.titleFor(request.title.trim()),
         createdAt: now,
         updatedAt: now,
         contentModifiedAt: Document.contentStamp(now),

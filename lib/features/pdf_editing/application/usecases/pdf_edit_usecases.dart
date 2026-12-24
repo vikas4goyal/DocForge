@@ -515,7 +515,7 @@ abstract class PdfEditUseCase {
     final saved = await context.writer.save(
       Document(
         id: file.id,
-        title: title,
+        title: file.libraryPath.titleFor(title),
         createdAt: now,
         updatedAt: now,
         contentModifiedAt: Document.contentStamp(now),

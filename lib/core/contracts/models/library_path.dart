@@ -149,6 +149,15 @@ final class LibraryPath {
     return dot <= 0 ? fileName : fileName.substring(0, dot);
   }
 
+  /// What to call the document saved here, when it was meant to be [wanted].
+  ///
+  /// [wanted] as it stands when the file got the name it asked for. When that
+  /// name was taken the file was numbered, and the document takes the number
+  /// too: two documents both called "Invoice" cannot be told apart in a list,
+  /// while their files are `Invoice.pdf` and `Invoice (2).pdf`.
+  String titleFor(String wanted) =>
+      fileName == pdfFileName(sanitiseName(wanted)) ? wanted : baseName;
+
   /// Whether this path sits directly in the library root.
   bool get isAtRoot => folders.isEmpty;
 

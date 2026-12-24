@@ -906,6 +906,8 @@ void main() {
 
       final (first, second) = (result as Success<(Document, Document)>).value;
       expect(first.libraryPath, isNot(second.libraryPath));
+      expect(first.title, 'Part: 1');
+      expect(second.title, second.libraryPath.baseName);
       expect(fakePdfPages(pathOf(first)), ['page:0', 'page:1']);
       expect(fakePdfPages(pathOf(second)), ['page:2', 'page:3', 'page:4']);
     });
