@@ -21,9 +21,16 @@ void main() {
   });
 
   test('getInitialMedia', () async {
+    // LOCAL PATCH: the third item has a MIME type and no extension. The
+    // first two have none, so a missing type is covered as well.
     final expectedMediaFiles = [
       SharedMediaFile(path: 'path1', type: SharedMediaType.image),
       SharedMediaFile(path: 'path2', type: SharedMediaType.video),
+      SharedMediaFile(
+        path: 'statement',
+        type: SharedMediaType.file,
+        mimeType: 'application/pdf',
+      ),
     ];
     final json =
         jsonEncode(expectedMediaFiles.map((file) => file.toMap()).toList());
@@ -41,13 +48,21 @@ void main() {
     for (int i = 0; i < mediaFiles.length; i++) {
       expect(mediaFiles[i].path, expectedMediaFiles[i].path);
       expect(mediaFiles[i].type, expectedMediaFiles[i].type);
+      expect(mediaFiles[i].mimeType, expectedMediaFiles[i].mimeType);
     }
   });
 
   test('getMediaStream', () async {
+    // LOCAL PATCH: the third item has a MIME type and no extension. The
+    // first two have none, so a missing type is covered as well.
     final expectedMediaFiles = [
       SharedMediaFile(path: 'path1', type: SharedMediaType.image),
       SharedMediaFile(path: 'path2', type: SharedMediaType.video),
+      SharedMediaFile(
+        path: 'statement',
+        type: SharedMediaType.file,
+        mimeType: 'application/pdf',
+      ),
     ];
     final json =
         jsonEncode(expectedMediaFiles.map((file) => file.toMap()).toList());
@@ -77,6 +92,10 @@ void main() {
     for (int i = 0; i < emittedMediaFiles[0].length; i++) {
       expect(emittedMediaFiles[0][i].path, expectedMediaFiles[i].path);
       expect(emittedMediaFiles[0][i].type, expectedMediaFiles[i].type);
+      expect(
+        emittedMediaFiles[0][i].mimeType,
+        expectedMediaFiles[i].mimeType,
+      );
     }
 
     subscription.cancel();

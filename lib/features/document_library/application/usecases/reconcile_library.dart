@@ -97,16 +97,47 @@ class ReconcileLibrary {
   /// A call made while a run is in progress joins that run rather than
   /// starting a second. Two runs side by side would each see the same new file
   /// as unindexed and each record it, leaving the library showing it twice.
+  ///
+  /// A forced call that joins an unforced run is still owed a walk. If that
+  /// run turns out to have been throttled away, one forced run follows it, in
+  /// turn rather than alongside, and every forced caller waiting shares it.
   Future<Result<ReconcileOutcome>> call({bool force = false}) {
     final active = _active;
-    if (active != null) return active;
+    if (active == null) return _track(_run(force: force), forced: force);
+    if (!force || _activeIsForced) return active;
 
-    final run = _run(force: force);
-    _active = run;
-    return run.whenComplete(() => _active = null);
+    return _track(
+      active.then(
+        (outcome) => (outcome.valueOrNull?.skipped ?? false)
+            ? _run(force: true)
+            : outcome,
+      ),
+      forced: true,
+    );
   }
 
+  /// The run in progress, or the forced follow-up queued behind it.
   Future<Result<ReconcileOutcome>>? _active;
+
+  /// Whether [_active] is certain to walk the tree unless it fails.
+  bool _activeIsForced = false;
+
+  /// Makes [run] the one later calls join until it completes.
+  Future<Result<ReconcileOutcome>> _track(
+    Future<Result<ReconcileOutcome>> run, {
+    required bool forced,
+  }) {
+    late final Future<Result<ReconcileOutcome>> tracked;
+    tracked = run.whenComplete(() {
+      // Only its own place is given up. A forced follow-up queued behind this
+      // run has already taken it, and clearing that would let a third run
+      // start beside the follow-up.
+      if (identical(_active, tracked)) _active = null;
+    });
+    _active = tracked;
+    _activeIsForced = forced;
+    return tracked;
+  }
 
   Future<Result<ReconcileOutcome>> _run({required bool force}) async {
     if (!force && await _isThrottled()) {

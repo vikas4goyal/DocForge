@@ -54,8 +54,11 @@ internal object SharedInbox {
      * Copies [uri] into a new directory of its own and returns the copy.
      *
      * Returns null when the item cannot be used, having left nothing behind.
-     * Never throws: the caller runs while the activity is starting, and one
-     * unreadable item must not take the application down with it.
+     * Never throws: one unreadable item must not take the application down
+     * with it, or cost the other items of the same share.
+     *
+     * Reads the whole item, so it is called on a worker thread and never on
+     * the main one.
      *
      * [declaredType] is the type the intent carried. It is used only when the
      * provider itself does not report one.

@@ -11,10 +11,14 @@
 /// it mapped wrongly, fails here and nowhere else below Tier 3.
 library;
 
+import 'dart:async';
+import 'dart:ui';
+
 import 'package:doc_scanly/core/contracts/models/document.dart';
 import 'package:doc_scanly/core/contracts/models/ids.dart';
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
+import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/time/clock.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/document_lifecycle.dart';
 import 'package:doc_scanly/features/document_library/application/usecases/document_queries.dart';
@@ -48,6 +52,48 @@ Document document(
   contentAvailability: availability,
 );
 
+/// A repository whose pages after the first can be held back or made to fail.
+///
+/// The first page is left alone, so a test can refresh the list while a later
+/// page is still on its way.
+class _LaterPages extends FakeDocumentRepository {
+  /// When set, a later page waits on this before returning.
+  Completer<void>? held;
+
+  /// When set, a later page fails with this.
+  Failure? laterPageFailure;
+
+  /// How many times a later page was asked for.
+  int laterPageRequests = 0;
+
+  @override
+  Future<Result<List<Document>>> query({
+    DocumentFilter filter = DocumentFilter.all,
+    DocumentSort sort = DocumentSort.modifiedDescending,
+    FolderId? folderId,
+    int? limit,
+    int offset = 0,
+  }) async {
+    if (offset > 0) {
+      laterPageRequests++;
+      await held?.future;
+      if (laterPageFailure != null) {
+        return Result<List<Document>>.failure(laterPageFailure!);
+      }
+    }
+    return super.query(
+      filter: filter,
+      sort: sort,
+      folderId: folderId,
+      limit: limit,
+      offset: offset,
+    );
+  }
+}
+
+/// Tall enough that a whole first page fits and the list cannot scroll.
+const _tallScreen = Size(390, 3000);
+
 void main() {
   late FakeDocumentRepository documents;
 
@@ -61,12 +107,14 @@ void main() {
   Future<void> pumpList(
     WidgetTester tester, {
     DocumentFilter filter = DocumentFilter.all,
+    Size size = const Size(390, 844),
   }) async {
     final clock = FixedClock(DateTime.utc(2026, 7, 26));
 
     await pumpComponent(
       tester,
       DocumentListScreen(title: 'Documents', onOpenDocument: (_) {}),
+      size: size,
       providers: [
         BlocProvider(
           create: (_) => DocumentListCubit(
@@ -81,6 +129,54 @@ void main() {
     );
     await settleComponent(tester);
   }
+
+  group('a first page that does not fill the screen', () {
+    late _LaterPages repository;
+
+    setUp(() {
+      repository = _LaterPages();
+      documents = repository;
+      for (var index = 0; index < LoadDocuments.pageSize + 15; index++) {
+        documents.documents[DocumentId('d$index')] = document(
+          'd$index',
+          title: 'Scan $index',
+        );
+      }
+    });
+
+    testWidgets('a refresh that brings back the same rows still asks for the '
+        'next page', (tester) async {
+      repository.held = Completer<void>();
+      await pumpList(tester, size: _tallScreen);
+      final cubit = tester
+          .element(find.byType(DocumentListScreen))
+          .read<DocumentListCubit>();
+      expect(cubit.state.documents, hasLength(LoadDocuments.pageSize));
+      expect(repository.laterPageRequests, 1);
+
+      // The refresh overtakes the page still on its way, whose rows are then
+      // thrown away when they arrive.
+      unawaited(cubit.load());
+      await settleComponent(tester);
+      repository.held!.complete();
+      await settleComponent(tester);
+
+      expect(cubit.state.documents, hasLength(LoadDocuments.pageSize + 15));
+      expectNotVisible(LibraryKeys.documentListLoadMore);
+    });
+
+    testWidgets('a next page that fails is not asked for again on its own', (
+      tester,
+    ) async {
+      repository.laterPageFailure = const Failure.storage();
+
+      await pumpList(tester, size: _tallScreen);
+      await settleComponent(tester, frames: 24);
+
+      expect(repository.laterPageRequests, 1);
+      expectVisible(LibraryKeys.documentListItem('d0'));
+    });
+  });
 
   group('DocumentListScreen over its real state machine', () {
     testWidgets('loads what the repository holds', (tester) async {

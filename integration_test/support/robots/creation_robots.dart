@@ -59,6 +59,18 @@ class CaptureRobot extends Robot {
 
   /// Leaves capture for the review list.
   Future<void> finish() => step('finishing capture', () async {
+    // Done is held back while a shot is still being taken, so the last page
+    // has to land before it can be tapped.
+    await pumpUntil(
+      tester,
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is IconButton &&
+            widget.key == ScanKeys.doneButton &&
+            widget.onPressed != null,
+      ),
+      describe: 'the Done control to be enabled',
+    );
     await tap(ScanKeys.doneButton);
   });
 

@@ -120,6 +120,104 @@ void main() {
 
       expect(app.gate.isLocked, isFalse);
     });
+
+    group('reporting that the application has drawn itself again', () {
+      // The iOS host keeps its cover over the window until it hears this.
+      Future<List<String>> pumpReporting(WidgetTester tester) async {
+        final drawn = <String>[];
+        final gate = AppLockGateImpl(
+          IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+        );
+        addTearDown(gate.dispose);
+        await gate.load();
+
+        await tester.pumpWidget(
+          AppLockObserver(
+            gate: gate,
+            onForegroundFrameDrawn: () => drawn.add('drawn'),
+            child: const SizedBox.shrink(),
+          ),
+        );
+        return drawn;
+      }
+
+      testWidgets('waits for two frames after coming back', (tester) async {
+        final drawn = await pumpReporting(tester);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        expect(drawn, isEmpty);
+
+        // One frame built is not yet one frame on screen.
+        await tester.pump();
+        expect(drawn, isEmpty);
+
+        await tester.pump();
+        expect(drawn, ['drawn']);
+      });
+
+      testWidgets('asks for those frames itself', (tester) async {
+        // A lock screen that is already drawn has nothing left to change, so
+        // nothing else would ask for another frame.
+        await pumpReporting(tester);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        expect(tester.binding.hasScheduledFrame, isTrue);
+
+        await tester.pump();
+        expect(tester.binding.hasScheduledFrame, isTrue);
+      });
+
+      testWidgets('reports once for each return', (tester) async {
+        final drawn = await pumpReporting(tester);
+
+        for (var visit = 0; visit < 2; visit++) {
+          tester.binding
+            ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+            ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+        }
+
+        expect(drawn, ['drawn', 'drawn']);
+      });
+
+      testWidgets('says nothing when the application has left again', (
+        tester,
+      ) async {
+        // The host has covered the window again by then. A report meant for
+        // the earlier return would uncover it before anything was drawn.
+        final drawn = await pumpReporting(tester);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(drawn, isEmpty);
+      });
+
+      testWidgets('says nothing once the observer is removed', (tester) async {
+        final drawn = await pumpReporting(tester);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        expect(drawn, isEmpty);
+      });
+    });
   });
 
   group('AppLockHostChannel', () {
@@ -137,6 +235,30 @@ void main() {
       expect(AppLockHostChannel.channelName, 'com.bruxkey.docscanly/app_lock');
       expect(AppLockHostChannel.setLockEnabledMethod, 'setLockEnabled');
       expect(AppLockHostChannel.enabledArgument, 'enabled');
+      expect(
+        AppLockHostChannel.foregroundFrameDrawnMethod,
+        'foregroundFrameDrawn',
+      );
+    });
+
+    test('tells the host that the application has drawn again', () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+
+      await const AppLockHostChannel().foregroundFrameDrawn();
+
+      expect(calls.map((c) => c.method), ['foregroundFrameDrawn']);
+    });
+
+    test('reporting a frame does not fail with nothing listening', () async {
+      // Android has no cover to lift and does not answer this one.
+      await expectLater(
+        const AppLockHostChannel().foregroundFrameDrawn(),
+        completes,
+      );
     });
 
     test('tells the host whether the lock is enabled', () async {

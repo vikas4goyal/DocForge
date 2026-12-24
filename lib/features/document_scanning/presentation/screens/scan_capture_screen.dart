@@ -128,9 +128,15 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen>
   /// Keeps what was captured and leaves.
   Future<void> _finish() async {
     if (_leaving) return;
+    final cubit = context.read<ScanCaptureCubit>();
+    // Not while a shot is being taken. Leaving now would release the camera
+    // under it, and the page — one the user watched being captured — would
+    // land after this screen had stopped handing pages on. The control is
+    // drawn disabled for the same stretch; this covers the frame before it is.
+    if (cubit.state.status == ScanCaptureStatus.capturing) return;
     _leaving = true;
 
-    await context.read<ScanCaptureCubit>().release();
+    await cubit.release();
     if (!mounted) return;
     widget.onFinished();
   }
@@ -316,7 +322,14 @@ class _CaptureControls extends StatelessWidget {
             children: [
               _BatchModeToggle(enabled: state.batchMode),
               _ShutterButton(enabled: state.canCapture, onPressed: onShutter),
-              _DoneButton(enabled: state.pageCount > 0, onPressed: onDone),
+              _DoneButton(
+                // Held back while a shot is in flight, so the page being taken
+                // is part of what Done leaves with.
+                enabled:
+                    state.pageCount > 0 &&
+                    state.status != ScanCaptureStatus.capturing,
+                onPressed: onDone,
+              ),
             ],
           ),
         ),

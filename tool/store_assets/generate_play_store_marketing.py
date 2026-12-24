@@ -16,7 +16,13 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-from generate_app_store_marketing import STORE, caption, captioned, render
+from generate_app_store_marketing import (
+    STORE,
+    caption,
+    captioned,
+    render,
+    require_chrome,
+)
 
 PLAY = STORE / "google-play"
 
@@ -44,6 +50,9 @@ def picture(shot, name: str, layout: dict) -> str:
 
 
 def main() -> None:
+    # Before any work, so a missing browser is one clear message and not an
+    # error out of the middle of the thread pool.
+    require_chrome()
     jobs = []
     for kind, layout in LAYOUTS.items():
         for slot, name in enumerate(SLOTS, start=1):

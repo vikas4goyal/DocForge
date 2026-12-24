@@ -10,16 +10,40 @@ import 'dart:io';
 
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
+import 'package:doc_scanly/features/document_import/infrastructure/datasource/shared_content_host_channel.dart';
 import 'package:doc_scanly/features/document_import/infrastructure/repositories/platform_import_sources.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 SharedMediaFile _shared(String path, {String? mimeType}) =>
     SharedMediaFile(path: path, type: SharedMediaType.file, mimeType: mimeType);
 
+/// Counts the reports made to the host, with no platform channel behind it.
+class _RecordingHost extends SharedContentHostChannel {
+  int taken = 0;
+
+  @override
+  Future<void> launchShareTaken() async => taken++;
+}
+
+/// A plugin whose launch payload cannot be read.
+class _UnreadableLaunch extends ReceiveSharingIntent {
+  @override
+  Future<List<SharedMediaFile>> getInitialMedia() async =>
+      throw PlatformException(code: 'unreadable');
+
+  @override
+  Stream<List<SharedMediaFile>> getMediaStream() => const Stream.empty();
+
+  @override
+  Future<dynamic> reset() async {}
+}
+
 void main() {
   late StreamController<List<SharedMediaFile>> platform;
   late SystemSharedContentSource source;
+  late _RecordingHost host;
 
   /// Builds the source over a plugin whose launch payload is [launch].
   void start({List<SharedMediaFile> launch = const []}) {
@@ -28,7 +52,8 @@ void main() {
       initialMedia: launch,
       mediaStream: platform.stream,
     );
-    source = SystemSharedContentSource();
+    host = _RecordingHost();
+    source = SystemSharedContentSource(host: host);
   }
 
   /// Delivers [files] as the platform would, and lets the event land.
@@ -134,6 +159,93 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(await pending(), isEmpty);
+    });
+
+    test('is reported to the host as taken once it has been read', () async {
+      // Android gives a rebuilt activity its first intent again. The host
+      // drops a share from it only after hearing this, so one still waiting
+      // behind the lock screen is not thrown away unread.
+      start(launch: [_shared('/inbox/0/launch.pdf')]);
+      expect(host.taken, 0);
+
+      await pending();
+
+      expect(host.taken, 1);
+    });
+
+    test('is reported as taken on a launch with nothing shared', () async {
+      // Read is read: there is nothing in the intent left to hand over.
+      start();
+
+      await pending();
+
+      expect(host.taken, 1);
+    });
+
+    test('is not reported as taken when it could not be read', () async {
+      start();
+      ReceiveSharingIntent.instance = _UnreadableLaunch();
+      final unread = SystemSharedContentSource(host: host);
+      addTearDown(unread.dispose);
+
+      final result = await unread.pending();
+
+      expect(result.isFailure, isTrue);
+      expect(host.taken, 0);
+    });
+  });
+
+  group('SharedContentHostChannel', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+
+    const channel = MethodChannel(SharedContentHostChannel.channelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    test('uses the names the Android host listens for', () {
+      // MainActivity is written against these exact names. A rename here that
+      // is not made there fails silently.
+      expect(
+        SharedContentHostChannel.channelName,
+        'com.bruxkey.docscanly/shared_content',
+      );
+      expect(
+        SharedContentHostChannel.launchShareTakenMethod,
+        'launchShareTaken',
+      );
+    });
+
+    test('tells the host', () async {
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return null;
+      });
+
+      await const SharedContentHostChannel().launchShareTaken();
+
+      expect(calls, ['launchShareTaken']);
+    });
+
+    test('does not fail on a host with nothing listening', () async {
+      await expectLater(
+        const SharedContentHostChannel().launchShareTaken(),
+        completes,
+      );
+    });
+
+    test('does not fail when the host reports an error', () async {
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => throw PlatformException(code: 'unavailable'),
+      );
+
+      await expectLater(
+        const SharedContentHostChannel().launchShareTaken(),
+        completes,
+      );
     });
   });
 

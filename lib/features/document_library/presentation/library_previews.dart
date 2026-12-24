@@ -1296,6 +1296,7 @@ class _SeededTrashCubit extends TrashCubit with SeededCubit<TrashState> {
           _folders,
           _store,
           PurgeDocument(_documents, _pages, _store, _files, _secure),
+          _documents,
         ),
         emptyTrash: EmptyTrash(
           _trash,
@@ -1304,6 +1305,7 @@ class _SeededTrashCubit extends TrashCubit with SeededCubit<TrashState> {
             _folders,
             _store,
             PurgeDocument(_documents, _pages, _store, _files, _secure),
+            _documents,
           ),
         ),
       ) {

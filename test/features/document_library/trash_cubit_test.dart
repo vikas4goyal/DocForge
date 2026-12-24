@@ -53,6 +53,7 @@ void main() {
       folders,
       store,
       PurgeDocument(documents, pages, store, derived, InMemorySecureStore()),
+      documents,
     );
     return TrashCubit(
       loadTrash: LoadTrash(trash),

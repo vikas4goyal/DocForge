@@ -388,6 +388,9 @@ void main() {
         ids,
       ).execute(request);
 
+      // Without this a failed duplication would pass: it has no copy, so both
+      // fields read as null.
+      expect(result.isSuccess, isTrue);
       expect(result.valueOrNull?.cloudResourceIdentifier, isNull);
       expect(result.valueOrNull?.cloudRelativePath, isNull);
     });

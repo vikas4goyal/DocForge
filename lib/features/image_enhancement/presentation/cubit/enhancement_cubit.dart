@@ -246,7 +246,14 @@ class EnhancementCubit extends Cubit<EnhancementState> {
           // on screen stays; it is the last thing that rendered.
           emit(state.copyWith(status: EnhancementStatus.ready));
         } else {
-          await _renderPreview(settings, afterCancellation: true);
+          // At the settings as they are now, not the ones this render began
+          // with. A slider moved since is still inside its debounce, which
+          // this call cancels: repeating the older settings would leave them
+          // on screen under a slider showing the newer ones. Settings that
+          // did move have not had their own attempt yet, so they keep the one
+          // repeat.
+          final current = state.settings;
+          await _renderPreview(current, afterCancellation: current == settings);
         }
       case Failed(:final failure):
         emit(

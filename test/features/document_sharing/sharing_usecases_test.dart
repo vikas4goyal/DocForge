@@ -290,6 +290,24 @@ void main() {
         expect(share.shared.single.filePaths, [stored.path]);
         expect(pdfStaging().listSync(), isEmpty);
       });
+
+      test('still shares when the staging folder cannot be made', () async {
+        // The regression: the folder was asked for outside the part that
+        // falls back, so this escaped as an exception and the share never
+        // finished one way or the other.
+        final stored = writeStoredPdf();
+        final share = FakeShareRepository();
+
+        final result = await ShareDocumentPdf(
+          _Reader(document: doc(title: 'Tax return 2025')),
+          share,
+          testFiles,
+          () => throw const FileSystemException('cannot create'),
+        )(id);
+
+        expect(result, isA<Success<void>>());
+        expect(share.shared.single.filePaths, [stored.path]);
+      });
     });
 
     test('fails when the stored file is missing', () async {

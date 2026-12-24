@@ -180,6 +180,26 @@ class MediaStoreChannel {
     ];
   }
 
+  /// The size and modified time of the item at [relativePath]/[displayName],
+  /// or null when there is no such item.
+  ///
+  /// One row, where [list] reads the whole folder. Used before a cached copy
+  /// of a document is handed out again, to see whether another application
+  /// has changed the document since the copy was made.
+  Future<({int sizeBytes, DateTime? modifiedAt})?> stat({
+    required String relativePath,
+    required String displayName,
+  }) async {
+    final raw = await _invoke<Map<Object?, Object?>>('stat', {
+      'relativePath': relativePath,
+      'displayName': displayName,
+    });
+    if (raw == null) return null;
+
+    final item = MediaStoreItem.fromMap(raw);
+    return (sizeBytes: item.sizeBytes, modifiedAt: item.modifiedAt);
+  }
+
   /// Lists the folders directly inside [relativePath].
   ///
   /// Separate from [list] because MediaStore has no folder rows: a folder is

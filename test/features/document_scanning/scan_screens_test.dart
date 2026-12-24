@@ -329,6 +329,61 @@ void main() {
       expect(recorder.capturedPage, isNull);
     });
 
+    testWidgets('done waits for a shot still being taken, and keeps its page', (
+      tester,
+    ) async {
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.batchModeToggle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.shutterButton));
+      await tester.pumpAndSettle();
+      scanner.captureGate = Completer<void>();
+
+      await tester.tap(find.byKey(ScanKeys.shutterButton));
+      await tester.pump();
+      await tester.tap(find.byKey(ScanKeys.doneButton), warnIfMissed: false);
+      await tester.pump();
+      scanner.captureGate!.complete();
+      await tester.pump();
+      await tester.pump();
+
+      // Done used to leave here, and the shot landing afterwards was dropped
+      // before the flow ever heard of it: a page the user watched being taken,
+      // missing from the document.
+      expect(recorder.finished, 0);
+      expect(recorder.capturedIndex, 1);
+
+      await tester.tap(find.byKey(ScanKeys.doneButton));
+      await tester.pump();
+      await tester.pump();
+
+      expect(recorder.finished, 1);
+    });
+
+    testWidgets('done in the same frame as the shutter does not leave either', (
+      tester,
+    ) async {
+      await tester.pumpWidget(captureScreen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.batchModeToggle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ScanKeys.shutterButton));
+      await tester.pumpAndSettle();
+      scanner.captureGate = Completer<void>();
+
+      // No frame in between: the control has not been redrawn as disabled yet.
+      await tester.tap(find.byKey(ScanKeys.shutterButton));
+      await tester.tap(find.byKey(ScanKeys.doneButton));
+      await tester.pump();
+      scanner.captureGate!.complete();
+      await tester.pump();
+      await tester.pump();
+
+      expect(recorder.finished, 0);
+      expect(recorder.capturedIndex, 1);
+    });
+
     testWidgets('coming back from Settings with access granted opens the '
         'camera', (tester) async {
       scanner.cameraAccessFailure = const Failure.permission(

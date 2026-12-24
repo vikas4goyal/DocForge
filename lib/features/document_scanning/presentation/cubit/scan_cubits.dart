@@ -80,7 +80,11 @@ class ScanCaptureCubit extends Cubit<ScanCaptureState> {
       // Opening a camera takes long enough for the user to leave first. The
       // camera layer asks this before adopting the controller it opened, so a
       // screen that has gone does not leave the camera running behind it.
-      isCancelled: () => _gone,
+      //
+      // A start that a retry has overtaken gives its camera up the same way.
+      // Adopted after the newer one, it would have the camera layer release
+      // the newer start's camera: the one this Cubit reports as ready.
+      isCancelled: () => _gone || generation != _startGeneration,
     );
 
     // Leaving while the camera opened is not a failure to show anyone, and a
@@ -135,7 +139,18 @@ class ScanCaptureCubit extends Cubit<ScanCaptureState> {
 
     final session = _sessionGeneration;
     final desired = _desiredResolution();
-    final result = await _capturePage(desired: desired);
+    // Anything the camera throws that it did not report as a failure is turned
+    // into one here. Left to escape, it would leave the screen "capturing" for
+    // good, with the shutter and Done both held back and the pages already
+    // taken out of reach.
+    Result<CapturedPage> result;
+    try {
+      result = await _capturePage(desired: desired);
+    } on Object catch (error) {
+      result = Result<CapturedPage>.failure(
+        Failure.camera(debugDetail: '$error'),
+      );
+    }
 
     if (session != _sessionGeneration) {
       // The scan was abandoned while the shutter was open. Its pages are gone
@@ -349,9 +364,6 @@ class CropCubit extends Cubit<CropState> {
     // one into the page either.
     if (!CropSelectionRules.isWellFormed(pending.quad)) return false;
 
-    // Any render still on its way back was of the page as it was before this
-    // crop, and must not be shown over the result.
-    _renderGeneration++;
     emit(state.copyWith(status: CropStatus.applying));
 
     final cropped = state.page.withCrop(pending);
@@ -388,6 +400,11 @@ class CropCubit extends Cubit<CropState> {
           },
         );
         if (isClosed) return false;
+        // Any render still on its way back was of the page as it was before
+        // this crop, and must not be shown over the result. Only now that the
+        // crop is part of the page: until then that render is still the right
+        // picture, and a crop that fails has nothing to put in its place.
+        _renderGeneration++;
         emit(
           state.copyWith(
             status: CropStatus.adjusting,
@@ -413,6 +430,12 @@ class CropCubit extends Cubit<CropState> {
         // The page is untouched — the crop was never appended — so the user
         // can adjust the selection and try again.
         emit(state.copyWith(status: CropStatus.adjusting, failure: failure));
+        // The crop's render shares the page's scope, and the renderer ends
+        // whatever was running there to make way for it. If that was the
+        // page's own render, nothing is coming back to show: the canvas would
+        // stay on the original, without the page's enhancement or earlier
+        // crops. Asked for again, it is the cached file when it did land.
+        unawaited(_refresh());
         return false;
     }
   }
@@ -454,7 +477,9 @@ class CropCubit extends Cubit<CropState> {
     if (isClosed || generation != _renderGeneration) return;
 
     if (rendered case Success(:final value)) {
-      emit(state.copyWith(renderPath: value));
+      // The failure is carried over, which a copy would otherwise clear: a
+      // render landing after a failed crop is not the error being dealt with.
+      emit(state.copyWith(renderPath: value, failure: state.failure));
     }
   }
 

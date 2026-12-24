@@ -329,6 +329,81 @@ void main() {
       },
     );
 
+    test('renaming an ancestor of the open folder from search keeps that '
+        'folder open', () async {
+      store.folderPaths.add('Tax/2026');
+      final cubit = build();
+      await cubit.openPath(const ['Tax', '2026']);
+      await cubit.search('tax');
+
+      final result = await cubit.renameFolderPath(const ['Tax'], ' Records ');
+
+      expect(result.isSuccess, isTrue);
+      expect(cubit.state.path, ['Records', '2026']);
+      // The search stays on screen, now without the old name in it.
+      expect(cubit.state.query, 'tax');
+      expect(cubit.state.folders, isEmpty);
+
+      await cubit.clearSearch();
+
+      expect(cubit.state.status, DashboardStatus.ready);
+      expect(cubit.state.path, ['Records', '2026']);
+      await cubit.close();
+    });
+
+    test('renaming the open folder itself from search follows it', () async {
+      final cubit = build();
+      await cubit.openPath(const ['Tax']);
+      await cubit.search('tax');
+
+      await cubit.renameFolderPath(const ['Tax'], 'Records');
+      await cubit.clearSearch();
+
+      expect(cubit.state.status, DashboardStatus.ready);
+      expect(cubit.state.path, ['Records']);
+      await cubit.close();
+    });
+
+    test('renaming a folder from search leaves an open folder that only '
+        'shares its name alone', () async {
+      store.folderPaths.add('Archive/Tax');
+      final cubit = build();
+      await cubit.openPath(const ['Archive', 'Tax']);
+      await cubit.search('tax');
+
+      await cubit.renameFolderPath(const ['Tax'], 'Records');
+
+      expect(cubit.state.path, ['Archive', 'Tax']);
+      await cubit.close();
+    });
+
+    test('renaming a folder from search leaves an open sibling whose name '
+        'starts the same way alone', () async {
+      store.folderPaths.add('Tax return');
+      final cubit = build();
+      await cubit.openPath(const ['Tax return']);
+      await cubit.search('tax');
+
+      await cubit.renameFolderPath(const ['Tax'], 'Records');
+
+      expect(cubit.state.path, ['Tax return']);
+      await cubit.close();
+    });
+
+    test('a refused rename from search leaves the open folder as it '
+        'was', () async {
+      store.folderPaths.add('Tax/2026');
+      final cubit = build();
+      await cubit.openPath(const ['Tax', '2026']);
+      await cubit.search('tax');
+
+      final result = await cubit.renameFolderPath(const ['Tax'], '  ');
+
+      expect(result.failureOrNull, isA<ValidationFailure>());
+      expect(cubit.state.path, ['Tax', '2026']);
+      await cubit.close();
+    });
+
     test('a cycle is refused and disabled in the picker', () async {
       store.folderPaths.add('Tax/2026');
       final cubit = build();

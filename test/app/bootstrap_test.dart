@@ -191,6 +191,50 @@ void main() {
     expect(composition.attempts, hasLength(3));
   });
 
+  testWidgets('a request that lands between two compositions does not start '
+      'a second one beside the first', (tester) async {
+    // One composition has finished and the follow-up it owes is queued but
+    // has not run yet. A request arriving in that gap starts a composition at
+    // once; the queued follow-up then used to start another beside it.
+    final composition = _Composition();
+    await tester.pumpWidget(BootstrapApp(compose: composition.call));
+    composition.attempts.single.complete(_application('device library'));
+    await tester.pump();
+    await tester.pump();
+
+    await composition.recompose!();
+    await tester.pump();
+    await composition.recompose!();
+    expect(composition.attempts, hasLength(2));
+
+    // Registered after the bootstrap began waiting on this attempt, so it runs
+    // straight after the bootstrap's own handling of the result: in the gap.
+    final running = composition.attempts.last;
+    unawaited(running.future.then((_) => composition.recompose!()));
+    running.complete(_application('stale'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      composition.attempts,
+      hasLength(3),
+      reason: 'one composition runs at a time',
+    );
+
+    // What was asked for while the third was running still follows it.
+    composition.attempts.last.complete(_application('also stale'));
+    await tester.pump();
+    await tester.pump();
+    expect(composition.attempts, hasLength(4));
+
+    composition.attempts.last.complete(_application('current'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('current'), findsOneWidget);
+    expect(composition.attempts, hasLength(4));
+  });
+
   testWidgets('nothing is started after the bootstrap has gone', (
     tester,
   ) async {

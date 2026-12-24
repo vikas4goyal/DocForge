@@ -272,7 +272,17 @@ class RestoreTrashEntry {
   final FolderRepository _folders;
   final PublicFileStore _store;
 
+  /// How many recovered names are tried when looking for a payload in Trash.
+  ///
+  /// Each is one more name already taken in the folder when an earlier
+  /// attempt ran, which is rarely more than one or two. The limit keeps a
+  /// payload that is really gone from costing more than a few store calls.
+  static const _storedNameProbes = 10;
+
   /// Restores [id] and returns the final recovered relative path.
+  ///
+  /// A restore that cannot be finished is put back in Trash before the failure
+  /// is returned, so the entry it leaves behind can be restored again.
   Future<Result<String>> call(TrashId id) async {
     final found = await _trash.findById(id);
     if (found case Failed(:final failure)) {
@@ -282,116 +292,227 @@ class RestoreTrashEntry {
     final segments = entry.originalRelativePath.split('/');
     final parent = segments.sublist(0, segments.length - 1);
     final originalName = segments.last;
-    // The folder the entry came from may have been renamed, moved or trashed
-    // since. Restoring recreates it, so a missing folder simply holds nothing
-    // the restored name could collide with.
-    final listed = await _store.list(parent);
-    if (listed case Failed(
-      :final failure,
-    ) when failure != const Failure.notFound()) {
-      return Result<String>.failure(failure);
-    }
-    final taken = (listed.valueOrNull ?? const <PublicEntry>[])
-        .map((item) => item.name.toLowerCase())
-        .toSet();
-    final finalName = recoveredName(
-      originalName,
-      (candidate) => taken.contains(candidate.toLowerCase()),
-    );
-    final finalRelative = [...parent, finalName].join('/');
 
-    final restored = switch (entry.kind) {
-      TrashEntryKind.document => _store.restoreFileFromTrash(
-        id.value,
-        originalName,
-        LibraryPath.inFolder(parent, finalName),
-      ),
-      TrashEntryKind.folderTree => _store.restoreFolderFromTrash(
-        id.value,
-        originalName,
-        [...parent, finalName],
-      ),
-    };
-    if (await restored case Failed(:final failure)) {
-      return Result<String>.failure(failure);
-    }
-
+    // Every record is read before the payload moves, so a read that fails
+    // leaves Trash exactly as it was.
+    final documents = <Document>[];
     for (final documentId in entry.documentIds) {
-      final result = await _documents.findById(documentId);
-      if (result case Failed(
-        :final failure,
-      ) when failure != const Failure.notFound()) {
+      switch (await _documents.findById(documentId)) {
+        case Success(:final value):
+          documents.add(value);
+        case Failed(:final failure):
+          if (failure is! NotFoundFailure) {
+            return Result<String>.failure(failure);
+          }
+      }
+    }
+    final folders = <Folder>[];
+    for (final folderId in entry.folderIds) {
+      switch (await _folders.findById(folderId)) {
+        case Success(:final value):
+          folders.add(value);
+        case Failed(:final failure):
+          if (failure is! NotFoundFailure) {
+            return Result<String>.failure(failure);
+          }
+      }
+    }
+    // The folder a single document goes back into may not be the one it was
+    // trashed from: that one can have been renamed since, and its record now
+    // describes another path. The document is filed by where it lands, or left
+    // unfiled when nothing is recorded there.
+    FolderId? parentFolderId;
+    if (entry.kind == TrashEntryKind.document && parent.isNotEmpty) {
+      final recorded = await _folders.findByRelativePath(parent.join('/'));
+      if (recorded case Failed(:final failure)) {
         return Result<String>.failure(failure);
       }
-      if (result case Success(:final value)) {
-        final newPath = entry.kind == TrashEntryKind.document
-            ? LibraryPath.inFolder(parent, finalName)
-            : LibraryPath.parse(
-                value.relativePath.replaceFirst(
-                  entry.originalRelativePath,
-                  finalRelative,
-                ),
-              );
-        // A document's title is its file name, so a restore that had to pick
-        // a different name gives the title that name too.
-        final renamed =
-            entry.kind == TrashEntryKind.document && finalName != originalName;
-        final saved = await _documents.save(
-          value.copyWith(
-            title: renamed ? newPath.baseName : value.title,
-            libraryPath: newPath,
-            trashId: null,
-            trashedAt: null,
-          ),
-        );
-        // The entry stays in Trash when a record could not be updated, so the
-        // document is not left marked as trashed with nothing to show for it.
-        if (saved case Failed(:final failure)) {
-          return Result<String>.failure(failure);
-        }
+      parentFolderId = recorded.valueOrNull?.id;
+    }
+
+    // A record no longer marked with this entry was made live by an earlier
+    // attempt that then could neither finish nor be put back. That attempt
+    // already moved the payload, so this one only finishes the records, where
+    // the payload was put. Moving again would look for a payload that is gone.
+    final alreadyRestoredTo = [
+      for (final document in documents)
+        if (document.trashId != id) document.relativePath,
+      for (final folder in folders)
+        if (folder.trashId != id) folder.relativePath,
+    ].firstOrNull?.split('/').take(segments.length).join('/');
+
+    final String finalName;
+    final String finalRelative;
+    if (alreadyRestoredTo != null) {
+      finalRelative = alreadyRestoredTo;
+      finalName = alreadyRestoredTo.split('/').last;
+    } else {
+      // The folder the entry came from may have been renamed, moved or trashed
+      // since. Restoring recreates it, so a missing folder simply holds nothing
+      // the restored name could collide with.
+      final listed = await _store.list(parent);
+      if (listed case Failed(:final failure) when failure is! NotFoundFailure) {
+        return Result<String>.failure(failure);
+      }
+      final taken = (listed.valueOrNull ?? const <PublicEntry>[])
+          .map((item) => item.name.toLowerCase())
+          .toSet();
+      finalName = recoveredName(
+        originalName,
+        (candidate) => taken.contains(candidate.toLowerCase()),
+      );
+      finalRelative = [...parent, finalName].join('/');
+
+      var moved = await _moveOut(entry, originalName, parent, finalName);
+      // An attempt that had to pick another name, and was then put back, left
+      // the payload in Trash under that name: the store names a trashed
+      // payload after what it is handed. Which name that was depended on what
+      // the folder held at the time, so the ones it could have been are tried
+      // in the order they are picked.
+      final tried = {originalName};
+      for (
+        var probe = 0;
+        probe < _storedNameProbes && moved.failureOrNull is NotFoundFailure;
+        probe++
+      ) {
+        final storedName = recoveredName(originalName, tried.contains);
+        tried.add(storedName);
+        moved = await _moveOut(entry, storedName, parent, finalName);
+      }
+      if (moved case Failed(:final failure)) {
+        return Result<String>.failure(failure);
       }
     }
-    for (final folderId in entry.folderIds) {
-      final result = await _folders.findById(folderId);
-      if (result case Success(:final value)) {
-        final newPath = value.relativePath.replaceFirst(
-          entry.originalRelativePath,
-          finalRelative,
-        );
-        final saved = await _folders.save(
-          value.copyWith(
-            name: value.relativePath == entry.originalRelativePath
-                ? finalName
-                : value.name,
-            relativePath: newPath,
-            trashId: null,
-            trashedAt: null,
-          ),
-        );
-        if (saved case Failed(:final failure)) {
-          return Result<String>.failure(failure);
-        }
+
+    final savedDocuments = <Document>[];
+    final savedFolders = <Folder>[];
+    Future<Result<String>> giveUp(Failure failure) async {
+      // Only a payload this attempt moved goes back: one moved earlier holds
+      // the files of records that are live again.
+      if (alreadyRestoredTo == null) {
+        await _putBack(entry, parent, finalName, savedDocuments, savedFolders);
       }
+      return Result<String>.failure(failure);
+    }
+
+    for (final document in documents) {
+      if (document.trashId != id) continue;
+      final isTheDocument = entry.kind == TrashEntryKind.document;
+      final newPath = isTheDocument
+          ? LibraryPath.inFolder(parent, finalName)
+          : LibraryPath.parse(
+              document.relativePath.replaceFirst(
+                entry.originalRelativePath,
+                finalRelative,
+              ),
+            );
+      // A document's title is its file name, so a restore that had to pick
+      // a different name gives the title that name too.
+      final renamed = isTheDocument && finalName != originalName;
+      final saved = await _documents.save(
+        document.copyWith(
+          title: renamed ? newPath.baseName : document.title,
+          libraryPath: newPath,
+          folderId: isTheDocument ? parentFolderId : document.folderId,
+          trashId: null,
+          trashedAt: null,
+        ),
+      );
+      if (saved case Failed(:final failure)) return giveUp(failure);
+      savedDocuments.add(document);
+    }
+    for (final folder in folders) {
+      if (folder.trashId != id) continue;
+      final saved = await _folders.save(
+        folder.copyWith(
+          name: folder.relativePath == entry.originalRelativePath
+              ? finalName
+              : folder.name,
+          relativePath: folder.relativePath.replaceFirst(
+            entry.originalRelativePath,
+            finalRelative,
+          ),
+          trashId: null,
+          trashedAt: null,
+        ),
+      );
+      if (saved case Failed(:final failure)) return giveUp(failure);
+      savedFolders.add(folder);
     }
     final deleted = await _trash.delete(id);
-    return deleted.map((_) => finalRelative);
+    if (deleted case Failed(:final failure)) return giveUp(failure);
+    return Result<String>.success(finalRelative);
+  }
+
+  /// Moves the payload stored in Trash as [storedName] to [finalName] in
+  /// [parent].
+  Future<Result<void>> _moveOut(
+    TrashEntry entry,
+    String storedName,
+    List<String> parent,
+    String finalName,
+  ) => switch (entry.kind) {
+    TrashEntryKind.document => _store.restoreFileFromTrash(
+      entry.id.value,
+      storedName,
+      LibraryPath.inFolder(parent, finalName),
+    ),
+    TrashEntryKind.folderTree => _store.restoreFolderFromTrash(
+      entry.id.value,
+      storedName,
+      [...parent, finalName],
+    ),
+  };
+
+  /// Returns to Trash a restore that got as far as moving the payload.
+  ///
+  /// The records go back first, and the payload only once every one of them is
+  /// marked as trashed again. Emptying Trash deletes the payload, so a record
+  /// that could not be marked must keep its file in the library.
+  Future<void> _putBack(
+    TrashEntry entry,
+    List<String> parent,
+    String finalName,
+    List<Document> documents,
+    List<Folder> folders,
+  ) async {
+    for (final original in documents) {
+      if ((await _documents.save(original)).isFailure) return;
+    }
+    for (final original in folders) {
+      if ((await _folders.save(original)).isFailure) return;
+    }
+    switch (entry.kind) {
+      case TrashEntryKind.document:
+        await _store.moveFileToTrash(
+          entry.id.value,
+          LibraryPath.inFolder(parent, finalName),
+        );
+      case TrashEntryKind.folderTree:
+        await _store.moveFolderToTrash(entry.id.value, [...parent, finalName]);
+    }
   }
 }
 
 /// Permanently removes a Trash entry and every owned document resource.
 class PurgeTrashEntry {
   /// Creates the use case.
+  ///
+  /// [_documents] is what lets a purge tell a document still in Trash from one
+  /// a restore has since made live.
   const PurgeTrashEntry(
     this._trash,
     this._folders,
     this._store,
     this._purgeDocument,
+    this._documents,
   );
 
   final TrashRepository _trash;
   final FolderRepository _folders;
   final PublicFileStore _store;
   final PurgeDocument _purgeDocument;
+  final DocumentRepository _documents;
 
   /// Permanently removes [id]. This operation is idempotent.
   Future<Result<void>> call(TrashId id) async {
@@ -406,13 +527,30 @@ class PurgeTrashEntry {
     if (payload case Failed(:final failure)) {
       return Result<void>.failure(failure);
     }
+    // A restore that could neither finish nor be put back leaves its entry
+    // naming records that are live again. Purging a live document deletes its
+    // file, so anything no longer marked with this entry is left alone.
     for (final documentId in entry.documentIds) {
+      final current = await _documents.findById(documentId);
+      if (current case Failed(
+        :final failure,
+      ) when failure is! NotFoundFailure) {
+        return Result<void>.failure(failure);
+      }
+      if (current case Success(:final value) when value.trashId != id) continue;
       final purged = await _purgeDocument(documentId);
       if (purged case Failed(:final failure)) {
         return Result<void>.failure(failure);
       }
     }
     for (final folderId in entry.folderIds) {
+      final current = await _folders.findById(folderId);
+      if (current case Failed(
+        :final failure,
+      ) when failure is! NotFoundFailure) {
+        return Result<void>.failure(failure);
+      }
+      if (current case Success(:final value) when value.trashId != id) continue;
       final deleted = await _folders.delete(folderId);
       if (deleted case Failed(:final failure)) {
         return Result<void>.failure(failure);

@@ -269,17 +269,18 @@ Future<void> askForSharedPasswords(
       // Sized to its content and lifted clear of the keyboard, which opens
       // with the sheet because the password field takes focus.
       isScrollControlled: true,
-      builder: (sheetContext) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-        ),
-        child: BlocProvider.value(
-          value: cubit,
-          child: ImportPasswordSheet(
-            onFinished: () => Navigator.of(sheetContext).pop(),
+      builder: (sheetContext) {
+        final sheet = ModalRoute.of(sheetContext);
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
           ),
-        ),
-      ),
+          child: BlocProvider.value(
+            value: cubit,
+            child: ImportPasswordSheet(onFinished: () => _closeOwnSheet(sheet)),
+          ),
+        );
+      },
     );
 
     // Reached with the question still open only when the sheet was swiped
@@ -294,6 +295,31 @@ Future<void> askForSharedPasswords(
         orElse: () => cubit.state,
       );
     }
+  }
+}
+
+/// Closes the sheet shown on [sheet], and no other route.
+///
+/// [sheet] is the route the sheet was built in, read with `ModalRoute.of` from
+/// the sheet's own builder.
+///
+/// An import closes its sheet when it finishes, which can be long after the
+/// sheet opened — and a file shared into the app meanwhile opens a password
+/// prompt above it. `Navigator.pop` closes whatever is on top, so the finished
+/// import closed that prompt instead of its own sheet, and the prompt read
+/// being closed as its file being declined.
+///
+/// Does nothing when the sheet has already gone, so one swiped away while its
+/// import ran on does not take the screen underneath with it.
+void _closeOwnSheet(Route<Object?>? sheet) {
+  final navigator = sheet?.navigator;
+  if (sheet == null || navigator == null || !sheet.isActive) return;
+
+  if (sheet.isCurrent) {
+    // On top, as it almost always is: the ordinary close, animation and all.
+    navigator.pop();
+  } else {
+    navigator.removeRoute(sheet);
   }
 }
 
@@ -314,46 +340,51 @@ Future<void> openImportSheet(
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (sheetContext) => BlocProvider(
-      create: (_) => ImportCubit(
-        importing.gallery,
-        importing.files,
-        importing.importFiles,
-        folders: folders,
-      ),
-      child: ImportOptionsSheet(
-        onScan: () => Navigator.of(sheetContext).pop(),
-        onOpenSettings: permissions.openSettings,
-        onReadyForReview: (bundle) {
-          Navigator.of(sheetContext).pop();
-          unawaited(
-            reviewImportedPages(
-              context,
-              bundle,
-              creationFlow,
-              folders: folders,
-            ),
-          );
-        },
-        onNotice: (message) => report(context, message),
-        onImported: (state) {
-          Navigator.of(sheetContext).pop();
-          report(context, state.outcomeMessage);
-          if (state.imported.length == 1) {
+    builder: (sheetContext) {
+      // This sheet too closes itself when its import finishes, by which time a
+      // shared file's password prompt may be open above it.
+      final sheet = ModalRoute.of(sheetContext);
+      return BlocProvider(
+        create: (_) => ImportCubit(
+          importing.gallery,
+          importing.files,
+          importing.importFiles,
+          folders: folders,
+        ),
+        child: ImportOptionsSheet(
+          onScan: () => _closeOwnSheet(sheet),
+          onOpenSettings: permissions.openSettings,
+          onReadyForReview: (bundle) {
+            _closeOwnSheet(sheet);
             unawaited(
-              context.push(AppRoutes.documentView(state.imported.single.id)),
+              reviewImportedPages(
+                context,
+                bundle,
+                creationFlow,
+                folders: folders,
+              ),
             );
-            return;
-          }
-          // The dashboard is built once and kept alive by the tab shell's
-          // IndexedStack, so nothing rebuilds it when the sheet closes over
-          // it. Without this the user is told "1 document imported" while
-          // looking at a library that still appears empty, and it stays that
-          // way until the application is relaunched.
-          unawaited(reloadDashboard(context));
-        },
-      ),
-    ),
+          },
+          onNotice: (message) => report(context, message),
+          onImported: (state) {
+            _closeOwnSheet(sheet);
+            report(context, state.outcomeMessage);
+            if (state.imported.length == 1) {
+              unawaited(
+                context.push(AppRoutes.documentView(state.imported.single.id)),
+              );
+              return;
+            }
+            // The dashboard is built once and kept alive by the tab shell's
+            // IndexedStack, so nothing rebuilds it when the sheet closes over
+            // it. Without this the user is told "1 document imported" while
+            // looking at a library that still appears empty, and it stays
+            // that way until the application is relaunched.
+            unawaited(reloadDashboard(context));
+          },
+        ),
+      );
+    },
   );
 }
 

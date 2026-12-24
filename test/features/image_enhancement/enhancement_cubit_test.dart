@@ -429,6 +429,48 @@ void main() {
       },
     );
 
+    test('a cancelled preview is rendered again at the settings the slider has '
+        'since moved to', () async {
+      final held = Completer<Result<void>>();
+      var calls = 0;
+      final gated = RenderPage(
+        cacheDirectory: cache,
+        sizeOf: (path) async => const Result<({int width, int height})>.success(
+          (width: 1000, height: 800),
+        ),
+        render: (plan, {required destinationPath, transform, scope}) {
+          calls++;
+          if (calls == 1) return held.future;
+          File(destinationPath).writeAsStringSync('rendered');
+          return Future.value(const Result<void>.success(null));
+        },
+      );
+      final cubit = EnhancementCubit(draft(), gated);
+      addTearDown(cubit.close);
+
+      final selecting = cubit.selectFilter(EnhancementFilter.grayscale);
+      // The slider moves while that render is pending, and is still inside
+      // its debounce when the render comes back cancelled.
+      await cubit.setBrightness(0.3);
+      held.complete(const Result<void>.failure(Failure.cancelled()));
+      await selecting;
+      await Future<void>.delayed(afterDebounce);
+
+      // Retried at the settings it started with, the render also cancelled the
+      // slider's pending one: the preview then showed the old brightness under
+      // a slider — and a Done — that had the new one.
+      expect(cubit.state.settings.brightness, 0.3);
+      expect(cubit.state.status, EnhancementStatus.ready);
+      expect(
+        cubit.state.previewPath,
+        contains(
+          PageRenderPlan.of(
+            draft().withEnhancement(cubit.state.settings),
+          ).cacheKey,
+        ),
+      );
+    });
+
     test(
       'a render that is only ever cancelled settles instead of looping',
       () async {

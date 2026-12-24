@@ -61,6 +61,19 @@ class _GatedStagingArea implements ScanStagingArea {
   }
 }
 
+/// A scanner whose shot can be made to throw something it never reports.
+class _ThrowingScanner extends FakeScannerRepository {
+  _ThrowingScanner({super.directory, super.ids});
+
+  bool throwOnCapture = false;
+
+  @override
+  Future<Result<CaptureResult>> capture() {
+    if (throwOnCapture) throw StateError('camera gone');
+    return super.capture();
+  }
+}
+
 // The crop screen's Cubit is covered by `crop_cubit_test.dart`: it works on the
 // layered page model (an original plus geometry and enhancement), which this
 // file's capture-and-review fixtures predate.
@@ -89,6 +102,33 @@ void main() {
   );
 
   group('ScanCaptureCubit', () {
+    test('a shot that throws leaves the screen usable', () async {
+      // An error the camera layer did not turn into a failure. Left to escape,
+      // it kept the screen "capturing": no shutter, no Done, and the pages
+      // already taken could only be discarded.
+      final throwing = _ThrowingScanner(
+        directory: workspace,
+        ids: SequentialIdGenerator(prefix: 'page'),
+      );
+      final cubit = ScanCaptureCubit(
+        throwing,
+        CapturePage(throwing),
+        DiscardScanSession(staging, throwing),
+      );
+      addTearDown(cubit.close);
+      await cubit.start();
+      await cubit.capture();
+      expect(cubit.state.pageCount, 1);
+
+      throwing.throwOnCapture = true;
+      await cubit.capture();
+
+      expect(cubit.state.status, ScanCaptureStatus.ready);
+      expect(cubit.state.failure, isA<CameraFailure>());
+      expect(cubit.state.pageCount, 1);
+      expect(cubit.state.canCapture, isTrue);
+    });
+
     test('starts idle with nothing captured', () {
       final cubit = buildCapture();
 
@@ -428,6 +468,27 @@ void main() {
         ..initialiseGate!.complete();
       await Future.wait([first, second]);
 
+      expect(cubit.state.status, ScanCaptureStatus.ready);
+      await cubit.close();
+    });
+
+    test('a start that a retry has overtaken gives up the camera it was '
+        'opening', () async {
+      final cubit = buildCapture();
+      scanner.initialiseGate = Completer<void>();
+
+      final first = cubit.start();
+      await pumpEventQueue();
+      final second = cubit.start();
+      await pumpEventQueue();
+      scanner.initialiseGate!.complete();
+      await Future.wait([first, second]);
+
+      // Left to adopt its camera, the older start would do so after the newer
+      // one and the camera layer would release the newer one's — the one the
+      // screen says is ready.
+      expect(scanner.cancelledInitialisations, 1);
+      expect(scanner.isReady, isTrue);
       expect(cubit.state.status, ScanCaptureStatus.ready);
       await cubit.close();
     });

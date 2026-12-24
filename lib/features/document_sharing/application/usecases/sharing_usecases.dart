@@ -146,9 +146,12 @@ class ShareDocumentPdf {
     // second copy of a file that may be hundreds of megabytes.
     if (source.uri.pathSegments.last == name) return resolvedPath;
 
-    final target = File('${staging().path}/$name');
-    final partial = File('${target.path}.partial');
+    File? partial;
     try {
+      // Asked for in here: the folder is created on demand, and one that
+      // cannot be made is one more reason the copy cannot.
+      final target = File('${staging().path}/$name');
+      partial = File('${target.path}.partial');
       // Copied under another name and then renamed, so a receiver still
       // reading an earlier share of the same document keeps the complete file
       // it opened instead of watching it being rewritten.
@@ -157,10 +160,11 @@ class ShareDocumentPdf {
       return target.path;
     } on FileSystemException {
       // The name is a courtesy and the share is the point. A title too long
-      // for a file name, or no room for a second copy, must not turn "share"
-      // into an error when the file itself is right there.
+      // for a file name, no room for a second copy, or nowhere to put one
+      // must not turn "share" into an error when the file itself is right
+      // there.
       try {
-        if (partial.existsSync()) partial.deleteSync();
+        if (partial != null && partial.existsSync()) partial.deleteSync();
       } on FileSystemException {
         // In the cache, which the operating system reclaims anyway.
       }

@@ -363,11 +363,12 @@ class SaveCompressedPdf {
     CancellationToken token,
   ) async {
     final source = request.source;
-    // Materialised but never released here. On Android this is the very cache
-    // file the open Compress screen builds its candidates from, and it belongs
-    // to that route, which releases it when it closes. Releasing it from here
-    // left a cancelled or failed overwrite on a screen whose source was gone,
-    // so every later calculation, preview and save failed.
+    // Borrowed, and given back on every way out. On Android this is the very
+    // cache file the open Compress screen builds its candidates from, but the
+    // store counts who holds it: giving back this borrow leaves the screen's
+    // own hold, and its file, in place. Keeping it instead left the copy
+    // counted as held after the screen had closed, so it was never refreshed
+    // and later readers could be shown the document as it used to be.
     final materialised = await _store.materialise(source.libraryPath);
     if (materialised case Failed(:final failure)) {
       return Result<CompressionCommitResult>.failure(failure);
@@ -397,15 +398,20 @@ class SaveCompressedPdf {
       if (readable case Failed(:final failure)) {
         return await _rollbackOverwrite(source, backupPath, failure);
       }
-      final publishedCandidate = candidate.copyWith(
-        handle: readable.valueOrNull!,
-      );
-      final verified = await _repository.verifyCandidate(
-        publishedCandidate,
-        password: request.candidateRequest.password,
-      );
-      if (verified case Failed(:final failure)) {
-        return await _rollbackOverwrite(source, backupPath, failure);
+      try {
+        final publishedCandidate = candidate.copyWith(
+          handle: readable.valueOrNull!,
+        );
+        final verified = await _repository.verifyCandidate(
+          publishedCandidate,
+          password: request.candidateRequest.password,
+        );
+        if (verified case Failed(:final failure)) {
+          return await _rollbackOverwrite(source, backupPath, failure);
+        }
+      } finally {
+        // The second borrow, taken only to read the result back.
+        await _store.releaseMaterialised(source.libraryPath);
       }
 
       final updated = source.copyWith(
@@ -431,6 +437,7 @@ class SaveCompressedPdf {
         Failure.storage(debugDetail: '$error'),
       );
     } finally {
+      await _store.releaseMaterialised(source.libraryPath);
       await _deleteFile(backupPath);
     }
   }

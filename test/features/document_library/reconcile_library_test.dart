@@ -322,6 +322,72 @@ void main() {
       expect(documents.documents, hasLength(1));
     });
 
+    // Pull-to-refresh arriving while a resume's run is still deciding whether
+    // it is throttled used to be handed that run's answer: skipped.
+    test('a forced call joining a run that is then throttled away still '
+        'walks', () async {
+      final reconcile = build();
+      await reconcile();
+      store.files['Late.pdf'] = 'pdf-bytes';
+      final walksBefore = documents.queriedFilters.length;
+
+      final resumed = reconcile();
+      final refreshed = reconcile(force: true);
+      final refreshedAgain = reconcile(force: true);
+
+      expect((await resumed).valueOrNull!.skipped, isTrue);
+      expect((await refreshed).valueOrNull!.skipped, isFalse);
+      expect((await refreshedAgain).valueOrNull!.skipped, isFalse);
+      // One walk for both forced callers, not one each: side by side they
+      // would each index the new file.
+      expect(documents.queriedFilters.length, walksBefore + 1);
+      expect(documents.documents, hasLength(1));
+    });
+
+    test('a call arriving during the forced follow-up joins it', () async {
+      final reconcile = build();
+      await reconcile();
+      store.files['Late.pdf'] = 'pdf-bytes';
+      final walksBefore = documents.queriedFilters.length;
+
+      final resumed = reconcile();
+      final refreshed = reconcile(force: true);
+      await resumed;
+      // The follow-up is now the run in progress.
+      final late = reconcile();
+
+      expect((await refreshed).valueOrNull!.skipped, isFalse);
+      expect((await late).valueOrNull!.skipped, isFalse);
+      expect(documents.queriedFilters.length, walksBefore + 1);
+      expect(documents.documents, hasLength(1));
+    });
+
+    test('a forced call joining a run that walks does not walk '
+        'again', () async {
+      store.files['Statement.pdf'] = 'pdf-bytes';
+      final reconcile = build();
+
+      final results = await Future.wait([reconcile(), reconcile(force: true)]);
+
+      expect(results.map((result) => result.valueOrNull!.skipped), [
+        false,
+        false,
+      ]);
+      expect(documents.queriedFilters, hasLength(1));
+      expect(documents.documents, hasLength(1));
+    });
+
+    test('a run started after a forced follow-up is throttled as '
+        'usual', () async {
+      final reconcile = build();
+      await reconcile();
+      await Future.wait([reconcile(), reconcile(force: true)]);
+
+      final next = await reconcile();
+
+      expect(next.valueOrNull!.skipped, isTrue);
+    });
+
     test('the first run is never throttled', () async {
       final result = await build()();
 

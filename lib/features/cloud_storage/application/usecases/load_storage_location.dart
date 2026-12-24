@@ -86,12 +86,17 @@ class LoadStorageLocation {
   /// continue on this device after a failed automatic migration; it is never
   /// persisted, so the next launch tries iCloud again.
   ///
+  /// [legacyPayloadsPending] is true when this start left documents in the
+  /// retired library folder; see
+  /// [StorageDecisionInputs.legacyPayloadsPending].
+  ///
   /// Persists iCloud when it is adopted (writing its marker when absent) and
   /// the device when no authority was stored yet. Discards a checkpoint left
   /// by an older release's move to the device. Fails with the repository's
   /// failure when any read or write fails.
   Future<Result<LoadedStorageLocation>> call({
     bool continueLocalThisSession = false,
+    bool legacyPayloadsPending = false,
   }) async {
     final stored = await locations.readLocation();
     if (stored case Failed(:final failure)) {
@@ -168,6 +173,7 @@ class LoadStorageLocation {
         localHasPayloads: hasPayloads.valueOrNull!,
         checkpoint: checkpoint,
         continueLocalThisSession: continueLocalThisSession,
+        legacyPayloadsPending: legacyPayloadsPending,
       ),
     );
 

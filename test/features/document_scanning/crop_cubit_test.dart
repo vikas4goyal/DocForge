@@ -414,6 +414,82 @@ void main() {
       },
       verify: (cubit) => expect(cubit.state.failure, isNull),
     );
+
+    test('keeps the first render of the page, still on its way when the crop '
+        'failed', () async {
+      final held = Completer<void>();
+      var calls = 0;
+      final slowFirst = RenderPage(
+        cacheDirectory: cache,
+        sizeOf: (path) async => const Result<({int width, int height})>.success(
+          (width: 1000, height: 800),
+        ),
+        render: (plan, {required destinationPath, transform, scope}) async {
+          if (++calls > 1) {
+            return const Result<void>.failure(Failure.unexpected());
+          }
+          await held.future;
+          File(destinationPath).writeAsStringSync('rendered');
+          return const Result<void>.success(null);
+        },
+      );
+      final enhanced = draft(withEnhancement: enhancement);
+      final cubit = CropCubit(enhanced, slowFirst);
+      addTearDown(cubit.close);
+
+      cubit.adjust(box(0.2, 0.2, 0.8, 0.8));
+      expect(await cubit.apply(), isFalse);
+      held.complete();
+      await pumpEventQueue();
+
+      // The page is unchanged, so its render is still the right picture.
+      // Dropped, the canvas fell back to the original: the page without its
+      // enhancement, under a selection drawn for the page with it.
+      expect(
+        cubit.state.renderPath,
+        contains(PageRenderPlan.of(enhanced).cacheKey),
+      );
+    });
+
+    test('renders the page again when the failed crop cancelled its first '
+        'render', () async {
+      late Completer<Result<void>> first;
+      var calls = 0;
+      // As the native writer does: a request cancels the one before it in the
+      // same scope, so the crop's render ends the page's own first render.
+      final scoped = RenderPage(
+        cacheDirectory: cache,
+        sizeOf: (path) async => const Result<({int width, int height})>.success(
+          (width: 1000, height: 800),
+        ),
+        render: (plan, {required destinationPath, transform, scope}) {
+          calls++;
+          if (calls == 1) return (first = Completer<Result<void>>()).future;
+          if (calls == 2) {
+            first.complete(const Result<void>.failure(Failure.cancelled()));
+            return Future.value(
+              const Result<void>.failure(Failure.unexpected()),
+            );
+          }
+          File(destinationPath).writeAsStringSync('rendered');
+          return Future.value(const Result<void>.success(null));
+        },
+      );
+      final enhanced = draft(withEnhancement: enhancement);
+      final cubit = CropCubit(enhanced, scoped);
+      addTearDown(cubit.close);
+
+      cubit.adjust(box(0.2, 0.2, 0.8, 0.8));
+      expect(await cubit.apply(), isFalse);
+      await pumpEventQueue();
+
+      expect(calls, 3);
+      expect(
+        cubit.state.renderPath,
+        contains(PageRenderPlan.of(enhanced).cacheKey),
+      );
+      expect(cubit.state.page.hasGeometry, isFalse);
+    });
   });
 
   group('revert', () {

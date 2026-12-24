@@ -7,6 +7,7 @@
 /// against a temporary directory rather than a device.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:doc_scanly/core/contracts/models/library_path.dart';
@@ -69,6 +70,19 @@ class FilesystemPublicFileStore implements PublicFileStore {
   /// same letters and must never be taken for one.
   static final RegExp _workingCopyName = RegExp(r'^\.docscanly-\d+\.part$');
 
+  /// The name [deleteIfUnchanged] gives a file while it examines it: when it
+  /// was set aside, then the name it had, which is what putting it back needs.
+  ///
+  /// Never one [_workingCopyName] matches. A working copy is a duplicate and
+  /// is deleted when found; this is the only copy of a document.
+  static final RegExp _setAsideName = RegExp(r'^\.docscanly-held-\d+-(.+)$');
+
+  /// How many names are tried when putting a set-aside file back.
+  static const _maximumPutBackAttempts = 100;
+
+  /// The longest name a folder entry can have, in UTF-8 bytes.
+  static const _maximumNameBytes = 255;
+
   @override
   Future<Result<void>> initialise() async {
     try {
@@ -76,20 +90,25 @@ class FilesystemPublicFileStore implements PublicFileStore {
     } on Object catch (error) {
       return Result<void>.failure(mapFileSystemError(error));
     }
-    _removeAbandonedWorkingCopies();
+    _tidyInterruptedWork();
     return const Result<void>.success(null);
   }
 
-  /// Deletes working copies a write left behind when it was interrupted.
+  /// Clears up what an interrupted write or guarded delete left behind.
   ///
   /// A write copies beside its destination under a dot-name and renames the
   /// copy into place. Killed in between, it leaves that copy where no listing
   /// shows it and nothing else ever removes it: a full duplicate of a private
-  /// document, which the iCloud container would go on to upload.
+  /// document, which the iCloud container would go on to upload. Those are
+  /// deleted.
   ///
-  /// Never fails: a leftover that cannot be removed now is tried again on the
-  /// next start, and that is no reason to refuse to open the library.
-  void _removeAbandonedWorkingCopies() {
+  /// [deleteIfUnchanged] holds a document under a dot-name while it examines
+  /// it. Killed in between, it leaves the document itself where no listing
+  /// shows it. Those are put back.
+  ///
+  /// Never fails: a leftover that cannot be dealt with now is tried again on
+  /// the next start, and that is no reason to refuse to open the library.
+  void _tidyInterruptedWork() {
     final cutoff = DateTime.now().subtract(abandonedWorkingCopyAge);
     try {
       // Read in one go. It is names only, no file is opened, and opening the
@@ -98,6 +117,15 @@ class FilesystemPublicFileStore implements PublicFileStore {
       for (final entity in entities) {
         if (entity is! File) continue;
         final name = entity.path.split(Platform.pathSeparator).last;
+        final setAside = _setAsideName.firstMatch(name);
+        if (setAside != null) {
+          try {
+            _putBack(entity, File('${entity.parent.path}/${setAside[1]}'));
+          } on FileSystemException {
+            // Left for the next start.
+          }
+          continue;
+        }
         if (!_workingCopyName.hasMatch(name)) continue;
         try {
           if (entity.lastModifiedSync().isAfter(cutoff)) continue;
@@ -688,6 +716,113 @@ class FilesystemPublicFileStore implements PublicFileStore {
     } on Object catch (error) {
       return Result<void>.failure(mapFileSystemError(error));
     }
+  }
+
+  /// Deletes the file at [path] only if [isUnchanged] accepts its bytes.
+  ///
+  /// Returns whether it was deleted; false when there was no file, when
+  /// [isUnchanged] refused it or could not read it, and when its name is so
+  /// long that there is no name left to hold it under. A file that cannot be
+  /// examined safely is kept, and that is an answer, not an error.
+  ///
+  /// For removing a file the caller put there earlier, from a folder other
+  /// devices write into. Reading the file and then calling [delete] leaves a
+  /// gap: a file that arrives under the name in between is the one deleted.
+  /// Here the file is first moved out from under its name, in one step, and
+  /// [isUnchanged] is shown the moved file — so the bytes it judges are the
+  /// bytes that are deleted, and anything written to the name afterwards is a
+  /// different file this never touches.
+  ///
+  /// A file that is refused goes back under its name. If something has taken
+  /// the name meanwhile it goes beside it under the next free one, because
+  /// neither may replace the other.
+  ///
+  /// This guards against writers that address the name. One that holds the
+  /// file open, or follows it when it is renamed, still reaches the bytes
+  /// while they are examined; nothing a path-based store can do prevents it.
+  Future<Result<bool>> deleteIfUnchanged(
+    LibraryPath path, {
+    required Future<bool> Function(File file) isUnchanged,
+  }) async {
+    final File original;
+    final File setAside;
+    try {
+      original = _fileFor(path);
+      final heldName =
+          '.docscanly-held-${DateTime.now().microsecondsSinceEpoch}-'
+          '${path.fileName}';
+      if (utf8.encode(heldName).length > _maximumNameBytes) {
+        return const Result<bool>.success(false);
+      }
+      setAside = File('${original.parent.path}/$heldName');
+      original.renameSync(setAside.path);
+    } on PathNotFoundException {
+      return const Result<bool>.success(false);
+    } on Object catch (error) {
+      return Result<bool>.failure(mapFileSystemError(error));
+    }
+
+    var unchanged = false;
+    try {
+      unchanged = await isUnchanged(setAside);
+    } on Object {
+      // Not shown to be unchanged, so it is kept.
+    }
+
+    try {
+      if (unchanged) {
+        setAside.deleteSync();
+        return const Result<bool>.success(true);
+      }
+    } on Object catch (error) {
+      // Still there, and must not stay where no listing shows it. If putting
+      // it back fails as well, the next start does it.
+      try {
+        _putBack(setAside, original);
+      } on FileSystemException {
+        // The failure that led here is the one worth reporting.
+      }
+      return Result<bool>.failure(mapFileSystemError(error));
+    }
+
+    try {
+      _putBack(setAside, original);
+      return const Result<bool>.success(false);
+    } on Object catch (error) {
+      return Result<bool>.failure(mapFileSystemError(error));
+    }
+  }
+
+  /// Returns [setAside] to the library as [original], replacing nothing.
+  ///
+  /// Under the next free name when [original]'s has been taken, numbered the
+  /// way a second document of the same name always is.
+  void _putBack(File setAside, File original) {
+    final name = original.path.split(Platform.pathSeparator).last;
+    final taken = <String>{};
+    for (var attempt = 0; attempt < _maximumPutBackAttempts; attempt++) {
+      final target = File(
+        '${original.parent.path}/${LibraryPath.deduplicate(name, taken)}',
+      );
+      try {
+        // Takes the name in one step that fails if anything has it, as
+        // [createFile] does: a rename alone would replace what is there.
+        target.createSync(exclusive: true);
+      } on PathExistsException {
+        taken.add(target.path.split(Platform.pathSeparator).last);
+        continue;
+      }
+      try {
+        setAside.renameSync(target.path);
+        return;
+      } on Object {
+        // The name was reserved above, so what is there is the empty file
+        // from this call.
+        _deleteQuietly(target);
+        rethrow;
+      }
+    }
+    throw const FileSystemException('no free name to put the file back under');
   }
 
   @override

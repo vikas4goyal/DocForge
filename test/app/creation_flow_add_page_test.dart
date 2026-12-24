@@ -129,15 +129,20 @@ void main() {
       return root.listSync(recursive: true).whereType<File>().toList();
     }
 
-    CreationModule module(FakeScannerRepository scanner) {
+    CreationModule module(
+      FakeScannerRepository scanner, {
+      PagePixelWriter? render,
+    }) {
       final staging = CaptureStaging(cache);
       final renderPage = RenderPage(
         cacheDirectory: cache,
         sizeOf: (path) async => const Result<({int width, int height})>.success(
           (width: 1000, height: 800),
         ),
-        render: (plan, {required destinationPath, transform, scope}) async =>
-            const Result<void>.success(null),
+        render:
+            render ??
+            (plan, {required destinationPath, transform, scope}) async =>
+                const Result<void>.success(null),
       );
       final stagePage = StagePageImage(
         staging,
@@ -376,6 +381,80 @@ void main() {
         find.text(const Failure.notFound().presentation.message),
         findsOneWidget,
       );
+    });
+
+    group('row previews', () {
+      // Enhanced, so the row's picture is a render rather than the original.
+      const imported = PageDraft(
+        id: PageId('imported'),
+        originalImagePath: '/import/imported.jpg',
+        enhancement: EnhancementSettings(filter: EnhancementFilter.grayscale),
+      );
+
+      Widget flow(CreationModule module) => MaterialApp(
+        theme: AppTheme.light,
+        home: CreationFlow(
+          module: module,
+          initialPages: const [imported],
+          onExit: () {},
+          onSaved: (_) {},
+        ),
+      );
+
+      testWidgets('a preview another session discarded is rendered again', (
+        tester,
+      ) async {
+        final rendered = <String>[];
+        final creation = module(
+          FakeScannerRepository(ids: SequentialIdGenerator(prefix: 'capture')),
+          render: (plan, {required destinationPath, transform, scope}) async {
+            // Written synchronously: on a widget test's clock an awaited
+            // write never finishes.
+            File(destinationPath).writeAsStringSync('rendered');
+            rendered.add(destinationPath);
+            return const Result<void>.success(null);
+          },
+        );
+        await tester.pumpWidget(flow(creation));
+        await pumpFrames(tester);
+        expect(rendered, hasLength(1));
+        expect(find.byType(Image), findsOneWidget);
+
+        // A second session — a share arriving over this one — ends, and its
+        // discard clears the render folder the two of them write to.
+        await tester.runAsync(() => creation.discardSession('another-session'));
+        expect(File(rendered.single).existsSync(), isFalse);
+
+        await tester.pumpWidget(flow(creation));
+        await pumpFrames(tester);
+
+        // The row used to keep the path it remembered, to a file that was no
+        // longer there, and never asked for the page again.
+        expect(rendered, hasLength(2));
+        expect(File(rendered.last).existsSync(), isTrue);
+        expect(find.byType(Image), findsOneWidget);
+      });
+
+      testWidgets('a render that left no file is not asked for over and over', (
+        tester,
+      ) async {
+        var renders = 0;
+        final creation = module(
+          FakeScannerRepository(ids: SequentialIdGenerator(prefix: 'capture')),
+          render: (plan, {required destinationPath, transform, scope}) async {
+            renders++;
+            return const Result<void>.success(null);
+          },
+        );
+        await tester.pumpWidget(flow(creation));
+        await pumpFrames(tester);
+        await tester.pumpWidget(flow(creation));
+        // Settles: a path that never had a file behind it is not one a discard
+        // took away, and treating it so would render on every frame for ever.
+        await tester.pumpAndSettle();
+
+        expect(renders, 1);
+      });
     });
 
     testWidgets('backing out of the picker says nothing', (tester) async {

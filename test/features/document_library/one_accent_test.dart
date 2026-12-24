@@ -466,6 +466,7 @@ class _SeededTrashCubit extends TrashCubit {
           FakeFolderRepository(),
           InMemoryPublicFileStore(),
           _purge(),
+          FakeDocumentRepository(),
         ),
         emptyTrash: EmptyTrash(
           FakeTrashRepository(),
@@ -474,6 +475,7 @@ class _SeededTrashCubit extends TrashCubit {
             FakeFolderRepository(),
             InMemoryPublicFileStore(),
             _purge(),
+            FakeDocumentRepository(),
           ),
         ),
       );

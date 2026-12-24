@@ -54,7 +54,9 @@ capture() {
   demo network -e wifi show -e level 4 -e fully true
   demo notifications -e visible false
 
-  log="$(mktemp -t play_screens)"
+  # An explicit template: GNU mktemp refuses "-t name" without the X's, and
+  # under "set -e" that ended the script before anything was captured.
+  log="$(mktemp "${TMPDIR:-/tmp}/play_screens.XXXXXX")"
   flutter test "$TEST" -d "$SERIAL" --dart-define=STORE_SCREENSHOTS=true 2>&1 |
     tee "$log" |
     while IFS= read -r line; do

@@ -99,6 +99,43 @@ class _CountingResolver implements DocumentFileResolver {
   }
 }
 
+/// A resolver whose second copy and whose releases wait to be let through.
+///
+/// Closing gives back the held copy and waits for that to finish. This is
+/// what puts a refresh in that wait.
+class _SlowSecondCopy implements DocumentFileResolver {
+  /// Copies currently held.
+  int held = 0;
+
+  var _asks = 0;
+
+  /// Completes when a copy is asked for the second time.
+  final askedAgain = Completer<void>();
+
+  /// Lets the second copy be handed over.
+  final secondCopy = Completer<void>();
+
+  /// Lets releases finish.
+  final releases = Completer<void>();
+
+  @override
+  Future<Result<String>> pathFor(Document document) async {
+    if (++_asks == 2) {
+      askedAgain.complete();
+      await secondCopy.future;
+    }
+    held++;
+    return Result<String>.success('/cache/${document.libraryPath.relative}');
+  }
+
+  @override
+  Future<Result<void>> release(Document document) async {
+    held--;
+    await releases.future;
+    return const Result<void>.success(null);
+  }
+}
+
 class _DelayedRotateEditor extends FakePdfEditor {
   final started = Completer<void>();
   final release = Completer<void>();
@@ -242,6 +279,30 @@ void main() {
       final closing = cubit.close();
       files.gate!.complete();
       await loading;
+      await closing;
+
+      expect(files.held, 0);
+    });
+
+    test('taken by a refresh that finishes while the screen is closing is '
+        'given back', () async {
+      // The regression: closing gave back the copy it knew of and was still
+      // waiting for that when the refresh took a new one. Nothing gave that
+      // one back, so it stayed in the cache until the next start.
+      final files = _SlowSecondCopy();
+      final cubit = build([given()], files: files);
+      await cubit.load();
+      expect(files.held, 1);
+
+      cubit.toggleSelection(0);
+      final refreshing = cubit.rotate();
+      await files.askedAgain.future;
+      final closing = cubit.close();
+      files.secondCopy.complete();
+      // The refresh gets its copy while closing is still waiting.
+      await Future<void>.delayed(Duration.zero);
+      files.releases.complete();
+      await refreshing;
       await closing;
 
       expect(files.held, 0);

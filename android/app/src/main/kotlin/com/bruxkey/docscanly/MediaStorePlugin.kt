@@ -103,6 +103,12 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
                 "listFolders" -> result.success(
                     listFolders(call.argument<String>("relativePath")!!)
                 )
+                "stat" -> result.success(
+                    stat(
+                        call.argument<String>("relativePath")!!,
+                        call.argument<String>("displayName")!!,
+                    )
+                )
                 "writeFile" -> {
                     writeFile(
                         call.argument<String>("relativePath")!!,
@@ -759,6 +765,35 @@ class MediaStorePlugin(private val context: Context) : MethodChannel.MethodCallH
             null,
         )?.use { cursor ->
             if (cursor.moveToFirst()) return cursor.getLong(0)
+        }
+        return null
+    }
+
+    /**
+     * The size and modified time of one item, or null when there is none.
+     *
+     * Asked before a cached copy of a document is reused, which is every time
+     * one is opened. Listing the whole folder to read one row would make that
+     * cost grow with the size of the folder.
+     */
+    private fun stat(relativePath: String, displayName: String): Map<String, Any?>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val file = legacyFile(relativePath, displayName)
+            if (!file.isFile) return null
+            return mapOf("size" to file.length(), "modified" to (file.lastModified() / 1000))
+        }
+
+        context.contentResolver.query(
+            collection(),
+            arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+            arrayOf(normalise(relativePath), displayName),
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                return mapOf("size" to cursor.getLong(0), "modified" to cursor.getLong(1))
+            }
         }
         return null
     }

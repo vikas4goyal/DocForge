@@ -362,7 +362,7 @@ LibraryModule buildLibraryModuleOver({
   final purge = PurgeDocument(documents, pages, store, derived, secureStorage);
   final forget = ForgetDocument(documents, pages, derived, secureStorage);
   final storageSummary = ComputeStorageSummary(documents, store);
-  final purgeTrash = PurgeTrashEntry(trash, folders, store, purge);
+  final purgeTrash = PurgeTrashEntry(trash, folders, store, purge, documents);
   final reconcile = ReconcileLibrary(
     store: store,
     documents: documents,

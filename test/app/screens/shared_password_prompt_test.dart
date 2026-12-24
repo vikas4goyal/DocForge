@@ -6,6 +6,7 @@
 /// protected file and showed nothing at all.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doc_scanly/app/screens/shell_screens.dart';
@@ -59,6 +60,12 @@ class _ScriptedImport extends ImportCubit {
 
   final List<String> calls = [];
 
+  /// Holds the import open after an answer until completed, when set.
+  ///
+  /// A real import takes long enough for a second share to arrive and ask a
+  /// question of its own while this one is still running.
+  Completer<void>? importGate;
+
   static const _shared = ImportState.initial();
 
   /// Puts the import where a share leaves it: stopped at a protected file.
@@ -78,6 +85,7 @@ class _ScriptedImport extends ImportCubit {
       ),
     );
     await Future<void>.delayed(Duration.zero);
+    if (importGate case final gate?) await gate.future;
 
     protectedFiles--;
     emit(
@@ -227,6 +235,59 @@ void main() {
     // Once, by the control itself. The sheet closing afterwards must not be
     // taken for a second refusal.
     expect(cubit.calls, ['cancelPassword']);
+    expect(find.byKey(ImportKeys.passwordField), findsNothing);
+  });
+
+  testWidgets('one share finishing leaves the prompt of another alone', (
+    tester,
+  ) async {
+    final first = await pumpHome(tester);
+    final second = _ScriptedImport();
+    addTearDown(second.close);
+
+    // Bounded: the first share's progress indicator never settles.
+    Future<void> pumpFrames() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    // The first share's protected file is answered and its import runs on,
+    // with its sheet still up.
+    first
+      ..importGate = Completer<void>()
+      ..stopAtProtectedFile();
+    final askingFirst = askForSharedPasswords(home, first);
+    await tester.pumpAndSettle();
+    await answer(tester, 'first');
+
+    // A second share arrives meanwhile and stops at a protected file of its
+    // own, so its prompt opens above the first share's sheet.
+    second.stopAtProtectedFile();
+    var secondFinished = false;
+    final askingSecond = askForSharedPasswords(
+      home,
+      second,
+    ).then((_) => secondFinished = true);
+    await pumpFrames();
+    expect(find.byKey(ImportKeys.passwordField), findsOneWidget);
+
+    first.importGate!.complete();
+    await pumpFrames();
+
+    // The first share closing its sheet used to close whichever sheet was on
+    // top — this one — which declined a file nobody had been asked about.
+    expect(second.calls, isEmpty);
+    expect(secondFinished, isFalse);
+    expect(second.state.status, ImportStatus.awaitingPassword);
+    expect(find.byKey(ImportKeys.passwordField), findsOneWidget);
+    await askingFirst;
+
+    await answer(tester, 'second');
+    await tester.pumpAndSettle();
+    await askingSecond;
+
+    expect(second.calls, ['password:second']);
     expect(find.byKey(ImportKeys.passwordField), findsNothing);
   });
 

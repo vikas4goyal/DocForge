@@ -33,11 +33,13 @@ void main() {
     Future<CloudStorageModule> build(
       InMemoryPreferenceStore preferences, {
       bool continueLocal = false,
+      bool legacyPayloadsPending = false,
     }) async => (await buildCloudStorageModule(
       preferences: preferences,
       documentsDirectory: Directory('${scratch.path}/documents'),
       platform: platform,
       continueLocalThisSession: continueLocal,
+      legacyPayloadsPending: legacyPayloadsPending,
     )).valueOrNull!;
 
     test('an iCloud session summarises and resolves the iCloud root', () async {
@@ -72,6 +74,15 @@ void main() {
       final module = await build(
         InMemoryPreferenceStore({'settings.storage.location.v1': 'local'}),
         continueLocal: true,
+      );
+      expect(module.authority, StorageLocation.local);
+    });
+
+    test('documents waiting in the retired folder reach the startup '
+        'policy', () async {
+      final module = await build(
+        InMemoryPreferenceStore(),
+        legacyPayloadsPending: true,
       );
       expect(module.authority, StorageLocation.local);
     });

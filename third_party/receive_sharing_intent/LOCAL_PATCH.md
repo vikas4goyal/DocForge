@@ -7,7 +7,10 @@ its Android side, wired in through `dependency_overrides` in the root
 The Dart code (`lib/`), the iOS code (`ios/`) and the Android build files
 (`android/build.gradle` and friends) are byte-for-byte upstream. Upstream's
 `example/` application and the machine-local `ios/receive_sharing_intent/.swiftpm`
-folder were not copied.
+folder were not copied. The one change outside `android/` is in
+`test/receive_sharing_intent_mobile_test.dart`, which now also checks that an
+item's MIME type survives the trip through both channels: DocScanly relies on
+it to import a file whose name has no extension.
 
 ## Why
 
@@ -82,9 +85,24 @@ item becomes a file. For each item it:
 ### `ReceiveSharingIntentPlugin.kt` — intent handling rewritten
 
 - `handleIntent`, `getMediaUris`, `toJsonObject` and `getThumbnailAndDuration`
-  are replaced by `handleIntent`, `collectItems` and `addItem`.
+  are replaced by `handleIntent`, `sharedItems`, `copyItems` and `deliver`.
 - Every item goes through `SharedInbox.copy`. The reported `path` is always the
   copy.
+- The copying runs on one worker thread, not on the main thread. Upstream
+  returned a path for most files without copying anything, so always copying on
+  the main thread would have made a large PDF or a batch of scans delay the
+  first frame, or freeze the running app until Android offered to close it.
+  The intent is still read on the main thread, and the result is handed to Dart
+  there. One thread keeps shares, and the items inside a share, in order.
+- `getInitialMedia` waits for the copy of the share that started the app. It
+  would otherwise answer "nothing" to a Dart side that asks only once. That
+  share is sent as an event only if Dart was already listening when it
+  arrived, exactly as before, so it cannot be delivered both ways. `reset`
+  during the copy drops its result.
+- For `SEND_MULTIPLE`, each item's declared type is the intent's own type.
+  `EXTRA_MIME_TYPES` is no longer read: it lists the types present in the
+  share, in no set order, and matching it to the items by position gave one
+  file the extension of another.
 - `ACTION_VIEW` is handled the same way with or without `intent.type`.
   Upstream's separate "Opening URL" branch is gone.
 - An item with no content URI is left out. Upstream reported shared text and
@@ -99,7 +117,8 @@ item becomes a file. For each item it:
   are ignored instead of crashing the activity. `SEND_MULTIPLE` no longer
   assumes that every entry of `EXTRA_STREAM` is a `Uri`.
 - `onAttachedToActivity` no longer assumes the activity has an intent.
-- The now-unused imports were removed and `android.util.Log` added.
+- The now-unused imports were removed. `android.util.Log`, the main-thread
+  `Handler` and the executor were added.
 
 The JSON sent to Dart keeps upstream's keys: `path`, `type` and `mimeType`.
 `thumbnail` and `duration` are simply absent, which the Dart model already
@@ -116,14 +135,14 @@ or not.
 A process killed in the middle of an import leaves its directory behind, so
 the app also needs a clean-up at startup. That clean-up has to leave alone
 whatever the launch in progress has just received: a share that starts the app
-is copied here before any Dart code runs, so at startup the newest directories
+is copied here while the app is starting, so at startup the newest directories
 are the ones about to be imported.
 
 ## Known limits
 
-- The copy still runs on the main thread, as upstream's did. A very large file
-  delays the first frame.
 - There is no size limit on a shared item.
+- A share that arrives while the app is being closed can be copied and then
+  never imported. The copy is removed by the startup clean-up a day later.
 
 ## Restore upstream when
 

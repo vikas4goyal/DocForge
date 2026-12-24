@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:doc_scanly/app/scanning_module.dart';
 import 'package:doc_scanly/app/screens/screen_support.dart';
@@ -181,7 +182,11 @@ class _CreationFlowState extends State<CreationFlow> {
   /// Keyed by the plan rather than the page: a page whose layers have not
   /// changed keeps its render, and one whose layers have changed cannot show
   /// the previous version.
-  final Map<String, String> _previews = {};
+  ///
+  /// Each is kept with whether its file was there when it was recorded, which
+  /// is what lets [_previewFor] tell a render that has since been deleted from
+  /// one that never left a file at all.
+  final Map<String, ({String path, bool wasOnDisk})> _previews = {};
 
   @override
   void initState() {
@@ -206,16 +211,31 @@ class _CreationFlowState extends State<CreationFlow> {
     if (!mounted) return;
 
     if (rendered case Success(:final value)) {
-      setState(() => _previews[plan.cacheKey] = value);
+      final preview = (path: value, wasOnDisk: File(value).existsSync());
+      setState(() => _previews[plan.cacheKey] = preview);
     }
   }
 
   /// The rendered image for [page], when one is ready.
   String? _previewFor(PageDraft page) {
     final plan = PageRenderPlan.of(page);
-    final cached = _previews[plan.cacheKey];
+    var cached = _previews[plan.cacheKey];
+
+    // Every session renders into one folder, and a session that ends clears
+    // all of it. A share opened over this flow is a second session, so when it
+    // ends this one's renders go too. A remembered path whose file has gone is
+    // forgotten here, or the row would keep pointing at nothing and the page
+    // would never be rendered again.
+    //
+    // Only for a file that was once there: forgetting a path that never had
+    // one would ask for the same render again on every build.
+    if (cached != null && cached.wasOnDisk && !File(cached.path).existsSync()) {
+      _previews.remove(plan.cacheKey);
+      cached = null;
+    }
+
     if (cached == null) unawaited(_refreshPreview(page));
-    return cached;
+    return cached?.path;
   }
 
   /// Offers the sources and runs the loop for whichever is chosen.

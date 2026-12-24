@@ -254,7 +254,7 @@ Future<Widget> buildDocScanly({
     // This is a local compatibility migration and must precede authority
     // selection. Android performs its corresponding MediaStore migration in
     // MediaStorePublicFileStore.initialise and never constructs this module.
-    await LegacyPublicLibraryMigration(resolvedDocuments).run();
+    final legacy = await LegacyPublicLibraryMigration(resolvedDocuments).run();
     final builtCloud = await buildCloudStorageModule(
       preferences: resolvedDependencies.preferences,
       documentsDirectory: resolvedDocuments,
@@ -262,6 +262,9 @@ Future<Widget> buildDocScanly({
           iCloudPlatform ??
           IosICloudChannel(telemetry: resolvedDependencies.telemetry),
       continueLocalThisSession: continueLocalThisSession,
+      // What could not be moved is tried again on the next start and lands
+      // in the device library, so that has to still be the one in use then.
+      legacyPayloadsPending: legacy.failedFiles > 0,
     );
     switch (builtCloud) {
       case Success(:final value):
@@ -632,6 +635,10 @@ Future<Widget> buildDocScanly({
   final lockConfiguration = ObservedAppLockConfiguration(
     storedLockConfiguration,
     onChanged: lockGate.setEnabled,
+    // Storage takes a moment to answer. The gate is told a change is on its
+    // way, so an app hidden in that moment still locks once it has landed.
+    onWriting: lockGate.willSetEnabled,
+    onWriteFailed: lockGate.didNotSetEnabled,
   );
 
   // One reads preferences, the other secure storage, and neither needs the
@@ -787,6 +794,8 @@ Future<Widget> buildDocScanly({
   return AppLockObserver(
     key: SecurityKeys.appLockObserver,
     gate: lockGate,
+    // The iOS host keeps its cover over the window until it hears this.
+    onForegroundFrameDrawn: () => unawaited(lockHost.foregroundFrameDrawn()),
     child: LibraryReconciler(
       key: LibraryKeys.libraryReconciler,
       // The library folder is visible in the user's file browser, so it can

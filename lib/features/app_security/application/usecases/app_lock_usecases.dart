@@ -127,23 +127,42 @@ class ForgetDocumentPassword {
 /// from, instead of each caller having to remember to tell it.
 class ObservedAppLockConfiguration implements AppLockConfiguration {
   /// Creates a configuration over [_inner] that reports to [onChanged].
-  const ObservedAppLockConfiguration(this._inner, {required this.onChanged});
+  const ObservedAppLockConfiguration(
+    this._inner, {
+    required this.onChanged,
+    this.onWriting,
+    this.onWriteFailed,
+  });
 
   final AppLockConfiguration _inner;
 
   /// Called with the new value after it has been stored.
   final void Function({required bool enabled}) onChanged;
 
+  /// Called with the new value just before it is stored.
+  ///
+  /// Storing takes a moment, and the application can be hidden in that
+  /// moment. Whoever acts on the setting needs to know a change is on its way.
+  final void Function({required bool enabled})? onWriting;
+
+  /// Called when a value announced through [onWriting] was not stored.
+  final void Function()? onWriteFailed;
+
   @override
   Future<Result<bool>> isEnabled() => _inner.isEnabled();
 
   @override
   Future<Result<void>> setEnabled({required bool enabled}) async {
+    onWriting?.call(enabled: enabled);
     final written = await _inner.setEnabled(enabled: enabled);
 
     // Only a value that actually landed is reported: after a failed write the
     // old setting is still the stored one, and the gate must keep following it.
-    if (written is Success<void>) onChanged(enabled: enabled);
+    if (written is Success<void>) {
+      onChanged(enabled: enabled);
+    } else {
+      onWriteFailed?.call();
+    }
 
     return written;
   }
@@ -185,6 +204,12 @@ class AppLockGateImpl implements AppLockGate {
   /// secure storage at the one moment it cannot afford to.
   bool? _enabled;
 
+  /// Whether the lock is being turned on and storage has not answered yet.
+  bool _enabling = false;
+
+  /// Whether the application was hidden while [_enabling].
+  bool _hiddenWhileEnabling = false;
+
   /// Where the lock currently stands.
   AppLockStatus get status => _status;
 
@@ -221,8 +246,40 @@ class AppLockGateImpl implements AppLockGate {
   /// hidden would leave that moment for the previous screen to be seen in. The
   /// future is already complete and exists only so a caller may await it.
   Future<void> lock() {
-    if (isEnabled) _moveTo(AppLockStatus.locked);
+    if (isEnabled) {
+      _moveTo(AppLockStatus.locked);
+    } else if (_enabling) {
+      // Not locked yet: the write may still fail, and then there is no lock.
+      // Remembered, so the lock engages the moment the write is confirmed.
+      _hiddenWhileEnabling = true;
+    }
     return Future<void>.value();
+  }
+
+  /// Records that the stored setting is about to be changed to [enabled].
+  ///
+  /// Secure storage answers a moment after it is asked. If the application is
+  /// hidden in that moment, [lock] still sees the old setting. Without this,
+  /// a lock that had just been turned on would let the user's first trip away
+  /// from the application pass, and show the documents on their return.
+  void willSetEnabled({required bool enabled}) {
+    _enabling = enabled;
+    _hiddenWhileEnabling = false;
+
+    // The host is told at once. Covering the app switcher's picture for a
+    // lock that then fails to turn on costs nothing; leaving it uncovered for
+    // one that succeeds shows a document.
+    if (enabled) onEnabledChanged?.call(true);
+  }
+
+  /// Records that the change announced to [willSetEnabled] was not stored.
+  void didNotSetEnabled() {
+    final wasEnabling = _enabling;
+    _enabling = false;
+    _hiddenWhileEnabling = false;
+
+    // Takes back what the host was told in advance.
+    if (wasEnabling) reportEnabled();
   }
 
   /// Records that the stored setting has just been changed to [enabled].
@@ -230,9 +287,21 @@ class AppLockGateImpl implements AppLockGate {
   /// Whoever changed it authenticated to do so, in either direction. Turning
   /// the lock on therefore leaves this session open, and turning it off opens
   /// it: a lock that no longer exists has nothing left to hide.
+  ///
+  /// The one exception: the application was hidden while the lock was being
+  /// turned on. It has been out of the user's sight since, so it locks now,
+  /// as it would have had the setting been stored in time.
   void setEnabled({required bool enabled}) {
+    final hiddenMeanwhile = _hiddenWhileEnabling;
+    _enabling = false;
+    _hiddenWhileEnabling = false;
+
     _enabled = enabled;
-    if (!enabled) _moveTo(AppLockStatus.unlocked);
+    if (!enabled) {
+      _moveTo(AppLockStatus.unlocked);
+    } else if (hiddenMeanwhile) {
+      _moveTo(AppLockStatus.locked);
+    }
     onEnabledChanged?.call(enabled);
   }
 

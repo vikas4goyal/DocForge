@@ -110,6 +110,20 @@ class FakeMediaStoreChannel extends MediaStoreChannel {
   }
 
   @override
+  Future<({int sizeBytes, DateTime? modifiedAt})?> stat({
+    required String relativePath,
+    required String displayName,
+  }) async {
+    _record('stat', {'relativePath': relativePath, 'displayName': displayName});
+    final item = (items[relativePath] ?? const <MediaStoreItem>[])
+        .where((row) => row.displayName == displayName)
+        .firstOrNull;
+    return item == null
+        ? null
+        : (sizeBytes: item.sizeBytes, modifiedAt: item.modifiedAt);
+  }
+
+  @override
   Future<List<String>> listFolders(String relativePath) async {
     _record('listFolders', {'relativePath': relativePath});
     return folders[relativePath] ?? const [];
@@ -798,6 +812,26 @@ void main() {
       expect(File(reader.valueOrNull!).existsSync(), isFalse);
     });
 
+    // What compressing a document in place does while the Compress screen
+    // holds the source: borrow it to back it up, publish the result, borrow it
+    // again to read that back, and give both borrows back.
+    test('a screen\'s copy outlives an overwrite that borrows and returns '
+        'it', () async {
+      final screen = await store.materialise(path);
+
+      await store.materialise(path);
+      await store.writeFile(path, await sourceFile('smaller.pdf'));
+      await store.materialise(path);
+      await store.releaseMaterialised(path);
+      await store.releaseMaterialised(path);
+
+      expect(File(screen.valueOrNull!).existsSync(), isTrue);
+
+      // And once the screen lets go, nothing is left counted as held.
+      await store.releaseMaterialised(path);
+      expect(File(screen.valueOrNull!).existsSync(), isFalse);
+    });
+
     test('releasing after a write alone still clears its copy', () async {
       final written = await store.writeFile(path, await sourceFile('in.pdf'));
 
@@ -829,6 +863,93 @@ void main() {
       }
     });
 
+    // Nothing tells this app when another one saves over a PDF in the shared
+    // folder, so a copy somebody is holding is checked against the document
+    // before it is handed to anyone else.
+    group('a document changed by another app', () {
+      const folder = 'Documents/DocScanly/';
+
+      void publicFileIs({required int sizeBytes, required DateTime modified}) {
+        channel.items[folder] = [
+          MediaStoreItem(
+            relativePath: folder,
+            displayName: 'Receipt.pdf',
+            sizeBytes: sizeBytes,
+            modifiedAt: modified,
+          ),
+        ];
+      }
+
+      test('is copied again for the next reader', () async {
+        publicFileIs(sizeBytes: 10, modified: DateTime.utc(2026));
+        final viewer = await store.materialise(path);
+        expect(copies(), 1);
+
+        publicFileIs(sizeBytes: 12, modified: DateTime.utc(2026, 1, 2));
+        final reader = await store.materialise(path);
+
+        expect(reader.valueOrNull, viewer.valueOrNull);
+        expect(copies(), 2);
+        // And the fresh copy is shared from then on.
+        await store.materialise(path);
+        expect(copies(), 2);
+      });
+
+      test('with the same size is still noticed by its date', () async {
+        publicFileIs(sizeBytes: 10, modified: DateTime.utc(2026));
+        await store.materialise(path);
+
+        publicFileIs(sizeBytes: 10, modified: DateTime.utc(2026, 1, 2));
+        await store.materialise(path);
+
+        expect(copies(), 2);
+      });
+
+      test('keeps every reader\'s hold on the replaced copy', () async {
+        publicFileIs(sizeBytes: 10, modified: DateTime.utc(2026));
+        final viewer = await store.materialise(path);
+        publicFileIs(sizeBytes: 12, modified: DateTime.utc(2026, 1, 2));
+        await store.materialise(path);
+
+        await store.releaseMaterialised(path);
+        expect(File(viewer.valueOrNull!).existsSync(), isTrue);
+
+        await store.releaseMaterialised(path);
+        expect(File(viewer.valueOrNull!).existsSync(), isFalse);
+      });
+
+      test('an unchanged document is shared without another copy', () async {
+        publicFileIs(sizeBytes: 10, modified: DateTime.utc(2026));
+        await store.materialise(path);
+
+        await store.materialise(path);
+
+        expect(copies(), 1);
+      });
+
+      test('a document that cannot be checked is copied again', () async {
+        publicFileIs(sizeBytes: 10, modified: DateTime.utc(2026));
+        await store.materialise(path);
+        channel.failures['stat'] = const MediaStoreException('io_error', 'x');
+
+        final reader = await store.materialise(path);
+
+        expect(reader.isSuccess, isTrue);
+        expect(copies(), 2);
+      });
+
+      test('two requests made together after the change make one '
+          'copy', () async {
+        publicFileIs(sizeBytes: 10, modified: DateTime.utc(2026));
+        await store.materialise(path);
+        publicFileIs(sizeBytes: 12, modified: DateTime.utc(2026, 1, 2));
+
+        await Future.wait([store.materialise(path), store.materialise(path)]);
+
+        expect(copies(), 2);
+      });
+    });
+
     test('a copy the system cleared from the cache is made again', () async {
       final first = await store.materialise(path);
       File(first.valueOrNull!).deleteSync();
@@ -851,15 +972,34 @@ void main() {
       await small.materialise(LibraryPath.parse('C.pdf'));
       expect(File(a.valueOrNull!).existsSync(), isFalse);
 
-      // Someone else opens A again; the evicted holder then lets go.
+      // Someone else opens A again; the evicted holder then lets go. The
+      // copy is the newer reader's and has to outlive that late release.
       final again = await small.materialise(LibraryPath.parse('A.pdf'));
       await small.releaseMaterialised(LibraryPath.parse('A.pdf'));
 
+      expect(File(again.valueOrNull!).existsSync(), isTrue);
+
+      await small.releaseMaterialised(LibraryPath.parse('A.pdf'));
+
       expect(File(again.valueOrNull!).existsSync(), isFalse);
-      expect(
-        (await small.releaseMaterialised(LibraryPath.parse('A.pdf'))).isSuccess,
-        isTrue,
+    });
+
+    test('an evicted holder letting go with no newer copy deletes '
+        'nothing', () async {
+      final small = MediaStorePublicFileStore(
+        channel: channel,
+        cacheDirectory: cache,
+        materialisedCacheLimit: 1,
       );
+      await small.materialise(LibraryPath.parse('A.pdf'));
+      final b = await small.materialise(LibraryPath.parse('B.pdf'));
+
+      final result = await small.releaseMaterialised(
+        LibraryPath.parse('A.pdf'),
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(File(b.valueOrNull!).existsSync(), isTrue);
     });
 
     test('rename, delete and Trash drop the copy however many hold '
@@ -877,8 +1017,13 @@ void main() {
         await remove(path);
 
         expect(File(first.valueOrNull!).existsSync(), isFalse);
-        // A holder from before letting go later takes nothing with it.
+        // The two holders from before let go later, after someone else has
+        // opened what is at the path now. They take nothing with them.
         final next = await store.materialise(path);
+        await store.releaseMaterialised(path);
+        await store.releaseMaterialised(path);
+        expect(File(next.valueOrNull!).existsSync(), isTrue);
+
         await store.releaseMaterialised(path);
         expect(File(next.valueOrNull!).existsSync(), isFalse);
       }

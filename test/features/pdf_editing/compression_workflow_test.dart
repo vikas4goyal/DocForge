@@ -481,23 +481,52 @@ void main() {
     expect(writer.updated.single.contentModifiedAt, isNotNull);
   });
 
-  test('overwrite never releases the source the screen is reading', () async {
-    // The materialised source belongs to the Compress screen, which builds
-    // every candidate from it and releases it on leaving. On Android releasing
-    // it here deleted that file, so nothing worked after a failed overwrite.
-    await seedSource();
+  // The Compress screen holds the materialised source for as long as it is
+  // open, and an overwrite borrows it twice more: once to back it up, once to
+  // read the result back. Each borrow has to be given back, or the copy stays
+  // counted as held after the screen has gone and later readers are handed
+  // it instead of the document as it is now. Giving back more than was
+  // borrowed takes the screen's own copy away.
+  group('overwrite gives back exactly the holds it took', () {
+    final outcomes = <String, void Function(CancellationToken token)>{
+      'when it succeeds': (_) {},
+      'when the source cannot be read': (_) =>
+          store.failMaterialiseAt = store.materialiseCalls + 1,
+      'when the backup cannot be made': (_) =>
+          store.directoryMaterialiseAt = store.materialiseCalls + 1,
+      'when publishing fails': (_) => store.failWriteAt = store.writeCalls + 1,
+      'when it is cancelled after publishing': (token) =>
+          store.onWrite = token.cancel,
+      'when the result cannot be read back': (_) =>
+          store.failMaterialiseAt = store.materialiseCalls + 2,
+      'when the result does not verify': (_) =>
+          candidates.verifyFailure = const Failure.pdf(),
+      'when the record cannot be updated': (_) =>
+          writer.updateFailure = const Failure.storage(),
+    };
 
-    final succeeded = await save()(
-      request(destination: CompressionDestination.overwrite),
-      token: CancellationToken(),
-      onProgress: (_) {},
-    );
-    expect(succeeded.valueOrNull?.documentId, sourceId.value);
-    expect(store.released, isEmpty);
+    for (final MapEntry(key: outcome, value: arrange) in outcomes.entries) {
+      test(outcome, () async {
+        await seedSource();
+        // The screen's own hold, taken when it opened.
+        await store.materialise(LibraryPath.parse('Invoice.pdf'));
+        final token = CancellationToken();
+        arrange(token);
+
+        await save()(
+          request(destination: CompressionDestination.overwrite),
+          token: token,
+          onProgress: (_) {},
+        );
+
+        expect(store.held, 1);
+      });
+    }
   });
 
   test('a cancelled or failed overwrite leaves the source readable', () async {
     await seedSource();
+    await store.materialise(LibraryPath.parse('Invoice.pdf'));
     final token = CancellationToken();
     store.onWrite = token.cancel;
 
@@ -517,7 +546,8 @@ void main() {
 
     expect(cancelled.failureOrNull, const Failure.cancelled());
     expect(failed.failureOrNull, isA<StorageFullFailure>());
-    expect(store.released, isEmpty);
+    // The screen still holds its copy and can build the next candidate.
+    expect(store.held, 1);
   });
 
   test('overwrite returns initial materialisation failure', () async {
@@ -898,12 +928,12 @@ class _TestStore extends FilesystemPublicFileStore {
   int? directoryMaterialiseAt;
   void Function()? onWrite;
 
-  /// Every path a caller released, for asserting on who releases what.
-  final List<LibraryPath> released = <LibraryPath>[];
+  /// Holds taken and not yet given back, as the Android store counts them.
+  int held = 0;
 
   @override
   Future<Result<void>> releaseMaterialised(LibraryPath path) {
-    released.add(path);
+    held--;
     return super.releaseMaterialised(path);
   }
 
@@ -931,6 +961,7 @@ class _TestStore extends FilesystemPublicFileStore {
     if (materialiseCalls == failMaterialiseAt) {
       return const Result<String>.failure(Failure.notFound());
     }
+    held++;
     if (materialiseCalls == directoryMaterialiseAt) {
       return Result<String>.success(rootDirectory.path);
     }

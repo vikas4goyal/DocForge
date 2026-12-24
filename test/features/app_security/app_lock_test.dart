@@ -582,6 +582,92 @@ void main() {
 
       expect(emitted, [false]);
     });
+
+    group('while the lock is being turned on', () {
+      // Secure storage answers a moment after it is asked. The application
+      // can be hidden in that moment, and the gate still holds the old
+      // setting then.
+      Future<({AppLockGateImpl gate, List<bool> reported})> build() async {
+        final reported = <bool>[];
+        final gate = AppLockGateImpl(
+          IsAppLockEnabled(InMemoryAppLockConfiguration()),
+          onEnabledChanged: reported.add,
+        );
+        addTearDown(gate.dispose);
+        await gate.load();
+        reported.clear();
+        return (gate: gate, reported: reported);
+      }
+
+      test('hiding the application locks it once the write lands', () async {
+        final (:gate, reported: _) = await build();
+
+        gate.willSetEnabled(enabled: true);
+        await gate.lock();
+        // Not yet: the write may still fail, and then there is no lock.
+        expect(gate.isLocked, isFalse);
+
+        gate.setEnabled(enabled: true);
+
+        expect(gate.isLocked, isTrue);
+      });
+
+      test('staying in the application leaves the session open', () async {
+        final (:gate, reported: _) = await build();
+
+        gate
+          ..willSetEnabled(enabled: true)
+          ..setEnabled(enabled: true);
+
+        expect(gate.isLocked, isFalse);
+      });
+
+      test('a write that fails leaves nothing locked', () async {
+        final (:gate, reported: _) = await build();
+
+        gate.willSetEnabled(enabled: true);
+        await gate.lock();
+        gate.didNotSetEnabled();
+
+        expect(gate.isLocked, isFalse);
+        // And nothing is left over for a later, successful attempt.
+        gate
+          ..willSetEnabled(enabled: true)
+          ..setEnabled(enabled: true);
+        expect(gate.isLocked, isFalse);
+      });
+
+      test('the host is told at once, and corrected if it fails', () async {
+        // The app switcher's picture is taken when the application is hidden,
+        // which can be before storage has answered.
+        final (:gate, :reported) = await build();
+
+        gate.willSetEnabled(enabled: true);
+        expect(reported, [true]);
+
+        gate.didNotSetEnabled();
+        expect(reported, [true, false]);
+      });
+
+      test('turning the lock off is not announced early', () async {
+        final reported = <bool>[];
+        final gate = AppLockGateImpl(
+          IsAppLockEnabled(InMemoryAppLockConfiguration(enabled: true)),
+          onEnabledChanged: reported.add,
+        );
+        addTearDown(gate.dispose);
+        await gate.load();
+        gate.markUnlocked();
+        reported.clear();
+
+        gate.willSetEnabled(enabled: false);
+        expect(reported, isEmpty);
+
+        // Hidden before the write lands: the lock is still on, so it locks.
+        await gate.lock();
+        expect(gate.isLocked, isTrue);
+      });
+    });
   });
   group('ObservedAppLockConfiguration', () {
     test('reports a change once it has been stored', () async {
@@ -618,6 +704,67 @@ void main() {
       expect(changes, isEmpty);
     });
 
+    test('announces a change before storing it', () async {
+      final stored = InMemoryAppLockConfiguration();
+      final events = <String>[];
+      final observed = ObservedAppLockConfiguration(
+        stored,
+        onWriting: ({required enabled}) =>
+            events.add('writing $enabled, stored ${stored.enabled}'),
+        onChanged: ({required enabled}) => events.add('changed $enabled'),
+        onWriteFailed: () => events.add('failed'),
+      );
+
+      await observed.setEnabled(enabled: true);
+
+      expect(events, ['writing true, stored false', 'changed true']);
+    });
+
+    test('says so when an announced change was not stored', () async {
+      final events = <String>[];
+      final observed = ObservedAppLockConfiguration(
+        InMemoryAppLockConfiguration(
+          failure: const Failure.secureStorageUnavailable(),
+        ),
+        onWriting: ({required enabled}) => events.add('writing $enabled'),
+        onChanged: ({required enabled}) => events.add('changed $enabled'),
+        onWriteFailed: () => events.add('failed'),
+      );
+
+      await observed.setEnabled(enabled: true);
+
+      expect(events, ['writing true', 'failed']);
+    });
+
+    test(
+      'a lock turned on as the application is hidden engages at once',
+      () async {
+        // The whole chain, with storage that answers late: the application is
+        // hidden between the request to store and its answer.
+        final stored = _SlowConfiguration();
+        final gate = AppLockGateImpl(IsAppLockEnabled(stored));
+        addTearDown(gate.dispose);
+        await gate.load();
+        final setEnabled = SetAppLockEnabled(
+          FakeDeviceAuthenticator(),
+          ObservedAppLockConfiguration(
+            stored,
+            onChanged: gate.setEnabled,
+            onWriting: gate.willSetEnabled,
+            onWriteFailed: gate.didNotSetEnabled,
+          ),
+        );
+
+        final enabling = setEnabled(enabled: true);
+        await stored.writeStarted.future;
+        await gate.lock();
+        stored.finishWrite.complete();
+        await enabling;
+
+        expect(gate.isLocked, isTrue);
+      },
+    );
+
     test('reads through to what is stored', () async {
       final observed = ObservedAppLockConfiguration(
         InMemoryAppLockConfiguration(enabled: true),
@@ -651,6 +798,28 @@ void main() {
       },
     );
   });
+}
+
+/// Stores the setting only when told to, like storage that answers late.
+class _SlowConfiguration implements AppLockConfiguration {
+  bool enabled = false;
+
+  /// Completes when a write has been asked for.
+  final writeStarted = Completer<void>();
+
+  /// Complete it to let that write finish.
+  final finishWrite = Completer<void>();
+
+  @override
+  Future<Result<bool>> isEnabled() async => Result<bool>.success(enabled);
+
+  @override
+  Future<Result<void>> setEnabled({required bool enabled}) async {
+    writeStarted.complete();
+    await finishWrite.future;
+    this.enabled = enabled;
+    return const Result<void>.success(null);
+  }
 }
 
 /// Counts how often the stored setting is read.

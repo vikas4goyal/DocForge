@@ -111,10 +111,18 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
         // large tablet the rest would never be asked for and the footer
         // spinner would turn for ever. Once a page has been laid out, the
         // same nearness check runs again without waiting for a scroll.
+        //
+        // A refresh counts as a page laid out even when it brings back as many
+        // rows as before: it throws away a next page that was on its way, and
+        // nothing else would ask for that page again. A next page that failed
+        // changes neither the rows nor the status, so it is not asked for
+        // again until the user scrolls.
         listenWhen: (previous, current) =>
             current.hasMore &&
             !current.isLoadingMore &&
-            previous.documents.length != current.documents.length,
+            (previous.documents.length != current.documents.length ||
+                (previous.status != LoadStatus.ready &&
+                    current.status == LoadStatus.ready)),
         listener: (context, state) =>
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _onScroll();

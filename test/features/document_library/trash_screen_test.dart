@@ -36,6 +36,7 @@ void main() {
         FakeDocumentFileStore(),
         InMemorySecureStore(),
       ),
+      documents,
     );
     cubit = TrashCubit(
       loadTrash: LoadTrash(trash),

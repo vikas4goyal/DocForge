@@ -262,6 +262,7 @@ class MigrateLibraryLocation {
     // Destination files this migration created across every attempt, keyed
     // by path, with the digest of what was written. Only these may ever be
     // deleted by a cancellation, and only while they still hold those bytes.
+    // A path is added once its file has been created, never before.
     final owned = <String, int?>{
       if (resuming)
         for (final file in resume.writtenFiles) file.relativePath: file.digest,
@@ -342,20 +343,11 @@ class MigrateLibraryLocation {
         destinationStore,
         path,
         keepBothOnConflict: destination == StorageLocation.iCloud,
-        recordIntent: (candidate, digest) async {
-          // Persisted before the bytes are written: if the process dies
-          // mid-write, the next attempt still knows this file is its own, and
-          // exactly which bytes make it so.
+        recordCreated: (candidate, digest) async {
           owned[candidate.relative] = digest;
-          return locations.writeCheckpoint(checkpointAt(phase));
-        },
-        forgetIntent: (candidate) async {
-          // The write left nothing of its own at that path. Whatever is there
-          // now is another device's, and must not stay recorded as something
-          // a cancel may delete. If this write fails the entry survives, and
-          // is still guarded by its digest.
-          owned.remove(candidate.relative);
-          await locations.writeCheckpoint(checkpointAt(phase));
+          final recorded = await locations.writeCheckpoint(checkpointAt(phase));
+          if (recorded.isFailure) owned.remove(candidate.relative);
+          return recorded;
         },
       );
       if (copied case Failed(:final failure)) {
@@ -489,21 +481,31 @@ class MigrateLibraryLocation {
   /// names in a fixed order and accepting an identical earlier copy keeps an
   /// interrupted merge resumable without a third copy.
   ///
-  /// [recordIntent] is awaited with a path, and the digest of the bytes about
-  /// to be written there, immediately before this call creates it — and only
-  /// for a path that was absent — so the caller can durably record ownership
-  /// ahead of the write. An identical file found at a
-  /// candidate is *not* recorded: it may be another device's copy, and if an
-  /// earlier attempt of this migration wrote it, that attempt already recorded
-  /// it before writing.
+  /// [recordCreated] is awaited with a path, and the digest of the bytes
+  /// written there, once this call has created the file and checked it, so
+  /// the caller can durably record ownership. It is never called for a path
+  /// this call did not create: an identical file found at a candidate may be
+  /// another device's copy, and if an earlier attempt of this migration wrote
+  /// it, that attempt recorded it then.
+  ///
+  /// The record follows the write rather than preceding it. Recorded first,
+  /// the claim had to be withdrawn whenever the create was refused, and a
+  /// withdrawal that could not be saved left another device's file listed as
+  /// this move's own, for a later cancel to delete. The price is the other
+  /// way round: a file created in the instant before the app is killed is
+  /// not listed, so it is treated from then on as a file that was already
+  /// there. A cancel leaves it in the destination. The next attempt counts
+  /// it as copied if the document is unchanged, keeps both if the document
+  /// was edited in between, and keeps it as a document even if the user
+  /// deleted the original in between. A file is kept that could have been
+  /// removed; none is removed that should have been kept.
   Future<Result<void>> _copyAndVerify(
     PublicFileStore source,
     PublicFileStore destination,
     LibraryPath path, {
     required bool keepBothOnConflict,
     required Future<Result<void>> Function(LibraryPath candidate, int digest)
-    recordIntent,
-    required Future<void> Function(LibraryPath candidate) forgetIntent,
+    recordCreated,
   }) async {
     final sourcePath = await source.materialise(path);
     if (sourcePath case Failed(:final failure)) {
@@ -518,11 +520,28 @@ class MigrateLibraryLocation {
           path.folders.firstOrNull != publicTrashFolderName;
       for (var ordinal = 0; ; ordinal++) {
         final candidate = ordinal == 0 ? path : conflictCopyPath(path, ordinal);
-        final present = await _matchesExisting(
+        var present = await _matchesExisting(
           destination,
           candidate,
           sourceFile,
         );
+        if (present case Success(value: null)) {
+          final written = await _writeVerified(
+            destination,
+            candidate,
+            sourceFile,
+            recordCreated: (digest) => recordCreated(candidate, digest),
+          );
+          if (!_nameWasTaken(written)) return written;
+          // Another device's file took the name between the look and the
+          // write. It is judged below exactly as if it had been found there
+          // in the first place.
+          present = await _matchesExisting(destination, candidate, sourceFile);
+          // Taken, yet nothing there to compare with: it has gone again, or
+          // it is a folder. Asking for the same name again could go on for
+          // ever, so the refusal stands.
+          if (present case Success(value: null)) return written;
+        }
         switch (present) {
           case Failed(:final failure):
             return Result<void>.failure(failure);
@@ -530,25 +549,9 @@ class MigrateLibraryLocation {
             return const Result<void>.success(null);
           case Success(value: false) when canKeepBoth:
             continue;
-          case Success(value: false):
+          case Success():
             return const Result<void>.failure(
               Failure.storage(debugDetail: 'cloud:conflict'),
-            );
-          case Success(value: null):
-            final recorded = await recordIntent(
-              candidate,
-              await contentDigest(sourceFile),
-            );
-            if (recorded case Failed(:final failure)) {
-              // Never write a file whose ownership could not be recorded: a
-              // later cancel would have no way to know it may remove it.
-              return Result<void>.failure(failure);
-            }
-            return await _writeVerified(
-              destination,
-              candidate,
-              sourceFile,
-              forgetIntent: () => forgetIntent(candidate),
             );
         }
       }
@@ -589,19 +592,20 @@ class MigrateLibraryLocation {
   /// probed, but the iCloud container changes underneath: a file another
   /// device synced in since then must be kept, not replaced.
   ///
-  /// [forgetIntent] is awaited whenever this returns a failure having left
-  /// nothing of its own at [path].
+  /// [recordCreated] is awaited with the digest of the bytes written, once
+  /// the file is there and has been checked. When it fails the file is taken
+  /// back and so is the success: a file nothing lists as this move's own is
+  /// one no cancel could ever remove.
   Future<Result<void>> _writeVerified(
     PublicFileStore destination,
     LibraryPath path,
     File sourceFile, {
-    required Future<void> Function() forgetIntent,
+    required Future<Result<void>> Function(int digest) recordCreated,
   }) async {
     final created = await destination.createFile(path, sourceFile.path);
     if (created case Failed(:final failure)) {
       // A failed create leaves nothing behind, so anything at the path now is
-      // somebody else's. It is not deleted.
-      await forgetIntent();
+      // somebody else's. It is not deleted, and nothing was recorded for it.
       return Result<void>.failure(failure);
     }
     final file = created.valueOrNull!;
@@ -609,20 +613,25 @@ class MigrateLibraryLocation {
       // A store may settle on another name when the one asked for is taken
       // out of its sight. Payloads are addressed by exact path, so that is a
       // collision like any other.
-      final removed = await destination.deleteCreated(file);
-      if (removed.isSuccess) await forgetIntent();
+      await destination.deleteCreated(file);
       return const Result<void>.failure(
         Failure.storage(debugDetail: 'cloud:conflict'),
       );
     }
 
     final matches = await _matchesExisting(destination, path, sourceFile);
-    if (matches.valueOrNull ?? false) return const Result<void>.success(null);
+    if (matches.valueOrNull ?? false) {
+      final recorded = await recordCreated(await contentDigest(sourceFile));
+      if (recorded case Failed(:final failure)) {
+        await destination.deleteCreated(file);
+        return Result<void>.failure(failure);
+      }
+      return const Result<void>.success(null);
+    }
 
     // Removed through the store's own record of the file it created, so a
     // file that has replaced it in the meantime is left alone.
-    final removed = await destination.deleteCreated(file);
-    if (removed.isSuccess) await forgetIntent();
+    await destination.deleteCreated(file);
     return switch (matches) {
       Failed(:final failure) => Result<void>.failure(failure),
       Success() => const Result<void>.failure(
@@ -630,6 +639,12 @@ class MigrateLibraryLocation {
       ),
     };
   }
+
+  /// Whether [written] failed because the name asked for was already in use.
+  bool _nameWasTaken(Result<void> written) => switch (written.failureOrNull) {
+    ValidationFailure(issue: ValidationIssue.duplicateDocumentName) => true,
+    _ => false,
+  };
 
   Future<Result<void>> _requireCloudWhenInvolved({
     required StorageLocation source,
@@ -675,16 +690,18 @@ class MigrateLibraryLocation {
 
   /// Removes what a cancelled migration put into [destination].
   ///
-  /// Only [owned] files are deleted — paths this migration recorded before
+  /// Only [owned] files are deleted — paths this migration recorded on
   /// creating them, in this attempt or an interrupted earlier one — and only
-  /// while their contents still match the recorded digest. Another device can
-  /// edit a file between an interrupted attempt and a cancelled retry; that
-  /// edited version is not this migration's to delete. An entry without a
-  /// digest (an older checkpoint) cannot be proven unchanged, so it is kept. A verified
-  /// path is never deleted on that basis alone: verification also succeeds
-  /// against an identical file another device already had there, and a
-  /// differing original kept beside a conflict copy is never this migration's
-  /// at all, even in a container without a library marker.
+  /// while their contents still match the recorded digest, which
+  /// [_deleteIfStillOwned] establishes on the very file it removes. Another
+  /// device can edit a file between an interrupted attempt and a cancelled
+  /// retry; that edited version is not this migration's to delete. An entry
+  /// without a digest (an older checkpoint) cannot be proven unchanged, so it
+  /// is kept. A verified path is never deleted on that basis alone:
+  /// verification also succeeds against an identical file another device
+  /// already had there, and a differing original kept beside a conflict copy
+  /// is never this migration's at all, even in a container without a library
+  /// marker.
   ///
   /// Folders are removed only when [removeFolders] (the destination was not an
   /// established library) *and* they are empty once the owned files are gone.
@@ -701,10 +718,9 @@ class MigrateLibraryLocation {
   }) async {
     for (final MapEntry(key: relative, value: digest) in owned.entries) {
       if (digest == null) continue;
-      final path = _pathOf(relative);
-      if (await _stillHolds(destination, path, digest)) {
-        await destination.delete(path);
-      }
+      // A file that could not be removed is kept, like one that is not this
+      // move's: a cancel has nothing better to do with the failure.
+      await _deleteIfStillOwned(destination, _pathOf(relative), digest);
     }
     if (!removeFolders || destination is! FilesystemPublicFileStore) return;
     final directories = entries.where((entry) => entry.isFolder).toList()
@@ -770,12 +786,13 @@ class MigrateLibraryLocation {
         if (sourceDigest == digest) continue;
       }
 
-      final path = _pathOf(relative);
-      if (await _stillHolds(destination, path, digest)) {
-        final removed = await destination.delete(path);
-        if (removed case Failed(:final failure)) {
-          return Result<void>.failure(failure);
-        }
+      final removed = await _deleteIfStillOwned(
+        destination,
+        _pathOf(relative),
+        digest,
+      );
+      if (removed case Failed(:final failure)) {
+        return Result<void>.failure(failure);
       }
       owned.remove(relative);
       verified.remove(relative);
@@ -811,6 +828,33 @@ class MigrateLibraryLocation {
       Success(:final value) => Result<bool>.success(value != null),
       Failed() => const Result<bool>.success(true),
     };
+  }
+
+  /// Deletes [path] from [destination] if it holds bytes with [digest] at
+  /// the moment it is removed, and returns whether it did.
+  ///
+  /// Looking and then deleting is not enough. The container is shared, and a
+  /// version another device wrote after the look would be the file deleted.
+  /// So the store is asked to do both as one operation, on the file itself
+  /// rather than on whatever has the name by then. A store that cannot do
+  /// that keeps the file: a leftover copy is harmless, a deleted edit is not.
+  Future<Result<bool>> _deleteIfStillOwned(
+    PublicFileStore destination,
+    LibraryPath path,
+    int digest,
+  ) async {
+    // Looked at in place first, so a file that plainly is not this move's is
+    // never moved from under its name, even for the moment the store needs.
+    if (!await _stillHolds(destination, path, digest)) {
+      return const Result<bool>.success(false);
+    }
+    if (destination is! FilesystemPublicFileStore) {
+      return const Result<bool>.success(false);
+    }
+    return destination.deleteIfUnchanged(
+      path,
+      isUnchanged: (file) async => await contentDigest(file) == digest,
+    );
   }
 
   /// Whether [path] exists in [destination] and holds bytes with [digest].

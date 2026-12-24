@@ -150,21 +150,27 @@ class CloudStorageModule {
 /// Builds cloud storage only after the caller has established iOS support.
 ///
 /// [continueLocalThisSession] is set only when the user just left a failed
-/// migration gate; see [LoadStorageLocation.call].
+/// migration gate, and [legacyPayloadsPending] only when this start left
+/// documents in the retired library folder; see [LoadStorageLocation.call].
 Future<Result<CloudStorageModule>> buildCloudStorageModule({
   required PreferenceStore preferences,
   required Directory documentsDirectory,
   ICloudPlatformApi platform = const IosICloudChannel(),
   bool continueLocalThisSession = false,
+  bool legacyPayloadsPending = false,
 }) async {
   final locations = StorageLocationPreferences(preferences);
   final cloud = PlatformCloudContainerRepository(platform);
   final localStore = FilesystemPublicFileStore(documentsDirectory);
-  final resolution = await LoadStorageLocation(
-    locations: locations,
-    cloud: cloud,
-    localStore: localStore,
-  )(continueLocalThisSession: continueLocalThisSession);
+  final resolution =
+      await LoadStorageLocation(
+        locations: locations,
+        cloud: cloud,
+        localStore: localStore,
+      )(
+        continueLocalThisSession: continueLocalThisSession,
+        legacyPayloadsPending: legacyPayloadsPending,
+      );
   if (resolution case Failed(:final failure)) {
     return Result<CloudStorageModule>.failure(failure);
   }

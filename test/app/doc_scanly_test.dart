@@ -19,6 +19,7 @@ import 'package:doc_scanly/core/contracts/models/library_path.dart';
 import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/core/storage/key_value_store.dart';
+import 'package:doc_scanly/core/storage/legacy_public_library_migration.dart';
 import 'package:doc_scanly/core/storage/public_storage/filesystem_public_file_store.dart';
 import 'package:doc_scanly/core/storage/public_storage/public_file_store.dart';
 import 'package:doc_scanly/core/storage/storage_keys.dart';
@@ -410,6 +411,59 @@ void main() {
           await drain(tester);
 
           expect(find.byType(DocScanlyApp), findsOneWidget);
+        },
+      );
+
+      // PR #13 review: a document the retired folder could not hand over was
+      // moved into the device library by the next start, after an empty
+      // device library had already let iCloud become the authority.
+      compositionTestWidgets(
+        'a document stuck in the retired folder keeps the device until it '
+        'has moved, and is then taken to iCloud',
+        (tester) async {
+          final stuck = File(
+            '${documentsDirectory.path}/'
+            '${LegacyPublicLibraryMigration.legacyLibraryName}/Old.pdf',
+          );
+          await tester.runAsync(() async {
+            stuck
+              ..createSync(recursive: true)
+              ..writeAsStringSync('%PDF-1.7 old');
+            await Process.run('chmod', ['000', stuck.path]);
+          });
+          addTearDown(() {
+            if (stuck.existsSync()) {
+              Process.runSync('chmod', ['600', stuck.path]);
+            }
+          });
+
+          await tester.pumpWidget(await bootIOS(tester));
+          await settle(tester);
+
+          expect(find.byType(DocScanlyApp), findsOneWidget);
+          expect(await storedLocation(tester), 'local');
+          expect(cloud.marker, isNull);
+          expect(stuck.existsSync(), isTrue);
+
+          // The next start, when the document can be read again.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          await tester.runAsync(() async {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await Process.run('chmod', ['600', stuck.path]);
+          });
+
+          await tester.pumpWidget(await bootIOS(tester));
+          await tester.pump();
+          expect(find.byType(CloudMigrationGateApp), findsOneWidget);
+
+          await drain(tester);
+          expect(find.byKey(CloudStorageKeys.migrationDone), findsOneWidget);
+          expect(await storedLocation(tester), 'icloud');
+          expect(
+            File('${cloudRoot.path}/Old.pdf').readAsStringSync(),
+            '%PDF-1.7 old',
+          );
         },
       );
 

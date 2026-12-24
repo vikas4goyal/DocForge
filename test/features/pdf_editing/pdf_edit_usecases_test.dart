@@ -125,6 +125,65 @@ class _FailingLaterWrite extends FakePdfEditor {
   }
 }
 
+/// A secure store that reads and deletes but will not store anything new.
+class _RefusingWrites extends InMemorySecureStore {
+  _RefusingWrites(super.initial);
+
+  @override
+  Future<Result<void>> write(String key, String value) async =>
+      const Result<void>.failure(Failure.secureStorageUnavailable());
+}
+
+/// An editor that reports each page write just before making it.
+class _ObservedWrites extends FakePdfEditor {
+  _ObservedWrites(this.beforeWrite);
+
+  /// Called with the number of the write about to be made, counted from 1.
+  final void Function(int write) beforeWrite;
+  var _writes = 0;
+
+  @override
+  Future<Result<void>> writePages(
+    String sourcePath,
+    String destinationPath,
+    List<int> pages, {
+    String? password,
+    bool preserveProtection = true,
+  }) {
+    beforeWrite(++_writes);
+    return super.writePages(
+      sourcePath,
+      destinationPath,
+      pages,
+      password: password,
+      preserveProtection: preserveProtection,
+    );
+  }
+}
+
+/// A library folder that reports each publish and can refuse one of them.
+class _ObservedLibrary extends FilesystemPublicFileStore {
+  _ObservedLibrary(super.containerDirectory);
+
+  /// Called with the number of the publish about to be made, counted from 1.
+  void Function(int publish)? beforePublish;
+
+  /// The one publish, counted from 1, that fails.
+  int? failPublishNumber;
+
+  var _publishes = 0;
+
+  @override
+  Future<Result<String>> writeFile(LibraryPath path, String sourcePath) async {
+    final publish = ++_publishes;
+    beforePublish?.call(publish);
+    if (publish == failPublishNumber) {
+      return const Result<String>.failure(Failure.storageFull());
+    }
+    return super.writeFile(path, sourcePath);
+  }
+}
+
 void main() {
   late Directory temporary;
   late _Library library;
@@ -133,7 +192,7 @@ void main() {
 
   const id = DocumentId('a');
 
-  late FilesystemPublicFileStore store;
+  late _ObservedLibrary store;
 
   setUp(() {
     temporary = Directory.systemTemp.createTempSync('pdf_edit');
@@ -142,7 +201,7 @@ void main() {
     // A real store over a temporary directory rather than a fake: these tests
     // assert on the bytes the operations leave behind, so the publish step has
     // to actually write them.
-    store = FilesystemPublicFileStore(temporary);
+    store = _ObservedLibrary(temporary);
     store.initialise();
   });
 
@@ -226,6 +285,23 @@ void main() {
     for (final entry in Directory('${temporary.path}/DocScanly').listSync())
       if (entry is File) entry.uri.pathSegments.last,
   ]..sort();
+
+  /// Library files no record points at: what a library scan would adopt as
+  /// documents of its own.
+  List<String> unrecordedFiles() {
+    final recorded = {
+      for (final document in library.documents.values)
+        document.libraryPath.fileName,
+    };
+    return [
+      for (final name in libraryFiles())
+        if (!recorded.contains(name)) name,
+    ];
+  }
+
+  /// What is left in the private working directory.
+  List<FileSystemEntity> workingFiles() =>
+      Directory('${temporary.path}/work').listSync();
 
   group('RotatePage', () {
     test('waits for remote iCloud bytes before editing', () async {
@@ -493,6 +569,37 @@ void main() {
         isEmpty,
       );
     });
+
+    // A record saying "protected" with no password behind it is a document no
+    // later edit can open.
+    test('fails and leaves nothing when the password cannot be '
+        'stored', () async {
+      final document = given(password: 'hunter2');
+      secrets = _RefusingWrites({
+        SecureStorageKeys.pdfPassword('a'): 'hunter2',
+      });
+
+      final result = await ExtractPages(contextFor([document]))(id, {0});
+
+      expect((result as Failed<Document>).failure, isA<SecureStorageFailure>());
+      expect(library.documents.keys, [id]);
+      expect(libraryFiles(), ['Invoice.pdf']);
+    });
+
+    test('forgets the stored password when the record cannot be '
+        'written', () async {
+      final document = given(password: 'hunter2');
+      await secrets.write(SecureStorageKeys.pdfPassword('a'), 'hunter2');
+
+      final result = await ExtractPages(
+        contextFor([document], writeFailure: const Failure.storage()),
+      )(id, {0});
+
+      expect(result, isA<Failed<Document>>());
+      expect(libraryFiles(), ['Invoice.pdf']);
+      // Only the source's own password is left.
+      expect(secrets.values.keys, [SecureStorageKeys.pdfPassword('a')]);
+    });
   });
 
   group('MergeDocuments', () {
@@ -707,6 +814,83 @@ void main() {
       expect(result, isA<Failed<(Document, Document)>>());
       expect(library.written, isEmpty);
       expect(libraryFiles(), ['Invoice.pdf']);
+    });
+
+    // A library scan adopts any PDF in the folder that has no record. It can
+    // run at any moment, so a half must not sit there unrecorded while the
+    // slow part of the split is still going on.
+    test('puts nothing in the library until both halves are made', () async {
+      final document = given();
+      final seenBeforeSecondWrite = <String>[];
+      final observed = _ObservedWrites((write) {
+        if (write == 2) seenBeforeSecondWrite.addAll(libraryFiles());
+      });
+
+      final result = await SplitDocument(
+        contextFor([document], withEditor: observed),
+      )(id, afterPage: 2);
+
+      expect(result, isA<Success<(Document, Document)>>());
+      expect(seenBeforeSecondWrite, ['Invoice.pdf']);
+    });
+
+    test('records the first half before the second is published', () async {
+      final document = given();
+      final context = contextFor([document]);
+      List<String>? unrecordedBeforeSecondPublish;
+      store.beforePublish = (publish) {
+        if (publish == 2) unrecordedBeforeSecondPublish = unrecordedFiles();
+      };
+
+      final result = await SplitDocument(context)(id, afterPage: 2);
+
+      expect(result, isA<Success<(Document, Document)>>());
+      expect(unrecordedBeforeSecondPublish, isEmpty);
+      expect(workingFiles(), isEmpty);
+    });
+
+    test(
+      'takes the first half back when the second cannot be published',
+      () async {
+        final document = given(password: 'hunter2');
+        await secrets.write(SecureStorageKeys.pdfPassword('a'), 'hunter2');
+        store.failPublishNumber = 2;
+
+        final result = await SplitDocument(
+          contextFor([document], canRemoveRecords: true),
+        )(id, afterPage: 2);
+
+        expect(
+          (result as Failed<(Document, Document)>).failure,
+          isA<StorageFullFailure>(),
+        );
+        expect(library.documents.keys, [id]);
+        expect(libraryFiles(), ['Invoice.pdf']);
+        expect(secrets.values.keys, [SecureStorageKeys.pdfPassword('a')]);
+        expect(workingFiles(), isEmpty);
+      },
+    );
+
+    test('leaves no working file behind when a half cannot be made', () async {
+      final document = given();
+
+      await SplitDocument(
+        contextFor([document], withEditor: _FailingLaterWrite(failOnWrite: 2)),
+      )(id, afterPage: 2);
+
+      expect(workingFiles(), isEmpty);
+    });
+
+    test('leaves no working file behind when the first half cannot be '
+        'recorded', () async {
+      final document = given();
+
+      await SplitDocument(contextFor([document], failSaveNumber: 1))(
+        id,
+        afterPage: 2,
+      );
+
+      expect(workingFiles(), isEmpty);
     });
 
     test('halves whose names become one file name are both kept', () async {

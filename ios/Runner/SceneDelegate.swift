@@ -7,13 +7,22 @@ import UIKit
 /// app switcher: iOS takes its snapshot of the app after Flutter has stopped
 /// drawing frames, so the snapshot is always of the last screen the user saw.
 /// While the lock is enabled, this delegate therefore puts a cover over the
-/// window whenever the scene stops being active and takes it off once the scene
-/// is active again.
+/// window whenever the scene stops being active, and takes it off once the
+/// scene is active again and Dart has said that it has drawn itself.
 class SceneDelegate: FlutterSceneDelegate {
   /// Shared with Dart's `AppLockHostChannel`.
   private static let lockChannelName = "com.bruxkey.docscanly/app_lock"
   private static let setLockEnabledMethod = "setLockEnabled"
   private static let enabledArgument = "enabled"
+  private static let foregroundFrameDrawnMethod = "foregroundFrameDrawn"
+
+  /// How long the cover waits to hear that Flutter has drawn again.
+  ///
+  /// Only a backstop for a message that never comes, which would otherwise
+  /// leave the app covered for good. Flutter draws within a frame or two of
+  /// the scene becoming active, so this is long enough never to be what lifts
+  /// the cover while Flutter is working.
+  private static let coverBackstopDelay: TimeInterval = 3
 
   private var lockChannel: FlutterMethodChannel?
 
@@ -25,6 +34,12 @@ class SceneDelegate: FlutterSceneDelegate {
   private var lockEnabled = false
 
   private var privacyCover: UIView?
+
+  /// Whether the scene is active. The cover only comes off while it is.
+  private var sceneIsActive = false
+
+  /// Lifts the cover if Dart never reports. Cancelled when it does.
+  private var coverBackstop: DispatchWorkItem?
 
   override func scene(
     _ scene: UIScene,
@@ -38,6 +53,9 @@ class SceneDelegate: FlutterSceneDelegate {
   override func sceneWillResignActive(_ scene: UIScene) {
     // Before `super`, and before this method returns: the snapshot is taken
     // from whatever is in the window once the app has left the foreground.
+    sceneIsActive = false
+    coverBackstop?.cancel()
+    coverBackstop = nil
     if lockEnabled {
       showPrivacyCover()
     }
@@ -50,7 +68,8 @@ class SceneDelegate: FlutterSceneDelegate {
     // scene connected. Dart repeats the setting each time the app resumes, so a
     // channel attached late still learns it.
     attachLockChannelIfNeeded()
-    hidePrivacyCover()
+    sceneIsActive = true
+    waitToHidePrivacyCover()
   }
 
   /// Listens for Dart's report of whether the lock is enabled.
@@ -64,16 +83,24 @@ class SceneDelegate: FlutterSceneDelegate {
       binaryMessenger: controller.binaryMessenger
     )
     channel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == Self.setLockEnabledMethod else {
+      switch call.method {
+      case Self.setLockEnabledMethod:
+        let arguments = call.arguments as? [String: Any]
+        // A message that does not say clearly is read as "enabled": covering
+        // an app that did not need it costs nothing, and the reverse shows a
+        // document.
+        self?.lockEnabled = (arguments?[Self.enabledArgument] as? Bool) ?? true
+        result(nil)
+      case Self.foregroundFrameDrawnMethod:
+        // Ignored unless the scene is active: a report that arrives after the
+        // app has left again says nothing about what the window holds now.
+        if self?.sceneIsActive == true {
+          self?.hidePrivacyCover()
+        }
+        result(nil)
+      default:
         result(FlutterMethodNotImplemented)
-        return
       }
-      let arguments = call.arguments as? [String: Any]
-      // A message that does not say clearly is read as "enabled": covering an
-      // app that did not need it costs nothing, and the reverse shows a
-      // document.
-      self?.lockEnabled = (arguments?[Self.enabledArgument] as? Bool) ?? true
-      result(nil)
     }
     lockChannel = channel
   }
@@ -90,19 +117,39 @@ class SceneDelegate: FlutterSceneDelegate {
     privacyCover = cover
   }
 
+  /// Leaves the cover up until Dart reports that Flutter has drawn again.
+  ///
+  /// The scene becomes active a moment before Flutter draws its first frame
+  /// back in the foreground. Until it has, the view underneath still holds the
+  /// screen the user left, the very thing the cover is hiding. A fixed wait
+  /// only made that unlikely to be seen; a slow frame still showed it.
+  private func waitToHidePrivacyCover() {
+    guard privacyCover != nil else { return }
+
+    coverBackstop?.cancel()
+    let backstop = DispatchWorkItem { [weak self] in
+      guard let self = self, self.sceneIsActive else { return }
+      self.hidePrivacyCover()
+    }
+    coverBackstop = backstop
+    DispatchQueue.main.asyncAfter(
+      deadline: .now() + Self.coverBackstopDelay,
+      execute: backstop
+    )
+  }
+
   private func hidePrivacyCover() {
+    coverBackstop?.cancel()
+    coverBackstop = nil
+
     guard let cover = privacyCover else { return }
     privacyCover = nil
     // Out of the way of touches while it fades.
     cover.isUserInteractionEnabled = false
 
-    // Not removed at once. The scene becomes active a moment before Flutter has
-    // drawn its first frame back in the foreground, and until it has, the view
-    // underneath still holds the screen the user left — the very thing the
-    // cover is hiding. The short wait lets the lock screen be drawn first.
     UIView.animate(
       withDuration: 0.2,
-      delay: 0.15,
+      delay: 0,
       options: [.beginFromCurrentState],
       animations: { cover.alpha = 0 },
       completion: { _ in cover.removeFromSuperview() }

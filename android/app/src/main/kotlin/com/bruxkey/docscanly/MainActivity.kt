@@ -21,9 +21,19 @@ class MainActivity : FlutterFragmentActivity() {
     private var mediaStore: MediaStorePlugin? = null
     private var imageProcessing: ImageProcessingPlugin? = null
     private var appLock: MethodChannel? = null
+    private var sharedContent: MethodChannel? = null
 
     /**
-     * Forgets the launch intent when this is not the first time it is seen.
+     * Whether Dart has read what this activity was started with.
+     *
+     * Dart says so itself, and it is kept across a rebuild of the activity.
+     * It cannot be worked out here: with the app lock on, a share that starts
+     * the app waits behind the lock screen until the user has unlocked.
+     */
+    private var launchShareTaken = false
+
+    /**
+     * Forgets the launch intent once the share in it has been handed to Dart.
      *
      * Android hands a recreated activity the intent it was first started with.
      * When that was a share, the sharing plugin would read it again and import
@@ -31,19 +41,33 @@ class MainActivity : FlutterFragmentActivity() {
      * background and the user came back, or after they reopened the app from
      * Recents. Both cases are told apart from a real share here, before the
      * plugins are attached, and given a plain launcher intent instead.
+     *
+     * A share that Dart never read is kept. The process can be killed while it
+     * waits behind the lock screen, and the user who then unlocks still
+     * expects the file they shared.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         val current: Intent? = intent
         val launchedFromHistory = current != null &&
             (current.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
 
-        if (savedInstanceState != null || launchedFromHistory) {
+        // State saved without the answer is read as "taken": importing a file
+        // twice is worse than asking for it to be shared again.
+        val takenBefore = savedInstanceState?.getBoolean(STATE_LAUNCH_SHARE_TAKEN, true) ?: false
+
+        if (takenBefore || launchedFromHistory) {
+            launchShareTaken = true
             intent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClass(this, MainActivity::class.java)
         }
 
         super.onCreate(savedInstanceState)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LAUNCH_SHARE_TAKEN, launchShareTaken)
     }
 
     /**
@@ -85,6 +109,20 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+
+        sharedContent = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SHARED_CONTENT_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "launchShareTaken") {
+                    launchShareTaken = true
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
     }
 
     /**
@@ -110,6 +148,8 @@ class MainActivity : FlutterFragmentActivity() {
         imageProcessing = null
         appLock?.setMethodCallHandler(null)
         appLock = null
+        sharedContent?.setMethodCallHandler(null)
+        sharedContent = null
         super.onDestroy()
     }
 
@@ -120,5 +160,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private companion object {
         const val APP_LOCK_CHANNEL = "com.bruxkey.docscanly/app_lock"
+        const val SHARED_CONTENT_CHANNEL = "com.bruxkey.docscanly/shared_content"
+        const val STATE_LAUNCH_SHARE_TAKEN = "com.bruxkey.docscanly.launchShareTaken"
     }
 }

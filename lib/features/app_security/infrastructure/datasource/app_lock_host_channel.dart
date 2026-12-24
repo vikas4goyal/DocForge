@@ -23,6 +23,9 @@ class AppLockHostChannel {
   /// The argument holding the setting, a boolean.
   static const enabledArgument = 'enabled';
 
+  /// The method that says the application has drawn itself again.
+  static const foregroundFrameDrawnMethod = 'foregroundFrameDrawn';
+
   /// The platform channel the setting is sent on.
   final MethodChannel channel;
 
@@ -40,6 +43,25 @@ class AppLockHostChannel {
       // Nothing is listening on this host.
     } on PlatformException {
       // The host refused. The lock screen still stands in front of the app.
+    }
+  }
+
+  /// Reports that the application has drawn itself since it came back.
+  ///
+  /// The iOS host keeps its cover up until it hears this. Until Flutter has
+  /// drawn again, the window still holds the screen the user left, and a cover
+  /// lifted on a timer can show it. Android has no cover to lift and does not
+  /// listen.
+  ///
+  /// Never throws, for the same reasons as [setLockEnabled]. The host lifts
+  /// its cover by itself if this never arrives.
+  Future<void> foregroundFrameDrawn() async {
+    try {
+      await channel.invokeMethod<void>(foregroundFrameDrawnMethod);
+    } on MissingPluginException {
+      // Nothing is listening on this host.
+    } on PlatformException {
+      // The host refused. It lifts the cover by itself after a wait.
     }
   }
 }

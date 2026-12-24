@@ -78,8 +78,18 @@ class _BootstrapAppState extends State<BootstrapApp> {
     }
   }
 
+  /// Starts a composition, or leaves it owed when one is already running.
+  ///
+  /// The follow-up queued by [_composeOnce] runs a turn later, and a request
+  /// that arrives in between starts a composition first. Starting the queued
+  /// one beside it would break the rule [_composeOnce] exists for, so it is
+  /// kept and runs when the running one finishes.
   void _start() {
     if (!mounted) return;
+    if (_composing) {
+      _composeAgain = true;
+      return;
+    }
     // A block, not an arrow: an arrow would hand the future back to setState,
     // which takes that for asynchronous work done inside it and asserts.
     setState(() {

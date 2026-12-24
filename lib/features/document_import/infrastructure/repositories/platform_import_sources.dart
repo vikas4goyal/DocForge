@@ -13,6 +13,7 @@ import 'package:doc_scanly/core/failures/failure.dart';
 import 'package:doc_scanly/core/failures/result.dart';
 import 'package:doc_scanly/features/document_import/domain/import_rules.dart';
 import 'package:doc_scanly/features/document_import/domain/repositories/import_repository.dart';
+import 'package:doc_scanly/features/document_import/infrastructure/datasource/shared_content_host_channel.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
@@ -87,7 +88,9 @@ class SystemFileBrowser implements FileBrowser {
 /// remembers what the sender called each one and deletes it afterwards.
 class SystemSharedContentSource implements SharedContentInbox {
   /// Creates the source and begins listening.
-  SystemSharedContentSource() {
+  ///
+  /// [host] is told when the share that started the app has been read.
+  SystemSharedContentSource({this.host = const SharedContentHostChannel()}) {
     _subscription = ReceiveSharingIntent.instance.getMediaStream().listen(
       _receive,
       // A malformed share is dropped rather than crashing the application, and
@@ -96,6 +99,9 @@ class SystemSharedContentSource implements SharedContentInbox {
       onError: (Object _) {},
     );
   }
+
+  /// The channel to the host.
+  final SharedContentHostChannel host;
 
   final _controller = StreamController<List<String>>.broadcast();
   StreamSubscription<List<SharedMediaFile>>? _subscription;
@@ -150,6 +156,11 @@ class SystemSharedContentSource implements SharedContentInbox {
       // later resume does not import the same file a second time. Only after
       // the payload has been read: resetting is allowed to empty it.
       unawaited(ReceiveSharingIntent.instance.reset());
+
+      // And to the host, which otherwise cannot tell a share that was read
+      // from one still waiting behind the lock screen when Android rebuilds
+      // the activity. Only once read, so an unread share is kept.
+      unawaited(host.launchShareTaken());
     } on Object catch (error) {
       failure = Failure.import(debugDetail: '$error');
     }

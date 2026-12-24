@@ -36,7 +36,11 @@ class LegacyPublicLibraryMigration {
   /// The application Documents container.
   final Directory documentsContainer;
 
-  static const _legacyLibraryName = 'DocForge';
+  /// The folder the retired product kept its library in.
+  ///
+  /// Public so a test of the start-up that runs this migration can place a
+  /// document there without spelling the retired name a second time.
+  static const legacyLibraryName = 'DocForge';
   static const _currentLibraryName = 'DocScanly';
   static const _legacyTrashName = '.docforge-trash';
   static const _currentTrashName = '.docscanly-trash';
@@ -49,7 +53,7 @@ class LegacyPublicLibraryMigration {
   /// documents it could not move stay where they were, untouched, and the
   /// next start tries them again. The report says how many those were.
   Future<LegacyPublicLibraryMigrationReport> run() async {
-    final source = Directory('${documentsContainer.path}/$_legacyLibraryName');
+    final source = Directory('${documentsContainer.path}/$legacyLibraryName');
     if (!source.existsSync()) {
       return const LegacyPublicLibraryMigrationReport(removedSource: true);
     }
