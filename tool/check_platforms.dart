@@ -47,6 +47,7 @@ const requiredIdentityFragments = <String, List<String>>{
   'ios/Runner.xcodeproj/project.pbxproj': [
     'PRODUCT_BUNDLE_IDENTIFIER = com.bruxkey.docscanly;',
     'CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;',
+    'PrivacyInfo.xcprivacy in Resources',
   ],
   'ios/Runner/Info.plist': [
     '<string>DocScanly</string>',
